@@ -1,0 +1,19 @@
+services:
+  service:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      MS_PROFILE: lite
+      MS_PUBLISHER_URL: http://mock-consumer:9000/signals
+    volumes:
+      - ./artifacts:/app/artifacts:ro
+    depends_on:
+      - mock-consumer
+
+  mock-consumer:
+    build: ./docker/mock_consumer
+    ports:
+      - "9000:9000"
+    volumes:
+      - ./.e2e:/data
