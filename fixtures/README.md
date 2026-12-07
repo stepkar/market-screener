@@ -38,6 +38,22 @@ minute grid before defects are injected, so H is in clean-grid minutes (after a 
 in the file is not `t+H` minutes). It exists only for the leakage audit and the poison
 test. Never use it as a feature, target, proxy label, sample weight or row filter.
 
+## Windows and streams
+
+`windows/` holds `ds-window-envelope.v1` envelopes (one JSON file per case) and
+`windows/EXPECTED.md` (assumed clock, expected status and reason per item).
+`streams/contour.jsonl` replays a mixed contour on that shared clock.
+`streams/ready_sequence.jsonl` is ten sliding READY BTCUSDT windows; replay sets
+`now = windowEnd + 60 s` on each line.
+
+Regenerate (byte-deterministic):
+
+```
+make fixtures-windows
+```
+
+A unit test fails if the committed windows, streams, or `EXPECTED.md` drift from the generator.
+
 ## Defect semantics
 
 `timestamp_ms` in the catalog and the table below means:

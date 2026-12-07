@@ -1,0 +1,24 @@
+{
+  "timeframe": "1m",
+  "lookbackSteps": 64,
+  "featureColumns": [
+    "rd_value",
+    "open",
+    "high",
+    "low",
+    "close",
+    "volume"
+  ],
+  "generatedAt": "2026-01-01T03:29:00Z",
+  "items": [
+    {
+      "symbol": "BTCUSDT",
+      "state": "NOT_READY",
+      "reason": "not_ready",
+      "pointCount": 0,
+      "windowStartTimestamp": 1767234300000,
+      "windowEndTimestamp": 1767238080000,
+      "features": []
+    }
+  ]
+}
