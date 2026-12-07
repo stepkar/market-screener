@@ -61,58 +61,117 @@ _PANDAS_RULES: Final[dict[Timeframe, str]] = {
 }
 
 
-class Direction(IntEnum):
-    """Trend direction class."""
+class DirectionState(IntEnum):
+    """Persistent market state class (direction_state task)."""
 
-    DOWN = -1
-    FLAT = 0
-    UP = 1
+    SELL_HOLD = -1
+    NEUTRAL = 0
+    BUY_HOLD = 1
 
 
-class ReversalType(IntEnum):
-    """Reversal class; TOP means a rise turning down."""
+class TurnSignal(IntEnum):
+    """Turn event class (turn_detection task)."""
 
-    NONE = 0
-    TOP = 1
-    BOTTOM = 2
+    TURN_DOWN = -1
+    NO_TURN = 0
+    TURN_UP = 1
+
+
+class DecisionSignal(IntEnum):
+    """Final decision class (decision task)."""
+
+    SELL = -1
+    NO_SIGNAL = 0
+    BUY = 1
 
 
 class Task(StrEnum):
     """Prediction task."""
 
-    DIRECTION = "direction"
-    REVERSAL = "reversal"
+    DIRECTION_STATE = "direction_state"
+    TURN_DETECTION = "turn_detection"
+    DECISION = "decision"
+
+    @property
+    def classes(self) -> type[DirectionState] | type[TurnSignal] | type[DecisionSignal]:
+        """Label enum of this task."""
+        return _TASK_CLASSES[self]
 
 
-class Device(StrEnum):
-    """Compute device."""
-
-    AUTO = "auto"
-    CPU = "cpu"
-    MPS = "mps"
-
-
-class Profile(StrEnum):
-    """Service deployment profile."""
-
-    LITE = "lite"
-    FULL = "full"
+_TASK_CLASSES: Final[dict[Task, type[DirectionState] | type[TurnSignal] | type[DecisionSignal]]] = {
+    Task.DIRECTION_STATE: DirectionState,
+    Task.TURN_DETECTION: TurnSignal,
+    Task.DECISION: DecisionSignal,
+}
 
 
-class SignalLabel(StrEnum):
-    """Final fused signal label."""
+class ResultStatus(StrEnum):
+    """Outcome of one inference."""
 
-    STRONG_UP = "strong_up"
-    UP = "up"
-    NEUTRAL = "neutral"
-    DOWN = "down"
-    STRONG_DOWN = "strong_down"
-    REVERSAL_UP = "reversal_up"
-    REVERSAL_DOWN = "reversal_down"
+    OK = "OK"
+    NO_SIGNAL = "NO_SIGNAL"
+
+
+class ReasonCode(StrEnum):
+    """Why no signal was produced.
+
+    Declaration order is the fixed validation order (architecture section 11.3):
+    the first failing check determines the code.
+    """
+
+    NOT_READY = "NOT_READY"
+    WARMUP = "WARMUP"
+    SCHEMA_ERROR = "SCHEMA_ERROR"
+    WRONG_SHAPE = "WRONG_SHAPE"
+    NON_FINITE = "NON_FINITE"
+    INVALID_VALUES = "INVALID_VALUES"
+    UNKNOWN_SYMBOL = "UNKNOWN_SYMBOL"
+    GAP = "GAP"
+    STALE = "STALE"
+    DUPLICATE = "DUPLICATE"
+    MODEL_UNAVAILABLE = "MODEL_UNAVAILABLE"
+    MODEL_INCOMPATIBLE = "MODEL_INCOMPATIBLE"
+    MODEL_ERROR = "MODEL_ERROR"
+
+
+class WindowState(StrEnum):
+    """Readiness of an input window."""
+
+    READY = "READY"
+    WARMUP = "WARMUP"
+    NOT_READY = "NOT_READY"
+
+
+class RunMode(StrEnum):
+    """Service run mode."""
+
+    DRY_RUN = "dry_run"
+    SHADOW = "shadow"
 
 
 Symbol = NewType("Symbol", str)
 ModelVersion = NewType("ModelVersion", str)
 
 TIMESTAMP: Final = "timestamp"
-OHLCV_COLUMNS: Final[tuple[str, ...]] = ("open", "high", "low", "close", "volume")
+DS_COLUMNS: Final = ("rd_value", "open", "high", "low", "close", "volume")
+OHLCV_COLUMNS: Final = ("open", "high", "low", "close", "volume")
+LOOKBACK_STEPS: Final = 64
+RAW_COLUMNS: Final = (
+    "timestamp",
+    "symbol",
+    "rd_value",
+    "open",
+    "high",
+    "low",
+    "close",
+    "volume",
+    "signal_barrier",
+)
+MARKET_BARS_COLUMNS: Final = ("timestamp", "symbol", *DS_COLUMNS)
+RAW_ONLY_COLUMNS: Final = frozenset({"signal_barrier"})
+FORBIDDEN_MODEL_INPUTS: Final = frozenset({"signal_barrier", "rating"})
+
+
+def class_names(enum_cls: type[IntEnum]) -> tuple[str, ...]:
+    """Member names of a label enum ordered by code ascending."""
+    return tuple(m.name for m in sorted(enum_cls, key=int))

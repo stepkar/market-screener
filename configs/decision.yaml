@@ -1,0 +1,8 @@
+tau_direction: 0.6
+tau_turn: 0.6
+tau_higher_tf: 0.6
+no_counter_turn_bars: 5
+horizon_bars: 30
+barrier_k: 1.0
+stale_grace_s: 60
+higher_timeframes: []

@@ -1,0 +1,4 @@
+smoothing: ema
+k: 5
+tau_conf: 0.0
+n_confirm: 1

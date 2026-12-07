@@ -8,11 +8,23 @@ import pandas as pd
 import pytest
 
 from ms_trend.core.types import (
+    DS_COLUMNS,
+    FORBIDDEN_MODEL_INPUTS,
+    LOOKBACK_STEPS,
+    MARKET_BARS_COLUMNS,
     OHLCV_COLUMNS,
-    Direction,
-    ReversalType,
-    SignalLabel,
+    RAW_COLUMNS,
+    RAW_ONLY_COLUMNS,
+    DecisionSignal,
+    DirectionState,
+    ReasonCode,
+    ResultStatus,
+    RunMode,
+    Task,
     Timeframe,
+    TurnSignal,
+    WindowState,
+    class_names,
 )
 
 EXPECTED = [
@@ -61,13 +73,80 @@ def test_pandas_rule_resamples(tf: Timeframe) -> None:
     assert (out.index[1] - out.index[0]) == tf.timedelta
 
 
-def test_int_enums() -> None:
-    assert [d.value for d in Direction] == [-1, 0, 1]
-    assert int(ReversalType.TOP) == 1
-    assert int(ReversalType.BOTTOM) == 2
-    assert SignalLabel.STRONG_UP.value == "strong_up"
-    assert len(SignalLabel) == 7
+def test_numeric_codes_are_frozen() -> None:
+    assert [(m.name, m.value) for m in DirectionState] == [
+        ("SELL_HOLD", -1),
+        ("NEUTRAL", 0),
+        ("BUY_HOLD", 1),
+    ]
+    assert [(m.name, m.value) for m in TurnSignal] == [
+        ("TURN_DOWN", -1),
+        ("NO_TURN", 0),
+        ("TURN_UP", 1),
+    ]
+    assert [(m.name, m.value) for m in DecisionSignal] == [
+        ("SELL", -1),
+        ("NO_SIGNAL", 0),
+        ("BUY", 1),
+    ]
 
 
-def test_ohlcv_columns() -> None:
+def test_task_values_and_classes() -> None:
+    assert [t.value for t in Task] == ["direction_state", "turn_detection", "decision"]
+    assert Task.DIRECTION_STATE.classes is DirectionState
+    assert Task.TURN_DETECTION.classes is TurnSignal
+    assert Task.DECISION.classes is DecisionSignal
+
+
+def test_reason_codes_exact_and_ordered() -> None:
+    expected = [
+        "NOT_READY",
+        "WARMUP",
+        "SCHEMA_ERROR",
+        "WRONG_SHAPE",
+        "NON_FINITE",
+        "INVALID_VALUES",
+        "UNKNOWN_SYMBOL",
+        "GAP",
+        "STALE",
+        "DUPLICATE",
+        "MODEL_UNAVAILABLE",
+        "MODEL_INCOMPATIBLE",
+        "MODEL_ERROR",
+    ]
+    assert [r.name for r in ReasonCode] == expected
+    assert [r.value for r in ReasonCode] == expected
+
+
+def test_status_state_mode_values() -> None:
+    assert [(m.name, m.value) for m in ResultStatus] == [("OK", "OK"), ("NO_SIGNAL", "NO_SIGNAL")]
+    assert [m.value for m in WindowState] == ["READY", "WARMUP", "NOT_READY"]
+    assert [m.name for m in WindowState] == ["READY", "WARMUP", "NOT_READY"]
+    assert RunMode.DRY_RUN.value == "dry_run"
+    assert RunMode.SHADOW.value == "shadow"
+
+
+def test_class_names_ordered_by_code() -> None:
+    assert class_names(DirectionState) == ("SELL_HOLD", "NEUTRAL", "BUY_HOLD")
+    assert class_names(TurnSignal) == ("TURN_DOWN", "NO_TURN", "TURN_UP")
+    assert class_names(DecisionSignal) == ("SELL", "NO_SIGNAL", "BUY")
+
+
+def test_column_constants() -> None:
     assert OHLCV_COLUMNS == ("open", "high", "low", "close", "volume")
+    assert ("rd_value", *OHLCV_COLUMNS) == DS_COLUMNS
+    assert LOOKBACK_STEPS == 64
+    assert RAW_COLUMNS == (
+        "timestamp",
+        "symbol",
+        "rd_value",
+        "open",
+        "high",
+        "low",
+        "close",
+        "volume",
+        "signal_barrier",
+    )
+    assert ("timestamp", "symbol", *DS_COLUMNS) == MARKET_BARS_COLUMNS
+    assert frozenset({"signal_barrier"}) == RAW_ONLY_COLUMNS
+    assert frozenset({"signal_barrier", "rating"}) == FORBIDDEN_MODEL_INPUTS

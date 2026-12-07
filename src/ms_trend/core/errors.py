@@ -29,12 +29,20 @@ class InsufficientHistoryError(MarketScreenerError):
         super().__init__(f"insufficient history: required {required} bars, available {available}")
 
 
+class ContractError(MarketScreenerError):
+    """Message or artifact violates a versioned contract."""
+
+
 class LeakageError(MarketScreenerError):
     """Look-ahead leakage detected."""
 
 
 class ArtifactError(MarketScreenerError):
     """Model artifact problem."""
+
+
+class ModelIncompatibleError(ArtifactError):
+    """Model artifact is incompatible with the running code or feature schema."""
 
 
 class ModelNotFoundError(ArtifactError):

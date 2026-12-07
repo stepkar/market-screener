@@ -1,0 +1,43 @@
+task: turn_detection
+timeframe: 1m
+features:
+  name: window_v1
+  version: v1
+  window_length: 48
+  groups: [returns, volatility, trend, position, candle, volume, rd_value]
+  rd_lag_bars: 0
+  include_time: false
+split:
+  train_frac: 0.60
+  val_frac: 0.15
+  test_frac: 0.25
+  embargo_bars: 64
+  n_folds: 5
+  fold_scheme: expanding
+postprocess:
+  smoothing: ema
+  k: 5
+  tau_conf: 0.0
+  n_confirm: 1
+labeler:
+  kind: turn_detection
+  k_before: 3
+  k_after: 3
+  min_gap: 4
+  significance_k: 0.65
+  base: atr
+  base_window: 14
+  price_basis: close
+  detection_window: 3
+  label_version: v1
+model:
+  kind: lightgbm
+  params:
+    objective: multiclass
+    num_leaves: 31
+    learning_rate: 0.05
+    n_estimators: 500
+    deterministic: true
+    force_col_wise: true
+    seed: 42
+    num_threads: 4

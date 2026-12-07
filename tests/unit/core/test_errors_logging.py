@@ -21,12 +21,20 @@ def test_hierarchy() -> None:
         errors.DataValidationError,
         errors.InsufficientHistoryError,
         errors.LeakageError,
+        errors.ContractError,
+        errors.ModelIncompatibleError,
+        errors.ContractError,
+        errors.ModelIncompatibleError,
         errors.ArtifactError,
         errors.ModelNotFoundError,
         errors.PublishError,
     ):
         assert issubclass(cls, errors.MarketScreenerError)
     assert issubclass(errors.ModelNotFoundError, errors.ArtifactError)
+    assert issubclass(errors.ModelIncompatibleError, errors.ArtifactError)
+    assert not issubclass(errors.ContractError, errors.ArtifactError)
+    assert issubclass(errors.ModelIncompatibleError, errors.ArtifactError)
+    assert not issubclass(errors.ContractError, errors.ArtifactError)
     assert not issubclass(errors.PublishError, errors.ArtifactError)
 
 
@@ -38,10 +46,10 @@ def test_insufficient_history() -> None:
 
 
 def test_model_not_found() -> None:
-    err = errors.ModelNotFoundError(Task.REVERSAL, Timeframe.H4)
-    assert err.task is Task.REVERSAL
+    err = errors.ModelNotFoundError(Task.TURN_DETECTION, Timeframe.H4)
+    assert err.task is Task.TURN_DETECTION
     assert err.timeframe is Timeframe.H4
-    assert "reversal" in str(err)
+    assert "turn_detection" in str(err)
     assert "4h" in str(err)
     with pytest.raises(errors.ArtifactError):
         raise err

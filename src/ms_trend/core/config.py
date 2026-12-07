@@ -1,35 +1,40 @@
-"""Configuration schemas and YAML loader."""
+"""Configuration models and YAML loader."""
 
 from __future__ import annotations
 
 import copy
+import datetime as dt
 import hashlib
 import json
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Literal, Self, cast
+from typing import TYPE_CHECKING, Annotated, Final, Literal, Self, cast
+from urllib.parse import urlsplit
 
 import yaml
 from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
-    HttpUrl,
     JsonValue,
-    PositiveFloat,
-    PositiveInt,
+    SecretStr,
     ValidationError,
     field_validator,
     model_validator,
 )
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from ms_trend.core.errors import ConfigError
-from ms_trend.core.types import Device, Profile, Task, Timeframe
+from ms_trend.core.types import LOOKBACK_STEPS, RunMode, Task, Timeframe
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
 _EXTENDS_KEY = "extends"
+_FRAC_TOL = 1e-9
+_MAX_SMOOTHING_K = 17
+_FEATURE_GROUPS: Final = frozenset(
+    {"returns", "volatility", "trend", "position", "candle", "volume", "rd_value", "time"}
+)
 
 
 class FrozenModel(BaseModel):
@@ -45,16 +50,14 @@ class PathsConfig(FrozenModel):
     artifacts_dir: Path = Path("artifacts")
     reports_dir: Path = Path("reports")
     cache_dir: Path = Path("data/cache")
-    mlruns_dir: Path = Path("mlruns")
 
 
 class ComputeConfig(FrozenModel):
-    """Thread and device budget."""
+    """Thread budget."""
 
     total_threads: Annotated[int, Field(ge=1, le=256)] = 16
     parallel_folds: Annotated[int, Field(ge=1)] = 4
     threads_per_model: Annotated[int, Field(ge=1)] = 4
-    device: Device = Device.AUTO
 
     @model_validator(mode="after")
     def _within_thread_budget(self) -> Self:
@@ -72,104 +75,154 @@ class BaseConfig(FrozenModel):
     compute: ComputeConfig = Field(default_factory=ComputeConfig)
 
 
-class SplitConfig(FrozenModel):
-    """Walk-forward split parameters; purge is derived from the labeler lookahead."""
+class DirectionStateLabelerConfig(FrozenModel):
+    """Labels of the persistent direction state."""
 
-    holdout_fraction: Annotated[float, Field(gt=0.0, lt=0.5)] = 0.2
-    n_folds: Annotated[int, Field(ge=2, le=50)] = 8
-    embargo: Annotated[int, Field(ge=0)] = 0
-    min_train_fraction: Annotated[float, Field(gt=0.0, lt=1.0)] = 0.3
-
-
-class ForwardReturnLabelerConfig(FrozenModel):
-    """Direction labels from the volatility-scaled forward return."""
-
-    kind: Literal["forward_return"] = "forward_return"
-    horizon: PositiveInt
-    vol_window: Annotated[int, Field(ge=2)]
-    k: PositiveFloat
+    kind: Literal["direction_state"]
+    horizon: Annotated[int, Field(ge=1)] = 10
+    vol_window: Annotated[int, Field(ge=2)] = 60
+    k: Annotated[float, Field(gt=0.0)] = 0.5
+    delta_min_bps: Annotated[float, Field(ge=0.0)] = 5.0
+    rho: Annotated[float, Field(gt=0.0, le=1.0)] = 0.7
+    alpha: Annotated[float, Field(ge=0.0)] = 0.5
+    min_duration: Annotated[int, Field(ge=1)] = 3
+    label_version: str = "v1"
 
     @property
-    def lookahead(self) -> int:
-        """Bars of future data needed per label."""
-        return self.horizon
-
-
-class TripleBarrierLabelerConfig(FrozenModel):
-    """Direction labels from the triple-barrier method."""
-
-    kind: Literal["triple_barrier"] = "triple_barrier"
-    horizon: PositiveInt
-    vol_window: Annotated[int, Field(ge=2)]
-    k_up: PositiveFloat
-    k_down: PositiveFloat
+    def availability_lag_bars(self) -> int:
+        """Bars after the label bar until the label is known."""
+        return self.horizon + self.min_duration - 1
 
     @property
-    def lookahead(self) -> int:
-        """Bars of future data needed per label."""
-        return self.horizon
+    def purge_bars(self) -> int:
+        """Bars to purge between train and validation."""
+        return self.availability_lag_bars
 
 
-class TrendSlopeLabelerConfig(FrozenModel):
-    """Direction labels from regression slope t-statistic."""
+class TurnLabelerConfig(FrozenModel):
+    """Labels of turn events."""
 
-    kind: Literal["trend_slope"] = "trend_slope"
-    window: Annotated[int, Field(ge=3)]
-    t_stat_threshold: PositiveFloat
-    centered: bool = False
-
-    @property
-    def lookahead(self) -> int:
-        """Bars of future data needed per label."""
-        return self.window // 2 if self.centered else self.window
-
-
-class ZigZagLabelerConfig(FrozenModel):
-    """Reversal labels from an ATR-based zigzag."""
-
-    kind: Literal["zigzag"] = "zigzag"
-    atr_window: Annotated[int, Field(ge=2)]
-    k_atr: PositiveFloat
-    tolerance: Annotated[int, Field(ge=0)]
-    max_lookahead: PositiveInt = 500
+    kind: Literal["turn_detection"]
+    k_before: Annotated[int, Field(ge=1)] = 3
+    k_after: Annotated[int, Field(ge=1)] = 3
+    min_gap: Annotated[int, Field(ge=1)] = 4
+    significance_k: Annotated[float, Field(gt=0.0)] = 0.65
+    base: Literal["atr", "range_mean", "ret_std"] = "atr"
+    base_window: Annotated[int, Field(ge=2)] = 14
+    price_basis: Literal["close", "hl"] = "close"
+    detection_window: Annotated[int, Field(ge=0)] = 3
+    label_version: str = "v1"
 
     @property
-    def lookahead(self) -> int:
-        """Bars of future data needed per label."""
-        return self.max_lookahead
+    def availability_lag_bars(self) -> int:
+        """Bars after the label bar until the label is known."""
+        return self.k_after
+
+    @property
+    def purge_bars(self) -> int:
+        """Bars to purge between train and validation."""
+        return self.detection_window + self.k_after
 
 
 LabelerConfig = Annotated[
-    ForwardReturnLabelerConfig
-    | TripleBarrierLabelerConfig
-    | TrendSlopeLabelerConfig
-    | ZigZagLabelerConfig,
+    DirectionStateLabelerConfig | TurnLabelerConfig,
     Field(discriminator="kind"),
 ]
 
 
-class FeatureBlockConfig(FrozenModel):
-    """One feature block and its parameters."""
+class FeatureSetConfig(FrozenModel):
+    """Window feature set description."""
 
-    name: Annotated[str, Field(min_length=1)]
-    params: dict[str, JsonValue] = Field(default_factory=dict)
+    name: str = "window_v1"
+    version: str = "v1"
+    window_length: Annotated[int, Field(ge=2, le=LOOKBACK_STEPS)] = 48
+    groups: Annotated[tuple[str, ...], Field(min_length=1)]
+    rd_lag_bars: Annotated[int, Field(ge=0)] = 0
+    include_time: bool = False
+
+    @field_validator("groups")
+    @classmethod
+    def _valid_groups(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        if len(set(value)) != len(value):
+            msg = "feature groups must be unique"
+            raise ValueError(msg)
+        unknown = sorted(set(value) - _FEATURE_GROUPS)
+        if unknown:
+            msg = f"unknown feature groups: {', '.join(unknown)}"
+            raise ValueError(msg)
+        return value
+
+    @model_validator(mode="after")
+    def _consistent(self) -> Self:
+        if "rd_value" not in self.groups:
+            msg = "'rd_value' group is mandatory"
+            raise ValueError(msg)
+        if self.include_time != ("time" in self.groups):
+            msg = "include_time must be true exactly when the 'time' group is present"
+            raise ValueError(msg)
+        if self.rd_lag_bars > self.window_length - 1:
+            msg = "rd_lag_bars must be <= window_length - 1"
+            raise ValueError(msg)
+        return self
+
+
+class SplitConfig(FrozenModel):
+    """Walk-forward split parameters; fractions or absolute boundaries."""
+
+    train_frac: Annotated[float, Field(gt=0.0, lt=1.0)] = 0.60
+    val_frac: Annotated[float, Field(gt=0.0, lt=1.0)] = 0.15
+    test_frac: Annotated[float, Field(gt=0.0, lt=1.0)] = 0.25
+    train_end: dt.datetime | None = None
+    val_end: dt.datetime | None = None
+    purge_bars: Annotated[int, Field(ge=0)] | None = None
+    embargo_bars: Annotated[int, Field(ge=0)] = 64
+    n_folds: Annotated[int, Field(ge=2)] = 5
+    fold_scheme: Literal["expanding"] = "expanding"
+
+    @model_validator(mode="after")
+    def _consistent(self) -> Self:
+        if (self.train_end is None) != (self.val_end is None):
+            msg = "train_end and val_end must be set together"
+            raise ValueError(msg)
+        if self.train_end is None or self.val_end is None:
+            total = self.train_frac + self.val_frac + self.test_frac
+            if abs(total - 1.0) > _FRAC_TOL:
+                msg = "train_frac + val_frac + test_frac must equal 1"
+                raise ValueError(msg)
+            return self
+        for name, value in (("train_end", self.train_end), ("val_end", self.val_end)):
+            offset = value.utcoffset()
+            if value.tzinfo is None or offset is None or offset != dt.timedelta(0):
+                msg = f"{name} must be timezone-aware UTC"
+                raise ValueError(msg)
+        if self.train_end >= self.val_end:
+            msg = "train_end must be earlier than val_end"
+            raise ValueError(msg)
+        return self
+
+
+class PostprocessConfig(FrozenModel):
+    """Smoothing and confirmation of raw predictions."""
+
+    smoothing: Literal["none", "mean", "ema"] = "ema"
+    k: Annotated[int, Field(ge=1, le=_MAX_SMOOTHING_K)] = 5
+    tau_conf: Annotated[float, Field(ge=0.0, le=1.0)] = 0.0
+    n_confirm: Annotated[int, Field(ge=1)] = 1
+
+    @model_validator(mode="after")
+    def _confirm_within_k(self) -> Self:
+        if self.n_confirm > self.k:
+            msg = "n_confirm must be <= k"
+            raise ValueError(msg)
+        return self
 
 
 class ModelSpec(FrozenModel):
-    """Model description; composites and ensembles nest via ``children``."""
+    """Model description."""
 
     kind: Annotated[str, Field(min_length=1)]
     name: str | None = None
     params: dict[str, JsonValue] = Field(default_factory=dict)
-    children: tuple[ModelSpec, ...] = ()
-
-    @model_validator(mode="after")
-    def _unique_child_names(self) -> Self:
-        names = [c.name for c in self.children if c.name is not None]
-        if len(set(names)) != len(names):
-            msg = "child model names must be unique"
-            raise ValueError(msg)
-        return self
 
 
 class TaskConfig(FrozenModel):
@@ -178,74 +231,162 @@ class TaskConfig(FrozenModel):
     task: Task
     timeframe: Timeframe
     labeler: LabelerConfig
-    features: Annotated[tuple[FeatureBlockConfig, ...], Field(min_length=1)]
+    features: FeatureSetConfig
     model: ModelSpec
-    split: SplitConfig = Field(default_factory=SplitConfig)
-    max_ladder_level: Annotated[int, Field(ge=0, le=5)] = 5
-
-    @field_validator("features")
-    @classmethod
-    def _unique_feature_names(
-        cls, value: tuple[FeatureBlockConfig, ...]
-    ) -> tuple[FeatureBlockConfig, ...]:
-        names = [f.name for f in value]
-        if len(set(names)) != len(names):
-            msg = "feature block names must be unique"
-            raise ValueError(msg)
-        return value
+    split: SplitConfig
+    postprocess: PostprocessConfig = Field(default_factory=PostprocessConfig)
 
     @model_validator(mode="after")
-    def _labeler_matches_task(self) -> Self:
-        is_zigzag = isinstance(self.labeler, ZigZagLabelerConfig)
-        if self.task is Task.REVERSAL and not is_zigzag:
-            msg = "reversal task requires a zigzag labeler"
+    def _consistent(self) -> Self:
+        if self.task is Task.DECISION:
+            msg = "decision task has no TaskConfig"
             raise ValueError(msg)
-        if self.task is Task.DIRECTION and is_zigzag:
-            msg = "direction task must not use a zigzag labeler"
+        if self.task.value != self.labeler.kind:
+            msg = f"labeler kind {self.labeler.kind!r} does not match task {self.task.value!r}"
+            raise ValueError(msg)
+        override = self.split.purge_bars
+        if override is not None and override < self.labeler.purge_bars:
+            msg = "split.purge_bars must be >= the labeler purge_bars"
+            raise ValueError(msg)
+        if self.split.embargo_bars < self.features.window_length:
+            msg = "split.embargo_bars must be >= features.window_length"
+            raise ValueError(msg)
+        max_k = LOOKBACK_STEPS - self.features.window_length + 1
+        if self.postprocess.k > max_k:
+            msg = f"postprocess.k must be <= LOOKBACK_STEPS - features.window_length + 1 ({max_k})"
             raise ValueError(msg)
         return self
 
     @property
-    def purge(self) -> int:
-        """Bars to purge between train and validation (labeler lookahead)."""
-        return self.labeler.lookahead
+    def purge_bars(self) -> int:
+        """Bars to purge between train and validation."""
+        override = self.split.purge_bars
+        return self.labeler.purge_bars if override is None else override
 
 
-class SignalConfig(FrozenModel):
-    """Signal fusion thresholds and multi-timeframe weights."""
+class DecisionConfig(FrozenModel):
+    """Decision layer thresholds."""
 
-    tau_rev: Annotated[float, Field(gt=0.0, lt=1.0)]
-    tau_strong: Annotated[float, Field(gt=0.0, lt=1.0)]
-    tau_weak: Annotated[float, Field(gt=0.0, lt=1.0)]
-    mtf_weights: dict[Timeframe, float] = Field(default_factory=dict)
+    tau_direction: Annotated[float, Field(ge=0.0, le=1.0)] = 0.6
+    tau_turn: Annotated[float, Field(ge=0.0, le=1.0)] = 0.6
+    tau_higher_tf: Annotated[float, Field(ge=0.0, le=1.0)] = 0.6
+    no_counter_turn_bars: Annotated[int, Field(ge=0)] = 5
+    horizon_bars: Annotated[int, Field(ge=1)] = 30
+    barrier_k: Annotated[float, Field(gt=0.0)] = 1.0
+    stale_grace_s: Annotated[float, Field(ge=0.0)] = 60
+    higher_timeframes: tuple[Timeframe, ...] = ()
 
-    @field_validator("mtf_weights")
+    @field_validator("higher_timeframes")
     @classmethod
-    def _positive_weights(cls, value: dict[Timeframe, float]) -> dict[Timeframe, float]:
-        if any(w <= 0 for w in value.values()):
-            msg = "mtf_weights values must be > 0"
+    def _unique_timeframes(cls, value: tuple[Timeframe, ...]) -> tuple[Timeframe, ...]:
+        if len(set(value)) != len(value):
+            msg = "higher_timeframes must be unique"
             raise ValueError(msg)
         return value
 
-    @model_validator(mode="after")
-    def _weak_below_strong(self) -> Self:
-        if self.tau_weak >= self.tau_strong:
-            msg = "tau_weak must be < tau_strong"
-            raise ValueError(msg)
-        return self
+
+def _split_csv(value: object) -> object:
+    if isinstance(value, str):
+        return tuple(part.strip() for part in value.split(",") if part.strip())
+    return value
 
 
 class ServiceSettings(BaseSettings):
     """Runtime service settings read from ``MS_*`` environment variables."""
 
-    model_config = SettingsConfigDict(env_prefix="MS_", frozen=True, extra="ignore")
+    model_config = SettingsConfigDict(
+        env_prefix="MS_", frozen=True, extra="forbid", hide_input_in_errors=True
+    )
 
-    profile: Profile = Profile.LITE
+    mode: RunMode = RunMode.DRY_RUN
     artifacts_dir: Path = Path("artifacts")
-    publisher_url: HttpUrl | None = None
+    state_db: Path = Path("state/ms.sqlite")
+    enabled_tasks: Annotated[tuple[str, ...], NoDecode] = ("direction_state:1m",)
+    allowed_symbols: Annotated[tuple[str, ...], NoDecode] = ()
+    max_staleness_s: Annotated[float, Field(gt=0.0)] = 120.0
+    source: Literal["fixture", "api"] = "fixture"
+    source_url: str | None = None
+    source_token: SecretStr | None = None
+    publisher: Literal["file", "http", "null"] = "file"
+    publisher_url: str | None = None
+    publisher_token: SecretStr | None = None
+    retry_max_attempts: Annotated[int, Field(ge=1)] = 5
+    retry_max_elapsed_s: Annotated[float, Field(gt=0.0)] = 30.0
+    latency_budget_ms: Annotated[float, Field(gt=0.0)] = 100.0
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+    log_format: Literal["json", "text"] = "json"
     host: str = "0.0.0.0"  # noqa: S104  # service runs in a container and must bind all interfaces
     port: Annotated[int, Field(ge=1, le=65535)] = 8000
+
+    @field_validator("enabled_tasks", "allowed_symbols", mode="before")
+    @classmethod
+    def _parse_csv(cls, value: object) -> object:
+        return _split_csv(value)
+
+    @field_validator(
+        "source_url", "publisher_url", "source_token", "publisher_token", mode="before"
+    )
+    @classmethod
+    def _empty_to_none(cls, value: object) -> object:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+    @field_validator("source_url", "publisher_url")
+    @classmethod
+    def _no_userinfo(cls, value: str | None) -> str | None:
+        if value is not None:
+            parts = urlsplit(value)
+            if parts.username is not None or parts.password is not None or "@" in parts.netloc:
+                msg = "URL must not contain credentials (user:pass@); use the *_TOKEN setting"
+                raise ValueError(msg)
+        return value
+
+    @field_validator("enabled_tasks")
+    @classmethod
+    def _valid_task_pairs(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        if not value:
+            msg = "enabled_tasks must not be empty"
+            raise ValueError(msg)
+        pairs = [_parse_task_pair(item) for item in value]
+        if len(set(pairs)) != len(pairs):
+            msg = "enabled_tasks must not contain duplicate (task, timeframe) pairs"
+            raise ValueError(msg)
+        return value
+
+    @field_validator("allowed_symbols")
+    @classmethod
+    def _unique_symbols(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        if len(set(value)) != len(value):
+            msg = "allowed_symbols must not contain duplicates"
+            raise ValueError(msg)
+        return value
+
+    @model_validator(mode="after")
+    def _required_urls(self) -> Self:
+        if self.publisher == "http" and not self.publisher_url:
+            msg = "publisher_url is required when publisher is 'http'"
+            raise ValueError(msg)
+        if self.source == "api" and not self.source_url:
+            msg = "source_url is required when source is 'api'"
+            raise ValueError(msg)
+        return self
+
+    def enabled_task_pairs(self) -> tuple[tuple[Task, Timeframe], ...]:
+        """Enabled ``(task, timeframe)`` pairs."""
+        return tuple(_parse_task_pair(item) for item in self.enabled_tasks)
+
+
+def _parse_task_pair(item: str) -> tuple[Task, Timeframe]:
+    task_part, sep, tf_part = item.partition(":")
+    if not sep:
+        msg = f"enabled task {item!r} must look like '<task>:<timeframe>'"
+        raise ValueError(msg)
+    try:
+        return Task(task_part), Timeframe(tf_part)
+    except ValueError as exc:
+        msg = f"invalid enabled task {item!r}: {exc}"
+        raise ValueError(msg) from exc
 
 
 def load_yaml(path: Path) -> dict[str, JsonValue]:
@@ -313,3 +454,16 @@ def config_hash(model: BaseModel) -> str:
     """Stable sha256 hex digest of a config model."""
     payload = json.dumps(model.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+CONFIG_SCHEMAS: Final[Mapping[str, type[BaseModel]]] = {
+    "base.yaml": BaseConfig,
+    "labels/direction_state/*.yaml": DirectionStateLabelerConfig,
+    "labels/turn/*.yaml": TurnLabelerConfig,
+    "features/*.yaml": FeatureSetConfig,
+    "split.yaml": SplitConfig,
+    "postprocess/*.yaml": PostprocessConfig,
+    "models/*.yaml": TaskConfig,
+    "decision.yaml": DecisionConfig,
+}
+"""Glob pattern (relative to ``configs/``) -> schema of every YAML in the repository."""

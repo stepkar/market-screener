@@ -1,0 +1,6 @@
+train_frac: 0.60
+val_frac: 0.15
+test_frac: 0.25
+embargo_bars: 64
+n_folds: 5
+fold_scheme: expanding
