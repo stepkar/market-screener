@@ -84,8 +84,9 @@
     }
   },
   "$id": "ds-window-envelope.v1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "Input envelope ``ds-window-envelope.v1``.",
+  "description": "Structural contract. Semantic invariants (status/prediction consistency, label and probability checks, model name) are enforced by the reference implementation (see ms_trend/service/contract.py).",
   "properties": {
     "featureColumns": {
       "items": {

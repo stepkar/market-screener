@@ -5,8 +5,33 @@ Two versioned contracts live here:
 * ``ds-window-envelope.v1`` — input window envelope (camelCase wire names, architecture 11.2).
 * ``ms-result.v1`` — output message, one per task (snake_case wire names, architecture 11.5).
 
-Models are structural only. Semantic window checks (shape, column order, timestamp spacing) are
-done by the window validator, not here.
+Models are structural only for the DS envelope: semantic window checks (shape, column order,
+timestamp spacing) belong to the window validator, not here.
+
+Invariants of ``ms-result.v1`` that JSON Schema cannot express and that are enforced only by
+the validators in this module (the reference implementation):
+
+* ``status == OK`` requires a prediction, no reason and ``model.version``; ``NO_SIGNAL`` requires
+  a reason and no prediction;
+* ``model.name == task``;
+* ``prediction.label`` / ``raw_label`` are class names of ``task``; ``prediction.code`` equals
+  the class code of ``label``;
+* ``prediction.probabilities`` has exactly the class names of ``task`` as keys and sums to 1
+  (tolerance 1e-6);
+* ``ResultInput`` with a ``task``: ``label`` is a class name of that task, ``missing`` is true
+  exactly when ``label`` is null, ``label`` and ``probabilities`` are both set or both null,
+  and the probabilities follow the same key / sum rules;
+* timestamps are timezone-aware.
+
+Deliberate choices:
+
+* Non-UTC offsets (e.g. ``+03:00``) are accepted and normalized to the same instant in UTC on
+  output (``...Z``); inputs are not rejected for their offset.
+* Output datetimes keep microseconds when present (``05.120000Z``, not the spec example's
+  ``05.120Z``); both parse to the same instant.
+* Numeric, integer and boolean fields are strict (no string -> number, float -> int or
+  bool -> int coercion); float fields still accept JSON integers.
+* DS models validate by alias only (``pointCount``, not ``point_count``).
 """
 
 from __future__ import annotations
@@ -21,6 +46,9 @@ from pydantic import (
     ConfigDict,
     Field,
     PlainSerializer,
+    StrictBool,
+    StrictFloat,
+    StrictInt,
     model_validator,
 )
 
@@ -48,7 +76,13 @@ UtcDatetime = Annotated[
     AwareDatetime,
     PlainSerializer(_serialize_utc, return_type=str, when_used="json"),
 ]
-Probability = Annotated[float, Field(ge=0.0, le=1.0)]
+Probability = Annotated[StrictFloat, Field(ge=0.0, le=1.0)]
+_SCHEMA_DIALECT: Final = "https://json-schema.org/draft/2020-12/schema"
+_SCHEMA_DESCRIPTION: Final = (
+    "Structural contract. Semantic invariants (status/prediction consistency, label and "
+    "probability checks, model name) are enforced by the reference implementation "
+    "(see ms_trend/service/contract.py)."
+)
 
 
 class _ContractModel(BaseModel):
@@ -58,7 +92,8 @@ class _ContractModel(BaseModel):
         extra="forbid",
         frozen=True,
         allow_inf_nan=False,
-        populate_by_name=True,
+        validate_by_alias=True,
+        validate_by_name=False,
         serialize_by_alias=True,
     )
 
@@ -72,23 +107,32 @@ class DsWindowItem(_ContractModel):
     symbol: str = Field(min_length=1)
     state: WindowState
     reason: str | None
-    point_count: int = Field(alias="pointCount", ge=0)
-    window_start_timestamp: int = Field(alias="windowStartTimestamp")
-    window_end_timestamp: int = Field(alias="windowEndTimestamp")
-    features: list[list[float]]
+    point_count: StrictInt = Field(alias="pointCount", ge=0)
+    window_start_timestamp: StrictInt = Field(alias="windowStartTimestamp")
+    window_end_timestamp: StrictInt = Field(alias="windowEndTimestamp")
+    features: list[list[StrictFloat]]
 
 
 class DsWindowEnvelope(_ContractModel):
     """Input envelope ``ds-window-envelope.v1``."""
 
     timeframe: Timeframe
-    lookback_steps: int = Field(alias="lookbackSteps", ge=1)
+    lookback_steps: StrictInt = Field(alias="lookbackSteps", ge=1)
     feature_columns: list[str] = Field(alias="featureColumns")
     generated_at: UtcDatetime = Field(alias="generatedAt")
     items: list[DsWindowItem]
 
 
 # --- ms-result.v1 ----------------------------------------------------------------------------
+
+
+def _check_probabilities(names: tuple[str, ...], probabilities: dict[str, float]) -> None:
+    if set(probabilities) != set(names):
+        msg = f"probabilities must have exactly the keys {names}"
+        raise ValueError(msg)
+    if abs(sum(probabilities.values()) - 1.0) > _PROBA_TOL:
+        msg = "probabilities must sum to 1"
+        raise ValueError(msg)
 
 
 class ResultModelInfo(_ContractModel):
@@ -102,11 +146,11 @@ class ResultModelInfo(_ContractModel):
 class ResultPrediction(_ContractModel):
     """Class prediction; labels are enum member names."""
 
-    code: int
+    code: StrictInt
     label: str
     probabilities: dict[str, Probability]
     confidence: Probability
-    abstained: bool
+    abstained: StrictBool
     raw_label: str | None
 
     @model_validator(mode="after")
@@ -127,16 +171,25 @@ class ResultInput(_ContractModel):
     model_version: str | None = None
     label: str | None = None
     probabilities: dict[str, Probability] | None = None
-    stale: bool = False
-    missing: bool = False
+    stale: StrictBool = False
+    missing: StrictBool = False
 
     @model_validator(mode="after")
-    def _check_label(self) -> ResultInput:
-        if self.task is not None and self.label is not None:
-            names = class_names(self.task.classes)
-            if self.label not in names:
-                msg = f"input label must be one of {names}"
-                raise ValueError(msg)
+    def _check_task_invariants(self) -> ResultInput:
+        if self.task is None:
+            return self
+        names = class_names(self.task.classes)
+        if self.label is not None and self.label not in names:
+            msg = f"input label must be one of {names}"
+            raise ValueError(msg)
+        if self.missing != (self.label is None):
+            msg = "input missing must be true exactly when label is null"
+            raise ValueError(msg)
+        if (self.label is None) != (self.probabilities is None):
+            msg = "input label and probabilities must be both set or both null"
+            raise ValueError(msg)
+        if self.probabilities is not None:
+            _check_probabilities(names, self.probabilities)
         return self
 
 
@@ -154,9 +207,9 @@ class MsResult(_ContractModel):
     reason: ReasonCode | None
     model: ResultModelInfo | None
     prediction: ResultPrediction | None
-    price: float | None = Field(gt=0)
+    price: StrictFloat | None = Field(gt=0)
     inputs: list[ResultInput] = Field(default_factory=list)
-    latency_ms: float | None = Field(ge=0)
+    latency_ms: StrictFloat | None = Field(ge=0)
 
     @model_validator(mode="after")
     def _check_status(self) -> MsResult:
@@ -169,6 +222,9 @@ class MsResult(_ContractModel):
                 raise ValueError(msg)
         elif self.prediction is not None or self.reason is None:
             msg = "NO_SIGNAL result requires a reason and no prediction"
+            raise ValueError(msg)
+        if self.model is not None and self.model.name != self.task.value:
+            msg = "model.name must equal task"
             raise ValueError(msg)
         return self
 
@@ -203,7 +259,9 @@ def build_ms_result(result: ModelResult | DecisionResult, *, processing_id: str)
 
 def _schema_text(model: type[BaseModel], version: str) -> str:
     schema = model.model_json_schema(by_alias=True, mode="validation")
+    schema["$schema"] = _SCHEMA_DIALECT
     schema["$id"] = version
+    schema["description"] = _SCHEMA_DESCRIPTION
     schema["title"] = version
     return json.dumps(schema, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
 

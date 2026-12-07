@@ -37,6 +37,12 @@ def _in_unit(value: object) -> bool:
     return math.isfinite(number) and 0.0 <= number <= 1.0
 
 
+def _require_real(name: str, value: object) -> None:
+    if isinstance(value, bool) or not isinstance(value, Real):
+        msg = f"{name} must be a real number, got {type(value).__name__}"
+        raise ValueError(msg)  # value-level contract, ValueError by spec
+
+
 def _require_utc(name: str, value: dt.datetime) -> None:
     offset = value.utcoffset()
     if value.tzinfo is None or offset is None:
@@ -131,6 +137,10 @@ def _check_result(  # noqa: PLR0913  # shared invariants of both result types
     if prediction is not None and prediction.task != task:
         msg = "prediction.task must equal result task"
         raise ValueError(msg)
+    if price is not None:
+        _require_real("price", price)
+    if latency_ms is not None:
+        _require_real("latency_ms", latency_ms)
     if price is not None and not (math.isfinite(price) and price > 0):
         msg = "price must be positive and finite"
         raise ValueError(msg)

@@ -170,17 +170,11 @@ def test_ds_envelope_valid() -> None:
     assert dumped == raw  # alias casing and Z timestamps survive the round trip
 
 
-def test_ds_envelope_populate_by_name() -> None:
+def test_ds_envelope_validates_by_alias_only() -> None:
     raw = ds_envelope()
-    env = DsWindowEnvelope.model_validate(raw)
-    again = DsWindowEnvelope(
-        timeframe=env.timeframe,
-        lookback_steps=64,
-        feature_columns=env.feature_columns,
-        generated_at=env.generated_at,
-        items=env.items,
-    )
-    assert again == env
+    raw["lookback_steps"] = raw.pop("lookbackSteps")
+    with pytest.raises(ValidationError):
+        DsWindowEnvelope.model_validate(raw)
 
 
 @pytest.mark.parametrize("make", [ms_result_ok, ms_result_no_signal, ms_result_decision])
@@ -190,6 +184,39 @@ def test_ms_result_valid(make: Any) -> None:
     js_validate(raw, f"{MS_RESULT_VERSION}.schema.json")
     assert MsResult.model_validate_json(model.model_dump_json()) == model
     js_validate(json.loads(model.model_dump_json()), f"{MS_RESULT_VERSION}.schema.json")
+
+
+def test_non_utc_offset_is_normalized_to_z() -> None:
+    raw = mutated(ms_result_ok(), ("window_end_ts",), "2026-12-10T15:00:00+03:00")
+    model = MsResult.model_validate(raw)
+    assert model.window_end_ts == TS
+    dumped = json.loads(model.model_dump_json())
+    assert dumped["window_end_ts"] == "2026-12-10T12:00:00Z"
+    env = DsWindowEnvelope.model_validate(
+        {**ds_envelope(), "generatedAt": "2026-12-10T15:00:05+03:00"}
+    )
+    assert json.loads(env.model_dump_json())["generatedAt"] == "2026-12-10T12:00:05Z"
+
+
+def test_ms_result_dump_pins_null_and_default_fields() -> None:
+    raw = ms_result_ok()  # section 11.5 shape: inputs carry only three fields
+    dumped = json.loads(MsResult.model_validate(raw).model_dump_json())
+    assert dumped["inputs"] == [
+        {
+            "timeframe": "1m",
+            "window_end_ts": "2026-12-10T12:00:00Z",
+            "available_at": "2026-12-10T12:00:01Z",
+            "task": None,
+            "model_version": None,
+            "label": None,
+            "probabilities": None,
+            "stale": False,
+            "missing": False,
+        }
+    ]
+    assert dumped["generated_at"] == "2026-12-10T12:00:05.120000Z"
+    assert dumped["reason"] is None
+    assert set(dumped) == set(raw)
 
 
 def test_ms_result_serializes_utc_with_z() -> None:
@@ -295,6 +322,104 @@ def test_probability_keys_sum_and_code_mismatch() -> None:
 def test_ms_result_numeric_bounds(path: tuple[str, ...], value: float) -> None:
     with pytest.raises(ValidationError):
         MsResult.model_validate(mutated(ms_result_ok(), path, value))
+
+
+def test_model_name_must_equal_task() -> None:
+    bad = mutated(ms_result_ok(), ("model", "name"), "turn_detection")
+    with pytest.raises(ValidationError, match=r"model\.name must equal task"):
+        MsResult.model_validate(bad)
+
+
+def _decision_input_with(**changes: Any) -> dict[str, Any]:
+    out = copy.deepcopy(ms_result_decision())
+    out["inputs"][0].update(changes)
+    return out
+
+
+def test_result_input_missing_invariants() -> None:
+    missing = _decision_input_with(label=None, probabilities=None, missing=True)
+    assert MsResult.model_validate(missing).inputs[0].missing is True
+    with pytest.raises(ValidationError, match="missing must be true"):
+        MsResult.model_validate(_decision_input_with(missing=True))
+    with pytest.raises(ValidationError, match="missing must be true"):
+        MsResult.model_validate(_decision_input_with(label=None, probabilities=None))
+
+
+def test_result_input_label_and_probabilities_both_or_neither() -> None:
+    with pytest.raises(ValidationError, match="both set or both null"):
+        MsResult.model_validate(_decision_input_with(probabilities=None))
+    with pytest.raises(ValidationError, match="both set or both null"):
+        MsResult.model_validate(_decision_input_with(label=None, missing=True))
+
+
+def test_result_input_probability_keys_and_sum() -> None:
+    with pytest.raises(ValidationError, match="exactly the keys"):
+        MsResult.model_validate(
+            _decision_input_with(probabilities={"SELL_HOLD": 0.5, "BUY_HOLD": 0.5})
+        )
+    with pytest.raises(ValidationError, match="sum to 1"):
+        MsResult.model_validate(
+            _decision_input_with(probabilities={"SELL_HOLD": 0.1, "NEUTRAL": 0.1, "BUY_HOLD": 0.1})
+        )
+
+
+def test_result_input_without_task_skips_task_invariants() -> None:
+    raw = _decision_input_with(task=None, label="ANYTHING", probabilities=None, missing=True)
+    assert MsResult.model_validate(raw).inputs[0].label == "ANYTHING"
+
+
+@pytest.mark.parametrize(
+    ("path", "value"),
+    [
+        (("price",), "97005.0"),
+        (("latency_ms",), "7.4"),
+        (("prediction", "confidence"), "0.71"),
+        (("prediction", "probabilities", "BUY_HOLD"), "0.71"),
+        (("prediction", "code"), 1.0),
+        (("prediction", "code"), True),
+        (("prediction", "abstained"), 0),
+        (("price",), True),
+    ],
+)
+def test_ms_result_strict_types(path: tuple[str, ...], value: object) -> None:
+    with pytest.raises(ValidationError):
+        MsResult.model_validate(mutated(ms_result_ok(), path, value))
+
+
+def test_ms_result_float_fields_accept_ints() -> None:
+    model = MsResult.model_validate(mutated(ms_result_ok(), ("price",), 97005))
+    assert model.price == 97005.0
+
+
+def test_result_input_strict_bools() -> None:
+    with pytest.raises(ValidationError):
+        MsResult.model_validate(_decision_input_with(stale=1))
+
+
+@pytest.mark.parametrize(
+    ("path", "value"),
+    [
+        (("lookbackSteps",), "64"),
+        (("lookbackSteps",), 64.0),
+        (("items", 0, "pointCount"), "64"),
+        (("items", 0, "pointCount"), True),
+        (("items", 0, "windowStartTimestamp"), True),
+        (("items", 0, "windowEndTimestamp"), "1765371720000"),
+        (("items", 0, "windowEndTimestamp"), 1765371720000.0),
+        (("items", 0, "features", 0, 0), "0.12"),
+        (("items", 0, "features", 0, 0), True),
+    ],
+)
+def test_ds_envelope_strict_types(path: tuple[str | int, ...], value: object) -> None:
+    with pytest.raises(ValidationError):
+        DsWindowEnvelope.model_validate(mutated(ds_envelope(), path, value))
+
+
+def test_ds_envelope_float_features_accept_ints() -> None:
+    env = DsWindowEnvelope.model_validate(
+        mutated(ds_envelope(), ("items", 0, "features", 0, 5), 12)
+    )
+    assert env.items[0].features[0][5] == 12.0
 
 
 def test_result_input_label_must_match_task() -> None:
@@ -489,6 +614,20 @@ def test_contract_schemas_match_models_on_disk() -> None:
         assert path.read_bytes() == text.encode("utf-8"), (
             f"{name} drifted from the pydantic models; run `make contracts`"
         )
+
+
+def test_no_stray_schema_files_on_disk() -> None:
+    on_disk = {p.name for p in CONTRACTS_DIR.glob("*.schema.json")}
+    assert on_disk == set(export_json_schemas()), (
+        "stray or missing schema files; run `make contracts`"
+    )
+
+
+def test_exported_schemas_declare_dialect_and_description() -> None:
+    for text in export_json_schemas().values():
+        parsed = json.loads(text)
+        assert parsed["$schema"] == "https://json-schema.org/draft/2020-12/schema"
+        assert "contract.py" in parsed["description"]
 
 
 def test_enum_values_in_schema_match_core() -> None:

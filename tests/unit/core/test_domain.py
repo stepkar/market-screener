@@ -511,3 +511,12 @@ def test_none_price_and_latency_stay_none() -> None:
     result = model_result(price=None, latency_ms=None)
     assert result.price is None
     assert result.latency_ms is None
+
+
+@pytest.mark.parametrize("field", ["price", "latency_ms"])
+@pytest.mark.parametrize("bad", [True, "1.0"])
+def test_result_rejects_bool_and_non_real_price_latency(field: str, bad: object) -> None:
+    with pytest.raises(ValueError, match=f"{field} must be a real number"):
+        model_result(**{field: bad})
+    with pytest.raises(ValueError, match=f"{field} must be a real number"):
+        decision_result(**{field: bad})
