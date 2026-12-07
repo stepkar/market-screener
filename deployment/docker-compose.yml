@@ -1,0 +1,21 @@
+services:
+  service:
+    build:
+      context: ..
+      dockerfile: deployment/Dockerfile
+    ports:
+      - "8000:8000"
+    environment:
+      MS_PROFILE: lite
+      MS_PUBLISHER_URL: http://mock-receiver:9000/signals
+    volumes:
+      - ../artifacts:/app/artifacts:ro
+    depends_on:
+      - mock-receiver
+
+  mock-receiver:
+    build: ./mock_receiver
+    ports:
+      - "9000:9000"
+    volumes:
+      - ../.e2e:/data

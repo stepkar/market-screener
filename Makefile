@@ -1,15 +1,18 @@
-.PHONY: help install install-train format lint typecheck test test-all check check-all serve docker-build docker-up docker-down clean
+.PHONY: help install install-train install-research format lint typecheck test test-all check check-all serve docker-build docker-up docker-down clean reproduce-part1 reproduce-part2 reproduce-part3 reproduce-part4 reproduce-part5 e2e contracts export-requirements
 
 .DEFAULT_GOAL := help
 
 help: ## Show available targets
-	@grep -E '^[a-zA-Z0-9_-]+:.*##' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "%-16s %s\n", $$1, $$2}'
+	@grep -E '^[a-zA-Z0-9_-]+:.*##' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "%-22s %s\n", $$1, $$2}'
 
 install: ## Install runtime and dev dependencies
 	uv sync
 
 install-train: ## Install dependencies including the train extra
 	uv sync --extra train
+
+install-research: ## Install dependencies including the research extra
+	uv sync --extra research
 
 format: ## Format code and apply ruff fixes
 	uv run ruff format . && uv run ruff check --fix .
@@ -31,16 +34,41 @@ check: lint typecheck test ## Lint, typecheck, and run the default tests
 check-all: lint typecheck test-all ## Lint, typecheck, and run every test
 
 serve: ## Run the inference service with reload
-	uv run uvicorn ms_trend.inference.service:create_app --factory --reload --port 8000
+	uv run uvicorn ms_trend.service.app:create_app --factory --reload --port 8000
 
 docker-build: ## Build docker compose images
-	docker compose build
+	docker compose -f deployment/docker-compose.yml build
 
 docker-up: ## Build and start docker compose
-	docker compose up --build
+	docker compose -f deployment/docker-compose.yml up --build
 
 docker-down: ## Stop docker compose
-	docker compose down
+	docker compose -f deployment/docker-compose.yml down
+
+reproduce-part1: ## Reproduce part 1 (stub)
+	@echo "reproduce-part1: not implemented yet (see temp/plan.md)"; exit 1
+
+reproduce-part2: ## Reproduce part 2 (stub)
+	@echo "reproduce-part2: not implemented yet (see temp/plan.md)"; exit 1
+
+reproduce-part3: ## Reproduce part 3 (stub)
+	@echo "reproduce-part3: not implemented yet (see temp/plan.md)"; exit 1
+
+reproduce-part4: ## Reproduce part 4 (stub)
+	@echo "reproduce-part4: not implemented yet (see temp/plan.md)"; exit 1
+
+reproduce-part5: ## Reproduce part 5 (stub)
+	@echo "reproduce-part5: not implemented yet (see temp/plan.md)"; exit 1
+
+e2e: ## Run the docker e2e contour (stub)
+	@echo "e2e: not implemented yet (see temp/plan.md)"; exit 1
+
+contracts: ## Export JSON schemas (stub)
+	@echo "contracts: not implemented yet (see temp/plan.md)"; exit 1
+
+export-requirements: ## Export requirements.txt and requirements-train.txt
+	uv export --frozen --no-hashes --no-dev --no-emit-project -o requirements.txt
+	uv export --frozen --no-hashes --no-dev --no-emit-project --extra train -o requirements-train.txt
 
 clean: ## Remove caches and build artifacts
 	rm -rf .pytest_cache .mypy_cache .ruff_cache .coverage htmlcov dist build

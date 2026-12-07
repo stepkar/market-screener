@@ -10,12 +10,14 @@ build/
 .ruff_cache/
 .coverage
 htmlcov/
+temp/
 
-data/
-artifacts/
+/data/
+/artifacts/
 mlruns/
 optuna.db
-.e2e/
+/runs/
+/.e2e/
 .env
 .DS_Store
 .idea/

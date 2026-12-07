@@ -15,7 +15,7 @@ DEFAULT_OUT = "/data/signals.jsonl"
 
 
 def _output_path() -> Path:
-    return Path(os.environ.get("MOCK_CONSUMER_OUT", DEFAULT_OUT))
+    return Path(os.environ.get("MOCK_RECEIVER_OUT", DEFAULT_OUT))
 
 
 def _load_signals(path: Path) -> list[object]:
@@ -72,12 +72,12 @@ class SignalHandler(BaseHTTPRequestHandler):
 
 
 def main() -> None:
-    """Bind the mock consumer and serve until interrupted."""
+    """Bind the mock receiver and serve until interrupted."""
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     port = int(os.environ.get("PORT", str(DEFAULT_PORT)))
     # Container must accept traffic from the service container.
     server = ThreadingHTTPServer(("0.0.0.0", port), SignalHandler)  # noqa: S104
-    LOGGER.info("mock consumer listening on port %s", port)
+    LOGGER.info("mock receiver listening on port %s", port)
     try:
         server.serve_forever()
     finally:
