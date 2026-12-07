@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import datetime as dt
 from pathlib import Path
 from typing import Annotated
 
 import typer
 
 import ms_trend
+from ms_trend.core.config import ServiceSettings
+from ms_trend.core.errors import ArtifactError, MarketScreenerError
 from ms_trend.data.synthetic import (
     DEFECTS_BEGIN,
     DEFECTS_END,
@@ -17,6 +20,9 @@ from ms_trend.data.synthetic import (
     replace_defect_block,
     write_fixtures,
 )
+from ms_trend.models.artifact import check_contract, reason_for_model_error, verify_artifact
+from ms_trend.models.dummy import DEFAULT_PROBS, make_dummy_artifact
+from ms_trend.models.registry import Registry
 from ms_trend.service.contract import export_json_schemas
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
@@ -26,6 +32,10 @@ contracts_app = typer.Typer(
 app.add_typer(contracts_app, name="contracts")
 fixtures_app = typer.Typer(no_args_is_help=True, add_completion=False, help="Synthetic fixtures.")
 app.add_typer(fixtures_app, name="fixtures")
+models_app = typer.Typer(
+    no_args_is_help=True, add_completion=False, help="Model artifacts and registry."
+)
+app.add_typer(models_app, name="models")
 
 _DEFAULT_CONTRACTS_DIR = Path("contracts")
 _DEFAULT_RAW_FIXTURES_DIR = Path("fixtures/raw")
@@ -90,3 +100,109 @@ def fixtures_make_raw(
         updated = replace_defect_block(text, render_defect_table(dataset.defects))
         readme.write_text(updated, encoding="utf-8", newline="\n")
         typer.echo(f"updated {readme}")
+
+
+ArtifactsDirOption = Annotated[
+    Path | None,
+    typer.Option("--artifacts-dir", help="Artifacts directory (default: MS_ARTIFACTS_DIR)."),
+]
+
+
+def _resolve_artifacts_dir(value: Path | None) -> Path:
+    return ServiceSettings().artifacts_dir if value is None else value
+
+
+def _fail(exc: MarketScreenerError) -> typer.Exit:
+    typer.echo(str(exc), err=True)
+    return typer.Exit(code=1)
+
+
+def _parse_probs(text: str) -> tuple[float, float, float]:
+    try:
+        parts = [float(p) for p in text.split(",")]
+    except ValueError as exc:
+        msg = f"invalid --probs {text!r}: expected three comma-separated numbers"
+        raise ArtifactError(msg) from exc
+    if len(parts) != len(DEFAULT_PROBS):
+        msg = f"invalid --probs {text!r}: expected three comma-separated numbers"
+        raise ArtifactError(msg)
+    return parts[0], parts[1], parts[2]
+
+
+@models_app.command("make-dummy")
+def models_make_dummy(
+    artifacts_dir: ArtifactsDirOption = None,
+    probs: Annotated[str, typer.Option(help="Class probabilities for -1,0,1.")] = "0.25,0.5,0.25",
+    created_at: Annotated[
+        dt.datetime | None, typer.Option(help="Creation time (UTC); default now.")
+    ] = None,
+    activate: Annotated[bool, typer.Option(help="Activate the new version.")] = False,
+) -> None:
+    """Write a dummy direction_state/1m artifact and print its path."""
+    root = _resolve_artifacts_dir(artifacts_dir)
+    try:
+        stamp = created_at
+        if stamp is not None:
+            if stamp.tzinfo is None:
+                stamp = stamp.replace(tzinfo=dt.UTC)
+            stamp = stamp.astimezone(dt.UTC)
+        path = make_dummy_artifact(root, probs=_parse_probs(probs), created_at=stamp)
+        if activate:
+            Registry(root).activate("direction_state/1m", path.name)
+    except (MarketScreenerError, ValueError) as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from exc
+    typer.echo(str(path))
+
+
+@models_app.command("verify")
+def models_verify(path: Annotated[Path, typer.Argument(help="Artifact directory.")]) -> None:
+    """Verify artifact integrity and contract compatibility."""
+    try:
+        manifest = verify_artifact(path)
+        check_contract(manifest)
+    except MarketScreenerError as exc:
+        typer.echo(f"FAIL {reason_for_model_error(exc).value}: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+    typer.echo(f"OK {manifest.version}")
+
+
+@models_app.command("activate")
+def models_activate(
+    key: Annotated[str, typer.Argument(help="<task>/<timeframe>.")],
+    version: Annotated[str, typer.Argument(help="Version to activate.")],
+    artifacts_dir: ArtifactsDirOption = None,
+) -> None:
+    """Make a verified version active."""
+    try:
+        active = Registry(_resolve_artifacts_dir(artifacts_dir)).activate(key, version)
+    except MarketScreenerError as exc:
+        raise _fail(exc) from exc
+    typer.echo(f"active {key}: {active}")
+
+
+@models_app.command("rollback")
+def models_rollback(
+    key: Annotated[str, typer.Argument(help="<task>/<timeframe>.")],
+    artifacts_dir: ArtifactsDirOption = None,
+) -> None:
+    """Re-activate the previous version."""
+    try:
+        active = Registry(_resolve_artifacts_dir(artifacts_dir)).rollback(key)
+    except MarketScreenerError as exc:
+        raise _fail(exc) from exc
+    typer.echo(f"active {key}: {active}")
+
+
+@models_app.command("list")
+def models_list(
+    key: Annotated[str | None, typer.Argument(help="<task>/<timeframe>.")] = None,
+    artifacts_dir: ArtifactsDirOption = None,
+) -> None:
+    """List versions; ``*`` marks the active one."""
+    try:
+        records = Registry(_resolve_artifacts_dir(artifacts_dir)).list_versions(key)
+    except MarketScreenerError as exc:
+        raise _fail(exc) from exc
+    for record in records:
+        typer.echo(f"{'*' if record.active else ' '} {record.key} {record.version}")
