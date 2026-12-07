@@ -486,3 +486,28 @@ def test_to_json_dict_decision() -> None:
     assert isinstance(missing_inputs, list)
     assert missing_inputs[0]["label"] is None
     assert missing_inputs[0]["probabilities"] is None
+
+
+# --- numpy scalar coercion -------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_model_result_coerces_numpy_floats(dtype: Any) -> None:
+    result = model_result(price=dtype(97005.0), latency_ms=dtype(7.5))
+    assert type(result.price) is float
+    assert type(result.latency_ms) is float
+    assert json.loads(json.dumps(to_json_dict(result)))["price"] == 97005.0
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_decision_result_coerces_numpy_floats(dtype: Any) -> None:
+    result = decision_result(price=dtype(97005.0), latency_ms=dtype(7.5))
+    assert type(result.price) is float
+    assert type(result.latency_ms) is float
+    assert json.loads(json.dumps(to_json_dict(result)))["latency_ms"] == 7.5
+
+
+def test_none_price_and_latency_stay_none() -> None:
+    result = model_result(price=None, latency_ms=None)
+    assert result.price is None
+    assert result.latency_ms is None

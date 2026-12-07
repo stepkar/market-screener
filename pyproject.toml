@@ -15,7 +15,7 @@ dependencies = [
     "scikit-learn>=1.5",
     "scipy>=1.13",
     "lightgbm>=4.5",
-    "pydantic>=2.8",
+    "pydantic>=2.11",
     "pydantic-settings>=2.4",
     "pyyaml>=6",
     "fastapi>=0.115",
@@ -48,6 +48,8 @@ dev = [
     "pandas-stubs",
     "types-PyYAML",
     "pre-commit>=4",
+    "jsonschema>=4.26.0",
+    "types-jsonschema>=4.26.0.20261006",
 ]
 
 [tool.uv]

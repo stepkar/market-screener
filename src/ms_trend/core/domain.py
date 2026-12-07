@@ -139,6 +139,14 @@ def _check_result(  # noqa: PLR0913  # shared invariants of both result types
         raise ValueError(msg)
 
 
+def _coerce_floats(result: ModelResult | DecisionResult) -> None:
+    """Replace numpy scalars in ``price`` / ``latency_ms`` with builtin floats."""
+    if result.price is not None:
+        object.__setattr__(result, "price", float(result.price))
+    if result.latency_ms is not None:
+        object.__setattr__(result, "latency_ms", float(result.latency_ms))
+
+
 @dataclass(frozen=True, slots=True)
 class ModelResult:
     """Result of one model task for one symbol and window."""
@@ -171,6 +179,7 @@ class ModelResult:
             price=self.price,
             latency_ms=self.latency_ms,
         )
+        _coerce_floats(self)
 
 
 @dataclass(frozen=True, slots=True)
@@ -239,6 +248,7 @@ class DecisionResult:
             price=self.price,
             latency_ms=self.latency_ms,
         )
+        _coerce_floats(self)
 
     @property
     def task(self) -> Task:

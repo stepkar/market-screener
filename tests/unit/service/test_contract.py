@@ -1,0 +1,497 @@
+"""Tests for service.contract: models, JSON Schema export, drift."""
+
+from __future__ import annotations
+
+import copy
+import datetime as dt
+import json
+from pathlib import Path
+from typing import Any
+
+import jsonschema
+import pytest
+from pydantic import ValidationError
+
+from ms_trend.core.domain import (
+    DecisionInput,
+    DecisionResult,
+    ModelResult,
+    Prediction,
+    to_json_dict,
+)
+from ms_trend.core.types import (
+    DecisionSignal,
+    DirectionState,
+    ModelVersion,
+    ReasonCode,
+    ResultStatus,
+    Symbol,
+    Task,
+    Timeframe,
+    TurnSignal,
+)
+from ms_trend.service.contract import (
+    DS_ENVELOPE_VERSION,
+    MS_RESULT_VERSION,
+    DsWindowEnvelope,
+    MsResult,
+    build_ms_result,
+    export_json_schemas,
+)
+
+CONTRACTS_DIR = Path(__file__).resolve().parents[3] / "contracts"
+TS = dt.datetime(2026, 12, 10, 12, 0, tzinfo=dt.UTC)
+GEN = dt.datetime(2026, 12, 10, 12, 0, 5, 120000, tzinfo=dt.UTC)
+PID = "5d1c0e7a-0000-5000-8000-000000000001"
+
+
+# --- fixtures from architecture 11.2 / 11.5 --------------------------------------------------
+
+
+def ds_envelope() -> dict[str, Any]:
+    row0 = [0.12, 97000.0, 97010.0, 96990.0, 97005.0, 12.3]
+    features = [[row0[0] + i * 0.001, *[v + i for v in row0[1:5]], row0[5]] for i in range(64)]
+    return {
+        "timeframe": "1m",
+        "lookbackSteps": 64,
+        "featureColumns": ["rd_value", "open", "high", "low", "close", "volume"],
+        "generatedAt": "2026-12-10T12:00:05Z",
+        "items": [
+            {
+                "symbol": "BTCUSDT",
+                "state": "READY",
+                "reason": None,
+                "pointCount": 64,
+                "windowStartTimestamp": 1765367940000,
+                "windowEndTimestamp": 1765371720000,
+                "features": features,
+            }
+        ],
+    }
+
+
+def ms_result_ok() -> dict[str, Any]:
+    return {
+        "schema_version": "ms-result.v1",
+        "processing_id": "5d1c0e7a-0000-5000-8000-000000000001",
+        "task": "direction_state",
+        "symbol": "BTCUSDT",
+        "timeframe": "1m",
+        "window_end_ts": "2026-12-10T12:00:00Z",
+        "generated_at": "2026-12-10T12:00:05.120Z",
+        "status": "OK",
+        "reason": None,
+        "model": {
+            "name": "direction_state",
+            "version": "ds-1m-20261210-a1b2c3",
+            "feature_schema_hash": "abc",
+        },
+        "prediction": {
+            "code": 1,
+            "label": "BUY_HOLD",
+            "probabilities": {"SELL_HOLD": 0.08, "NEUTRAL": 0.21, "BUY_HOLD": 0.71},
+            "confidence": 0.71,
+            "abstained": False,
+            "raw_label": "BUY_HOLD",
+        },
+        "price": 97005.0,
+        "inputs": [
+            {
+                "timeframe": "1m",
+                "window_end_ts": "2026-12-10T12:00:00Z",
+                "available_at": "2026-12-10T12:00:01Z",
+            }
+        ],
+        "latency_ms": 7.4,
+    }
+
+
+def ms_result_no_signal() -> dict[str, Any]:
+    out = ms_result_ok()
+    out.update(
+        status="NO_SIGNAL",
+        reason="GAP",
+        prediction=None,
+        price=None,
+        inputs=[],
+        latency_ms=None,
+    )
+    return out
+
+
+def ms_result_decision() -> dict[str, Any]:
+    out = ms_result_ok()
+    out.update(
+        task="decision",
+        model={"name": "decision", "version": "dec-1", "feature_schema_hash": None},
+        prediction={
+            "code": 1,
+            "label": "BUY",
+            "probabilities": {"SELL": 0.1, "NO_SIGNAL": 0.2, "BUY": 0.7},
+            "confidence": 0.7,
+            "abstained": False,
+            "raw_label": None,
+        },
+        inputs=[
+            {
+                "task": "direction_state",
+                "timeframe": "1m",
+                "window_end_ts": "2026-12-10T12:00:00Z",
+                "available_at": "2026-12-10T12:00:01Z",
+                "model_version": "ds-1m-a1",
+                "label": "BUY_HOLD",
+                "probabilities": {"SELL_HOLD": 0.08, "NEUTRAL": 0.21, "BUY_HOLD": 0.71},
+                "stale": False,
+                "missing": False,
+            }
+        ],
+    )
+    return out
+
+
+def schema(name: str) -> dict[str, Any]:
+    return json.loads((CONTRACTS_DIR / name).read_text(encoding="utf-8"))  # type: ignore[no-any-return]
+
+
+def js_validate(instance: object, name: str) -> None:
+    jsonschema.Draft202012Validator(schema(name)).validate(instance)
+
+
+# --- positive: models AND exported JSON Schema -----------------------------------------------
+
+
+def test_ds_envelope_valid() -> None:
+    raw = ds_envelope()
+    env = DsWindowEnvelope.model_validate(raw)
+    js_validate(raw, f"{DS_ENVELOPE_VERSION}.schema.json")
+    assert env.lookback_steps == 64
+    assert len(env.items[0].features) == 64
+    dumped = json.loads(env.model_dump_json())
+    assert dumped == raw  # alias casing and Z timestamps survive the round trip
+
+
+def test_ds_envelope_populate_by_name() -> None:
+    raw = ds_envelope()
+    env = DsWindowEnvelope.model_validate(raw)
+    again = DsWindowEnvelope(
+        timeframe=env.timeframe,
+        lookback_steps=64,
+        feature_columns=env.feature_columns,
+        generated_at=env.generated_at,
+        items=env.items,
+    )
+    assert again == env
+
+
+@pytest.mark.parametrize("make", [ms_result_ok, ms_result_no_signal, ms_result_decision])
+def test_ms_result_valid(make: Any) -> None:
+    raw = make()
+    model = MsResult.model_validate(raw)
+    js_validate(raw, f"{MS_RESULT_VERSION}.schema.json")
+    assert MsResult.model_validate_json(model.model_dump_json()) == model
+    js_validate(json.loads(model.model_dump_json()), f"{MS_RESULT_VERSION}.schema.json")
+
+
+def test_ms_result_serializes_utc_with_z() -> None:
+    dumped = json.loads(MsResult.model_validate(ms_result_ok()).model_dump_json())
+    assert dumped["generated_at"] == "2026-12-10T12:00:05.120000Z"
+    assert dumped["window_end_ts"] == "2026-12-10T12:00:00Z"
+
+
+# --- negative --------------------------------------------------------------------------------
+
+
+def mutated(base: dict[str, Any], path: tuple[str | int, ...], value: object) -> dict[str, Any]:
+    out = copy.deepcopy(base)
+    node: Any = out
+    for key in path[:-1]:
+        node = node[key]
+    node[path[-1]] = value
+    return out
+
+
+def test_extra_fields_rejected() -> None:
+    with pytest.raises(ValidationError):
+        MsResult.model_validate({**ms_result_ok(), "rating": 1})
+    with pytest.raises(ValidationError):
+        MsResult.model_validate(mutated(ms_result_ok(), ("prediction", "extra"), 1))
+    with pytest.raises(ValidationError):
+        DsWindowEnvelope.model_validate({**ds_envelope(), "extra": 1})
+    with pytest.raises(ValidationError):
+        DsWindowEnvelope.model_validate(mutated(ds_envelope(), ("items", 0, "extra"), 1))
+
+
+def test_missing_and_wrong_schema_version() -> None:
+    raw = ms_result_ok()
+    del raw["schema_version"]
+    with pytest.raises(ValidationError):
+        MsResult.model_validate(raw)
+    with pytest.raises(ValidationError):
+        MsResult.model_validate({**ms_result_ok(), "schema_version": "ms-result.v2"})
+
+
+def test_ok_without_prediction_or_with_reason() -> None:
+    with pytest.raises(ValidationError, match="OK result requires"):
+        MsResult.model_validate({**ms_result_ok(), "prediction": None})
+    with pytest.raises(ValidationError, match="OK result requires"):
+        MsResult.model_validate({**ms_result_ok(), "reason": "GAP"})
+
+
+def test_ok_without_model_version() -> None:
+    with pytest.raises(ValidationError, match=r"model\.version"):
+        MsResult.model_validate({**ms_result_ok(), "model": None})
+    bad = mutated(ms_result_ok(), ("model", "version"), None)
+    with pytest.raises(ValidationError, match=r"model\.version"):
+        MsResult.model_validate(bad)
+
+
+def test_no_signal_with_prediction_or_without_reason() -> None:
+    with pytest.raises(ValidationError, match="NO_SIGNAL result requires"):
+        MsResult.model_validate(
+            {**ms_result_no_signal(), "prediction": ms_result_ok()["prediction"]}
+        )
+    with pytest.raises(ValidationError, match="NO_SIGNAL result requires"):
+        MsResult.model_validate({**ms_result_no_signal(), "reason": None})
+
+
+def test_label_not_in_task_classes() -> None:
+    with pytest.raises(ValidationError, match="label must be one of"):
+        MsResult.model_validate(mutated(ms_result_ok(), ("prediction", "label"), "BUY"))
+    with pytest.raises(ValidationError, match="raw_label must be one of"):
+        MsResult.model_validate(mutated(ms_result_ok(), ("prediction", "raw_label"), "TURN_UP"))
+    with pytest.raises(ValidationError, match="label must be one of"):
+        MsResult.model_validate(mutated(ms_result_decision(), ("prediction", "label"), "BUY_HOLD"))
+
+
+def test_probability_keys_sum_and_code_mismatch() -> None:
+    keys = mutated(
+        ms_result_ok(),
+        ("prediction", "probabilities"),
+        {"SELL_HOLD": 0.5, "BUY_HOLD": 0.5},
+    )
+    with pytest.raises(ValidationError, match="exactly the keys"):
+        MsResult.model_validate(keys)
+    total = mutated(
+        ms_result_ok(),
+        ("prediction", "probabilities"),
+        {"SELL_HOLD": 0.1, "NEUTRAL": 0.1, "BUY_HOLD": 0.1},
+    )
+    with pytest.raises(ValidationError, match="sum to 1"):
+        MsResult.model_validate(total)
+    with pytest.raises(ValidationError, match="code does not match"):
+        MsResult.model_validate(mutated(ms_result_ok(), ("prediction", "code"), -1))
+
+
+@pytest.mark.parametrize(
+    ("path", "value"),
+    [
+        (("prediction", "confidence"), 1.5),
+        (("prediction", "probabilities", "BUY_HOLD"), float("nan")),
+        (("price",), 0.0),
+        (("price",), float("inf")),
+        (("latency_ms",), -1.0),
+    ],
+)
+def test_ms_result_numeric_bounds(path: tuple[str, ...], value: float) -> None:
+    with pytest.raises(ValidationError):
+        MsResult.model_validate(mutated(ms_result_ok(), path, value))
+
+
+def test_result_input_label_must_match_task() -> None:
+    bad = mutated(ms_result_decision(), ("inputs", 0, "label"), "TURN_UP")
+    with pytest.raises(ValidationError, match="input label"):
+        MsResult.model_validate(bad)
+
+
+def test_naive_datetime_rejected() -> None:
+    with pytest.raises(ValidationError):
+        MsResult.model_validate(mutated(ms_result_ok(), ("window_end_ts",), "2026-12-10T12:00:00"))
+    with pytest.raises(ValidationError):
+        MsResult.model_validate(mutated(ms_result_ok(), ("generated_at",), "2026-12-10T12:00:05"))
+    with pytest.raises(ValidationError):
+        DsWindowEnvelope.model_validate({**ds_envelope(), "generatedAt": "2026-12-10T12:00:05"})
+
+
+@pytest.mark.parametrize("bad", ["NaN", "Infinity", "-Infinity"])
+def test_non_finite_features_rejected(bad: str) -> None:
+    text = json.dumps(ds_envelope()).replace("97000.0", bad, 1)
+    with pytest.raises(ValidationError):
+        DsWindowEnvelope.model_validate_json(text)
+    raw = mutated(
+        ds_envelope(), ("items", 0, "features", 0, 0), float(bad.lower().replace("infinity", "inf"))
+    )
+    with pytest.raises(ValidationError):
+        DsWindowEnvelope.model_validate(raw)
+
+
+def test_ds_envelope_structural_negatives() -> None:
+    with pytest.raises(ValidationError):
+        DsWindowEnvelope.model_validate(mutated(ds_envelope(), ("timeframe",), "2m"))
+    with pytest.raises(ValidationError):
+        DsWindowEnvelope.model_validate(mutated(ds_envelope(), ("lookbackSteps",), 0))
+    with pytest.raises(ValidationError):
+        DsWindowEnvelope.model_validate(mutated(ds_envelope(), ("items", 0, "symbol"), ""))
+    with pytest.raises(ValidationError):
+        DsWindowEnvelope.model_validate(mutated(ds_envelope(), ("items", 0, "state"), "BAD"))
+    with pytest.raises(ValidationError):
+        DsWindowEnvelope.model_validate(mutated(ds_envelope(), ("items", 0, "pointCount"), -1))
+    raw = ds_envelope()
+    del raw["items"][0]["pointCount"]
+    with pytest.raises(ValidationError):
+        DsWindowEnvelope.model_validate(raw)
+
+
+def test_ds_envelope_does_not_check_semantics() -> None:
+    raw = mutated(ds_envelope(), ("items", 0, "features"), [[1.0, 2.0]])
+    DsWindowEnvelope.model_validate(raw)  # shape/columns/spacing are the validator's job
+
+
+def test_json_schema_rejects_what_models_reject() -> None:
+    bad = mutated(ms_result_ok(), ("schema_version",), "ms-result.v2")
+    with pytest.raises(jsonschema.ValidationError):
+        js_validate(bad, f"{MS_RESULT_VERSION}.schema.json")
+    with pytest.raises(jsonschema.ValidationError):
+        js_validate({**ms_result_ok(), "rating": 1}, f"{MS_RESULT_VERSION}.schema.json")
+    with pytest.raises(jsonschema.ValidationError):
+        js_validate({**ds_envelope(), "extra": 1}, f"{DS_ENVELOPE_VERSION}.schema.json")
+
+
+# --- build_ms_result -------------------------------------------------------------------------
+
+
+def _pred(
+    task: Task, label: Any, proba: dict[str, float], conf: float, raw: Any = None
+) -> Prediction:
+    return Prediction(task=task, label=label, probabilities=proba, confidence=conf, raw_label=raw)
+
+
+def _model_ok() -> ModelResult:
+    return ModelResult(
+        task=Task.DIRECTION_STATE,
+        symbol=Symbol("BTCUSDT"),
+        timeframe=Timeframe.M1,
+        window_end_ts=TS,
+        generated_at=GEN,
+        status=ResultStatus.OK,
+        reason=None,
+        prediction=_pred(
+            Task.DIRECTION_STATE,
+            DirectionState.BUY_HOLD,
+            {"SELL_HOLD": 0.08, "NEUTRAL": 0.21, "BUY_HOLD": 0.71},
+            0.71,
+            DirectionState.BUY_HOLD,
+        ),
+        model_version=ModelVersion("ds-1m-a1"),
+        feature_schema_hash="abc",
+        price=97005.0,
+        latency_ms=7.4,
+    )
+
+
+def _model_no_signal() -> ModelResult:
+    return ModelResult(
+        task=Task.TURN_DETECTION,
+        symbol=Symbol("BTCUSDT"),
+        timeframe=Timeframe.M1,
+        window_end_ts=TS,
+        generated_at=GEN,
+        status=ResultStatus.NO_SIGNAL,
+        reason=ReasonCode.GAP,
+        prediction=None,
+        model_version=None,
+    )
+
+
+def _decision() -> DecisionResult:
+    return DecisionResult(
+        symbol=Symbol("BTCUSDT"),
+        timeframe=Timeframe.M1,
+        window_end_ts=TS,
+        generated_at=GEN,
+        status=ResultStatus.OK,
+        reason=None,
+        prediction=_pred(
+            Task.DECISION,
+            DecisionSignal.BUY,
+            {"SELL": 0.1, "NO_SIGNAL": 0.2, "BUY": 0.7},
+            0.7,
+        ),
+        model_version=ModelVersion("dec-1"),
+        price=97005.0,
+        inputs=(
+            DecisionInput(
+                task=Task.TURN_DETECTION,
+                timeframe=Timeframe.M1,
+                window_end_ts=TS,
+                available_at=TS + dt.timedelta(seconds=1),
+                model_version=ModelVersion("td-1"),
+                label=TurnSignal.TURN_UP,
+                probabilities={"TURN_DOWN": 0.1, "NO_TURN": 0.2, "TURN_UP": 0.7},
+                stale=False,
+                missing=False,
+            ),
+            DecisionInput(
+                task=Task.DIRECTION_STATE,
+                timeframe=Timeframe.M1,
+                window_end_ts=TS,
+                available_at=TS,
+                model_version=ModelVersion("ds-1m-a1"),
+                label=None,
+                probabilities=None,
+                stale=False,
+                missing=True,
+            ),
+        ),
+    )
+
+
+@pytest.mark.parametrize("make", [_model_ok, _model_no_signal, _decision])
+def test_build_ms_result_round_trip(make: Any) -> None:
+    result = make()
+    built = build_ms_result(result, processing_id=PID)
+    assert built.schema_version == "ms-result.v1"
+    assert built.processing_id == PID
+    reparsed = MsResult.model_validate_json(built.model_dump_json())
+    assert reparsed == built
+    wire = json.loads(built.model_dump_json())
+    js_validate(wire, f"{MS_RESULT_VERSION}.schema.json")
+    original = to_json_dict(result)
+    wire.pop("schema_version")
+    wire.pop("processing_id")
+    wire.setdefault("inputs", [])
+    original.setdefault("inputs", [])
+    assert wire == original
+
+
+# --- schema export + drift -------------------------------------------------------------------
+
+
+def test_export_json_schemas_deterministic_and_named() -> None:
+    first = export_json_schemas()
+    assert first == export_json_schemas()
+    assert set(first) == {
+        "ds-window-envelope.v1.schema.json",
+        "ms-result.v1.schema.json",
+    }
+    for name, text in first.items():
+        parsed = json.loads(text)
+        version = name.removesuffix(".schema.json")
+        assert parsed["$id"] == version
+        assert parsed["title"] == version
+        assert text.endswith("}\n")
+        assert text == json.dumps(parsed, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
+
+
+def test_contract_schemas_match_models_on_disk() -> None:
+    for name, text in export_json_schemas().items():
+        path = CONTRACTS_DIR / name
+        assert path.is_file(), f"{path} missing; run `make contracts`"
+        assert path.read_bytes() == text.encode("utf-8"), (
+            f"{name} drifted from the pydantic models; run `make contracts`"
+        )
+
+
+def test_enum_values_in_schema_match_core() -> None:
+    ms = schema(f"{MS_RESULT_VERSION}.schema.json")
+    assert set(ms["$defs"]["ReasonCode"]["enum"]) == {r.value for r in ReasonCode}
+    assert set(ms["$defs"]["Task"]["enum"]) == {t.value for t in Task}

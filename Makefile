@@ -63,8 +63,8 @@ reproduce-part5: ## Reproduce part 5 (stub)
 e2e: ## Run the docker e2e contour (stub)
 	@echo "e2e: not implemented yet (see temp/plan.md)"; exit 1
 
-contracts: ## Export JSON schemas (stub)
-	@echo "contracts: not implemented yet (see temp/plan.md)"; exit 1
+contracts: ## Export JSON schemas to contracts/
+	uv run ms-trend contracts export
 
 export-requirements: ## Export requirements.txt and requirements-train.txt
 	uv export --frozen --no-hashes --no-dev --no-emit-project -o requirements.txt
