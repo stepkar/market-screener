@@ -8,6 +8,15 @@ from typing import Annotated
 import typer
 
 import ms_trend
+from ms_trend.data.synthetic import (
+    DEFECTS_BEGIN,
+    DEFECTS_END,
+    SyntheticConfig,
+    generate,
+    render_defect_table,
+    replace_defect_block,
+    write_fixtures,
+)
 from ms_trend.service.contract import export_json_schemas
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
@@ -15,8 +24,11 @@ contracts_app = typer.Typer(
     no_args_is_help=True, add_completion=False, help="JSON Schema contracts."
 )
 app.add_typer(contracts_app, name="contracts")
+fixtures_app = typer.Typer(no_args_is_help=True, add_completion=False, help="Synthetic fixtures.")
+app.add_typer(fixtures_app, name="fixtures")
 
 _DEFAULT_CONTRACTS_DIR = Path("contracts")
+_DEFAULT_RAW_FIXTURES_DIR = Path("fixtures/raw")
 
 
 @app.callback()
@@ -57,3 +69,24 @@ def contracts_check(
         typer.echo(f"drifted or missing: {', '.join(drifted)}; run `make contracts`", err=True)
         raise typer.Exit(code=1)
     typer.echo("contracts up to date")
+
+
+@fixtures_app.command("make-raw")
+def fixtures_make_raw(
+    out: Annotated[Path, typer.Option(help="Output directory.")] = _DEFAULT_RAW_FIXTURES_DIR,
+    seed: Annotated[int | None, typer.Option(help="Override the generator seed.")] = None,
+) -> None:
+    """Generate synthetic raw minutes with the defect catalog and regimes."""
+    config = SyntheticConfig() if seed is None else SyntheticConfig(seed=seed)
+    dataset = generate(config)
+    for path in write_fixtures(dataset, out):
+        typer.echo(f"wrote {path}")
+    readme = out.parent / "README.md"
+    if readme.is_file():
+        text = readme.read_text(encoding="utf-8")
+        if DEFECTS_BEGIN not in text or DEFECTS_END not in text:
+            typer.echo(f"skipped {readme}: defect markers not found", err=True)
+            return
+        updated = replace_defect_block(text, render_defect_table(dataset.defects))
+        readme.write_text(updated, encoding="utf-8", newline="\n")
+        typer.echo(f"updated {readme}")

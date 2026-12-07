@@ -1,0 +1,266 @@
+{
+  "config": {
+    "barrier_horizon": 30,
+    "barrier_threshold": 0.004,
+    "base_prices": [
+      60000.0,
+      3000.0,
+      150.0
+    ],
+    "base_volumes": [
+      5.0,
+      50.0,
+      500.0
+    ],
+    "drift_sigma_mult": 0.1,
+    "n_minutes": 7000,
+    "price_decimals": [
+      2,
+      2,
+      4
+    ],
+    "rd_ema_alpha": 0.1,
+    "rd_noise": 0.5,
+    "seed": 20260101,
+    "segment_max_minutes": 720,
+    "segment_min_minutes": 120,
+    "sigmas": [
+      0.0005,
+      0.0007,
+      0.001
+    ],
+    "stale_run_length": 20,
+    "start_ts_ms": 1767225600000,
+    "symbols": [
+      "BTCUSDT",
+      "ETHUSDT",
+      "SOLUSDT"
+    ]
+  },
+  "defects": [
+    {
+      "details": {
+        "missing_minutes": 9
+      },
+      "kind": "gap",
+      "symbol": "BTCUSDT",
+      "timestamp_ms": 1767233220000
+    },
+    {
+      "details": {
+        "length": 20
+      },
+      "kind": "stale_run",
+      "symbol": "BTCUSDT",
+      "timestamp_ms": 1767300240000
+    },
+    {
+      "details": {
+        "subtype": "low_above_min_oc"
+      },
+      "kind": "ohlc_violation",
+      "symbol": "BTCUSDT",
+      "timestamp_ms": 1767345900000
+    },
+    {
+      "details": {
+        "subtype": "non_positive_price"
+      },
+      "kind": "ohlc_violation",
+      "symbol": "BTCUSDT",
+      "timestamp_ms": 1767371580000
+    },
+    {
+      "details": {},
+      "kind": "conflicting_duplicate",
+      "symbol": "BTCUSDT",
+      "timestamp_ms": 1767414060000
+    },
+    {
+      "details": {
+        "subtype": "high_below_max_oc"
+      },
+      "kind": "ohlc_violation",
+      "symbol": "BTCUSDT",
+      "timestamp_ms": 1767458400000
+    },
+    {
+      "details": {},
+      "kind": "full_duplicate",
+      "symbol": "BTCUSDT",
+      "timestamp_ms": 1767507360000
+    },
+    {
+      "details": {
+        "offset_ms": 42248
+      },
+      "kind": "misaligned_timestamp",
+      "symbol": "BTCUSDT",
+      "timestamp_ms": 1767549282248
+    },
+    {
+      "details": {
+        "missing_minutes": 66
+      },
+      "kind": "gap",
+      "symbol": "BTCUSDT",
+      "timestamp_ms": 1767566460000
+    },
+    {
+      "details": {},
+      "kind": "zero_volume",
+      "symbol": "BTCUSDT",
+      "timestamp_ms": 1767621960000
+    },
+    {
+      "details": {},
+      "kind": "zero_volume",
+      "symbol": "ETHUSDT",
+      "timestamp_ms": 1767229800000
+    },
+    {
+      "details": {
+        "missing_minutes": 10
+      },
+      "kind": "gap",
+      "symbol": "ETHUSDT",
+      "timestamp_ms": 1767271620000
+    },
+    {
+      "details": {
+        "length": 20
+      },
+      "kind": "stale_run",
+      "symbol": "ETHUSDT",
+      "timestamp_ms": 1767346500000
+    },
+    {
+      "details": {
+        "subtype": "high_below_max_oc"
+      },
+      "kind": "ohlc_violation",
+      "symbol": "ETHUSDT",
+      "timestamp_ms": 1767359280000
+    },
+    {
+      "details": {},
+      "kind": "conflicting_duplicate",
+      "symbol": "ETHUSDT",
+      "timestamp_ms": 1767418020000
+    },
+    {
+      "details": {},
+      "kind": "full_duplicate",
+      "symbol": "ETHUSDT",
+      "timestamp_ms": 1767466020000
+    },
+    {
+      "details": {
+        "subtype": "low_above_min_oc"
+      },
+      "kind": "ohlc_violation",
+      "symbol": "ETHUSDT",
+      "timestamp_ms": 1767492900000
+    },
+    {
+      "details": {
+        "offset_ms": 40275
+      },
+      "kind": "misaligned_timestamp",
+      "symbol": "ETHUSDT",
+      "timestamp_ms": 1767543100275
+    },
+    {
+      "details": {
+        "missing_minutes": 94
+      },
+      "kind": "gap",
+      "symbol": "ETHUSDT",
+      "timestamp_ms": 1767578160000
+    },
+    {
+      "details": {
+        "subtype": "non_positive_price"
+      },
+      "kind": "ohlc_violation",
+      "symbol": "ETHUSDT",
+      "timestamp_ms": 1767621120000
+    },
+    {
+      "details": {
+        "offset_ms": 31951
+      },
+      "kind": "misaligned_timestamp",
+      "symbol": "SOLUSDT",
+      "timestamp_ms": 1767241531951
+    },
+    {
+      "details": {},
+      "kind": "full_duplicate",
+      "symbol": "SOLUSDT",
+      "timestamp_ms": 1767298620000
+    },
+    {
+      "details": {
+        "missing_minutes": 45
+      },
+      "kind": "gap",
+      "symbol": "SOLUSDT",
+      "timestamp_ms": 1767326280000
+    },
+    {
+      "details": {
+        "missing_minutes": 8
+      },
+      "kind": "gap",
+      "symbol": "SOLUSDT",
+      "timestamp_ms": 1767389580000
+    },
+    {
+      "details": {
+        "subtype": "non_positive_price"
+      },
+      "kind": "ohlc_violation",
+      "symbol": "SOLUSDT",
+      "timestamp_ms": 1767418260000
+    },
+    {
+      "details": {},
+      "kind": "conflicting_duplicate",
+      "symbol": "SOLUSDT",
+      "timestamp_ms": 1767440400000
+    },
+    {
+      "details": {
+        "subtype": "high_below_max_oc"
+      },
+      "kind": "ohlc_violation",
+      "symbol": "SOLUSDT",
+      "timestamp_ms": 1767506700000
+    },
+    {
+      "details": {
+        "subtype": "low_above_min_oc"
+      },
+      "kind": "ohlc_violation",
+      "symbol": "SOLUSDT",
+      "timestamp_ms": 1767548940000
+    },
+    {
+      "details": {
+        "length": 20
+      },
+      "kind": "stale_run",
+      "symbol": "SOLUSDT",
+      "timestamp_ms": 1767564720000
+    },
+    {
+      "details": {},
+      "kind": "zero_volume",
+      "symbol": "SOLUSDT",
+      "timestamp_ms": 1767606180000
+    }
+  ],
+  "generator": "ms_trend.data.synthetic",
+  "seed": 20260101
+}

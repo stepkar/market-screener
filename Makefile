@@ -1,4 +1,4 @@
-.PHONY: help install install-train install-research format lint typecheck test test-all check check-all serve docker-build docker-up docker-down clean reproduce-part1 reproduce-part2 reproduce-part3 reproduce-part4 reproduce-part5 e2e contracts export-requirements
+.PHONY: help install install-train install-research format lint typecheck test test-all check check-all serve docker-build docker-up docker-down clean reproduce-part1 reproduce-part2 reproduce-part3 reproduce-part4 reproduce-part5 e2e contracts export-requirements fixtures-raw
 
 .DEFAULT_GOAL := help
 
@@ -65,6 +65,9 @@ e2e: ## Run the docker e2e contour (stub)
 
 contracts: ## Export JSON schemas to contracts/
 	uv run ms-trend contracts export
+
+fixtures-raw: ## Regenerate fixtures/raw from the synthetic generator
+	uv run ms-trend fixtures make-raw
 
 export-requirements: ## Export requirements.txt and requirements-train.txt
 	uv export --frozen --no-hashes --no-dev --no-emit-project -o requirements.txt
