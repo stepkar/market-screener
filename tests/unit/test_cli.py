@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 from typer.testing import CliRunner
 
 from ms_trend.cli import app
+from ms_trend.service.app import export_openapi_text
 from ms_trend.service.contract import export_json_schemas
 
 if TYPE_CHECKING:
@@ -24,7 +25,8 @@ def test_contracts_export_then_check(tmp_path: Path) -> None:
     out = tmp_path / "c"
     exported = runner.invoke(app, ["contracts", "export", "--out", str(out)])
     assert exported.exit_code == 0
-    assert {p.name for p in out.iterdir()} == set(export_json_schemas())
+    assert {p.name for p in out.iterdir()} == {*export_json_schemas(), "openapi.json"}
+    assert (out / "openapi.json").read_text(encoding="utf-8") == export_openapi_text()
     checked = runner.invoke(app, ["contracts", "check", "--dir", str(out)])
     assert checked.exit_code == 0
 

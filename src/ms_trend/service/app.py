@@ -27,6 +27,7 @@ from pydantic import BaseModel, ConfigDict, JsonValue
 
 from ms_trend import __version__
 from ms_trend.core.config import ServiceSettings
+from ms_trend.core.errors import MarketScreenerError
 from ms_trend.core.types import ReasonCode, Task, Timeframe
 from ms_trend.service.clock import SystemClock
 from ms_trend.service.contract import MsResult
@@ -111,30 +112,41 @@ class _Ctx:
     metrics: ServiceMetrics
     clock: Clock
     publish_hook: Callable[[MsResult], None] | None
+    outbox_pending: Callable[[], int] | None = None
+    outbox_dead: Callable[[], int] | None = None
     pipeline: Pipeline | None = None
     store: StateStore | None = None
 
 
-def create_app(
+def create_app(  # noqa: PLR0913 # explicit wiring of collaborators
     settings: ServiceSettings | None = None,
     *,
     clock: Clock | None = None,
     pipeline: Pipeline | None = None,
     publish_hook: Callable[[MsResult], None] | None = None,
+    metrics: ServiceMetrics | None = None,
+    outbox_pending: Callable[[], int] | None = None,
+    outbox_dead: Callable[[], int] | None = None,
 ) -> FastAPI:
     """Service app. ``settings`` comes from the environment when omitted.
 
-    ``publish_hook`` is invoked for each result with ``publish=True`` (the real publisher is
-    S4.4). Those results are counted in ``ms_published_total``.
+    ``publish_hook`` is invoked for each result with ``publish=True`` (the outbox dispatcher in
+    ``ms_trend.transport.worker``). Those results are counted in ``ms_published_total``; a hook
+    that raises counts in ``ms_publish_errors_total``. ``outbox_pending`` feeds the
+    ``ms_outbox_pending`` gauge,
+    ``outbox_dead`` the ``ms_outbox_dead`` gauge. ``metrics`` lets the caller share the counters
+    with the hook.
     """
     resolved = ServiceSettings() if settings is None else settings
     install_service_logging(resolved.log_level, resolved.log_format, _sensitive(resolved))
     app = FastAPI(title="ms-trend", version=__version__, lifespan=_lifespan)
     app.state.ctx = _Ctx(
         settings=resolved,
-        metrics=ServiceMetrics(),
+        metrics=ServiceMetrics() if metrics is None else metrics,
         clock=SystemClock() if clock is None else clock,
         publish_hook=publish_hook,
+        outbox_pending=outbox_pending,
+        outbox_dead=outbox_dead,
         pipeline=pipeline,
     )
     _install_middleware(app)
@@ -258,20 +270,42 @@ def metrics(request: Request) -> PlainTextResponse:
     text = ctx.metrics.render(
         service_faults=pipeline.service_faults,
         models_loaded=_models_loaded(pipeline),
+        outbox_pending=_outbox_count(ctx.outbox_pending),
+        outbox_dead=_outbox_count(ctx.outbox_dead),
     )
     safe = redact_secrets(text, _sensitive(ctx.settings))
     return PlainTextResponse(safe, media_type=_METRICS_MEDIA)
 
 
 def _new_pipeline(ctx: _Ctx, store: StateStore) -> Pipeline:
+    return build_pipeline(ctx.settings, store, ctx.clock)
+
+
+def build_pipeline(settings: ServiceSettings, store: StateStore, clock: Clock) -> Pipeline:
+    """Pipeline of the enabled 1m model tasks over ``store``; shared by the app and the worker."""
     return Pipeline(
-        artifacts_dir=ctx.settings.artifacts_dir,
+        artifacts_dir=settings.artifacts_dir,
         state=store,
-        clock=ctx.clock,
-        allowed_symbols=ctx.settings.allowed_symbols,
-        max_staleness_s=ctx.settings.max_staleness_s,
-        tasks=_model_tasks(ctx.settings),
+        clock=clock,
+        allowed_symbols=settings.allowed_symbols,
+        max_staleness_s=settings.max_staleness_s,
+        tasks=_model_tasks(settings),
     )
+
+
+def model_problems(pipeline: Pipeline) -> list[str]:
+    """Reload the models; one label per enabled task that has no usable model (empty = ready)."""
+    _eager_load(pipeline)
+    return _model_reasons(pipeline)
+
+
+def _outbox_count(probe: Callable[[], int] | None) -> int:
+    if probe is None:
+        return 0
+    try:
+        return probe()
+    except MarketScreenerError:
+        return 0
 
 
 def _model_tasks(settings: ServiceSettings) -> tuple[Task, ...]:
@@ -426,16 +460,17 @@ def _record_item(ctx: _Ctx, item: ItemOutcome) -> None:
     if item.publish and result is not None:
         ctx.metrics.inc_published()
         if ctx.publish_hook is not None:
-            _invoke_hook(ctx.publish_hook, result, item.processing_id)
+            _invoke_hook(ctx, ctx.publish_hook, result, item.processing_id)
     _log_item(ctx, item)
 
 
 def _invoke_hook(
-    hook: Callable[[MsResult], None], result: MsResult, processing_id: str | None
+    ctx: _Ctx, hook: Callable[[MsResult], None], result: MsResult, processing_id: str | None
 ) -> None:
     try:
         hook(result)
     except Exception as exc:  # hook failures stay in-process; the body is still 200
+        ctx.metrics.inc_publish_error()
         _log.warning(
             "publish.failed",
             extra={

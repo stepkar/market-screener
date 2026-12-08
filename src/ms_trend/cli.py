@@ -31,7 +31,9 @@ from ms_trend.data.synthetic import (
 from ms_trend.models.artifact import check_contract, reason_for_model_error, verify_artifact
 from ms_trend.models.dummy import DEFAULT_PROBS, make_dummy_artifact
 from ms_trend.models.registry import Registry
+from ms_trend.service.app import export_openapi_text
 from ms_trend.service.contract import export_json_schemas
+from ms_trend.transport.worker import run_source
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
 contracts_app = typer.Typer(
@@ -48,6 +50,8 @@ data_app = typer.Typer(no_args_is_help=True, add_completion=False, help="Raw dat
 app.add_typer(data_app, name="data")
 
 _DEFAULT_CONTRACTS_DIR = Path("contracts")
+_OPENAPI_NAME = "openapi.json"
+_DEFAULT_STREAM = Path("fixtures/streams/contour.jsonl")
 _DEFAULT_RAW_FIXTURES_DIR = Path("fixtures/raw")
 _DEFAULT_RAW_DIR = Path("data/raw")
 _DEFAULT_DATASET_MANIFEST = Path("manifests/dataset-manifest.json")
@@ -68,13 +72,18 @@ def version() -> None:
     typer.echo(ms_trend.__version__)
 
 
+def _contract_files() -> dict[str, str]:
+    """JSON Schemas plus the OpenAPI document, by file name."""
+    return {**export_json_schemas(), _OPENAPI_NAME: export_openapi_text()}
+
+
 @contracts_app.command("export")
 def contracts_export(
     out: Annotated[Path, typer.Option(help="Output directory.")] = _DEFAULT_CONTRACTS_DIR,
 ) -> None:
-    """Write the JSON Schema files of the service contracts."""
+    """Write the JSON Schema files and openapi.json of the service contracts."""
     out.mkdir(parents=True, exist_ok=True)
-    for name, text in export_json_schemas().items():
+    for name, text in _contract_files().items():
         (out / name).write_text(text, encoding="utf-8", newline="\n")
         typer.echo(f"wrote {out / name}")
 
@@ -87,7 +96,7 @@ def contracts_check(
 ) -> None:
     """Exit 1 when exported schema files are missing or differ from the models."""
     drifted: list[str] = []
-    for name, text in export_json_schemas().items():
+    for name, text in _contract_files().items():
         path = directory / name
         if not path.is_file() or path.read_bytes() != text.encode("utf-8"):
             drifted.append(name)
@@ -95,6 +104,33 @@ def contracts_check(
         typer.echo(f"drifted or missing: {', '.join(drifted)}; run `make contracts`", err=True)
         raise typer.Exit(code=1)
     typer.echo("contracts up to date")
+
+
+@app.command()
+def serve(
+    source: Annotated[
+        Literal["fixture", "api"] | None,
+        typer.Option(help="Window source (default: MS_SOURCE)."),
+    ] = None,
+    stream: Annotated[Path, typer.Option(help="JSONL stream for the fixture source.")] = (
+        _DEFAULT_STREAM
+    ),
+    once: Annotated[bool, typer.Option("--once/--loop", help="One pass or replay forever.")] = True,
+) -> None:
+    """Run the worker: source -> pipeline -> outbox -> publisher (no HTTP server)."""
+    try:
+        settings = ServiceSettings()
+        if source is not None:
+            settings = settings.model_copy(update={"source": source})
+        counters = run_source(settings, stream, once=once)
+    except (MarketScreenerError, NotImplementedError, ValueError) as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from exc
+    typer.echo(
+        f"processed={counters.lines} items={counters.items} published={counters.published} "
+        f"duplicates={counters.duplicates} no_signal={counters.no_signal} "
+        f"pending={counters.pending}"
+    )
 
 
 @fixtures_app.command("make-raw")

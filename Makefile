@@ -1,4 +1,4 @@
-.PHONY: help install install-train install-research format lint typecheck test test-all check check-all serve docker-build docker-up docker-down clean reproduce-part1 reproduce-part2 reproduce-part3 reproduce-part4 reproduce-part5 e2e contracts export-requirements fixtures-raw fixtures-windows data-manifest data-audit
+.PHONY: help install install-train install-research format lint typecheck test test-all check check-all serve docker-build docker-up docker-down serve-fixture clean reproduce-part1 reproduce-part2 reproduce-part3 reproduce-part4 reproduce-part5 e2e contracts export-requirements fixtures-raw fixtures-windows data-manifest data-audit
 
 .DEFAULT_GOAL := help
 
@@ -35,6 +35,9 @@ check-all: lint typecheck test-all ## Lint, typecheck, and run every test
 
 serve: ## Run the inference service with reload
 	uv run uvicorn ms_trend.service.app:create_app --factory --reload --port 8000
+
+serve-fixture: ## Replay fixtures/streams/contour.jsonl through the worker (file publisher)
+	uv run ms-trend serve --source fixture
 
 docker-build: ## Build docker compose images
 	docker compose -f deployment/docker-compose.yml build

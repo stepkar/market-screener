@@ -18,6 +18,9 @@ _FAULTS: Final = "ms_service_faults_total"
 _LATENCY: Final = "ms_window_latency_ms"
 _BUDGET: Final = "ms_latency_budget_exceeded_total"
 _MODELS: Final = "ms_models_loaded"
+_PUBLISH_ERRORS: Final = "ms_publish_errors_total"
+_OUTBOX: Final = "ms_outbox_pending"
+_OUTBOX_DEAD: Final = "ms_outbox_dead"
 
 
 def sanitize_label(value: str) -> str:
@@ -52,6 +55,7 @@ class ServiceMetrics:
         self._windows: dict[tuple[str, str], int] = {}
         self._duplicates = 0
         self._published = 0
+        self._publish_errors = 0
         self._exceeded = 0
         self._latency_sum = 0.0
         self._latency_count = 0
@@ -73,6 +77,11 @@ class ServiceMetrics:
         """Count one result marked for publish."""
         with self._lock:
             self._published += 1
+
+    def inc_publish_error(self) -> None:
+        """Count one failed publish attempt chain (the result stays in the outbox)."""
+        with self._lock:
+            self._publish_errors += 1
 
     def inc_budget_exceeded(self) -> None:
         """Count one window over the latency budget."""
@@ -96,12 +105,20 @@ class ServiceMetrics:
                     self._buckets[bound] += 1
             self._inf += 1
 
-    def render(self, *, service_faults: int, models_loaded: int) -> str:
+    def render(
+        self,
+        *,
+        service_faults: int,
+        models_loaded: int,
+        outbox_pending: int = 0,
+        outbox_dead: int = 0,
+    ) -> str:
         """Prometheus text exposition, ending with a newline."""
         with self._lock:
             windows = dict(self._windows)
             duplicates = self._duplicates
             published = self._published
+            publish_errors = self._publish_errors
             exceeded = self._exceeded
             latency_sum = self._latency_sum
             latency_count = self._latency_count
@@ -115,6 +132,9 @@ class ServiceMetrics:
         _histogram(lines, latency_sum, latency_count, buckets, inf)
         _counter(lines, _BUDGET, "Windows over the latency budget", exceeded)
         _gauge(lines, _MODELS, "Active models loaded", models_loaded)
+        _counter(lines, _PUBLISH_ERRORS, "Failed result publications", publish_errors)
+        _gauge(lines, _OUTBOX, "Results waiting in the outbox", outbox_pending)
+        _gauge(lines, _OUTBOX_DEAD, "Results the receiver rejected for good", outbox_dead)
         return "\n".join(lines) + "\n"
 
 
