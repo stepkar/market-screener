@@ -1,0 +1,156 @@
+"""Thread-safe Prometheus metrics for the inference service.
+
+Exposition is hand-written (no client library). Label values are sanitized and escaped.
+Histogram buckets are cumulative, including ``+Inf``.
+"""
+
+from __future__ import annotations
+
+import math
+import threading
+from typing import Final
+
+_BUCKET_BOUNDS: Final = (5, 10, 25, 50, 100, 250, 500)
+_WINDOWS: Final = "ms_windows_total"
+_DUPLICATES: Final = "ms_duplicates_total"
+_PUBLISHED: Final = "ms_published_total"
+_FAULTS: Final = "ms_service_faults_total"
+_LATENCY: Final = "ms_window_latency_ms"
+_BUDGET: Final = "ms_latency_budget_exceeded_total"
+_MODELS: Final = "ms_models_loaded"
+
+
+def sanitize_label(value: str) -> str:
+    """Prometheus label value: escape quotes, backslashes and newlines; drop other controls."""
+    chars: list[str] = []
+    for char in value:
+        if char == "\\":
+            chars.append("\\\\")
+        elif char == "\n":
+            chars.append("\\n")
+        elif char == '"':
+            chars.append('\\"')
+        elif char.isprintable():
+            chars.append(char)
+        else:
+            chars.append("_")
+    return "".join(chars)
+
+
+def _format_float(value: float) -> str:
+    if not math.isfinite(value):
+        return "0"
+    text = f"{value:.6f}".rstrip("0").rstrip(".")
+    return text or "0"
+
+
+class ServiceMetrics:
+    """Counters and a latency histogram guarded by one lock."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._windows: dict[tuple[str, str], int] = {}
+        self._duplicates = 0
+        self._published = 0
+        self._exceeded = 0
+        self._latency_sum = 0.0
+        self._latency_count = 0
+        self._buckets = dict.fromkeys(_BUCKET_BOUNDS, 0)
+        self._inf = 0
+
+    def inc_window(self, status: str, reason: str) -> None:
+        """Count one window (or item) outcome."""
+        key = (sanitize_label(status), sanitize_label(reason))
+        with self._lock:
+            self._windows[key] = self._windows.get(key, 0) + 1
+
+    def inc_duplicate(self) -> None:
+        """Count one duplicate item."""
+        with self._lock:
+            self._duplicates += 1
+
+    def inc_published(self) -> None:
+        """Count one result marked for publish."""
+        with self._lock:
+            self._published += 1
+
+    def inc_budget_exceeded(self) -> None:
+        """Count one window over the latency budget."""
+        with self._lock:
+            self._exceeded += 1
+
+    def observe_latency(self, latency_ms: float) -> None:
+        """Record one window latency in milliseconds."""
+        if not math.isfinite(latency_ms):
+            value = math.inf
+        elif latency_ms < 0:
+            value = 0.0
+        else:
+            value = latency_ms
+        with self._lock:
+            self._latency_count += 1
+            if math.isfinite(value):
+                self._latency_sum += value
+            for bound in _BUCKET_BOUNDS:
+                if value <= bound:
+                    self._buckets[bound] += 1
+            self._inf += 1
+
+    def render(self, *, service_faults: int, models_loaded: int) -> str:
+        """Prometheus text exposition, ending with a newline."""
+        with self._lock:
+            windows = dict(self._windows)
+            duplicates = self._duplicates
+            published = self._published
+            exceeded = self._exceeded
+            latency_sum = self._latency_sum
+            latency_count = self._latency_count
+            buckets = dict(self._buckets)
+            inf = self._inf
+        lines: list[str] = []
+        _labeled_counter(lines, _WINDOWS, "Windows by status and reason", windows)
+        _counter(lines, _DUPLICATES, "Duplicate windows", duplicates)
+        _counter(lines, _PUBLISHED, "Results marked for publish", published)
+        _counter(lines, _FAULTS, "Service-side faults", service_faults)
+        _histogram(lines, latency_sum, latency_count, buckets, inf)
+        _counter(lines, _BUDGET, "Windows over the latency budget", exceeded)
+        _gauge(lines, _MODELS, "Active models loaded", models_loaded)
+        return "\n".join(lines) + "\n"
+
+
+def _counter(lines: list[str], name: str, help_text: str, value: int) -> None:
+    lines.append(f"# HELP {name} {help_text}")
+    lines.append(f"# TYPE {name} counter")
+    lines.append(f"{name} {value}")
+
+
+def _gauge(lines: list[str], name: str, help_text: str, value: int) -> None:
+    lines.append(f"# HELP {name} {help_text}")
+    lines.append(f"# TYPE {name} gauge")
+    lines.append(f"{name} {value}")
+
+
+def _labeled_counter(
+    lines: list[str], name: str, help_text: str, samples: dict[tuple[str, str], int]
+) -> None:
+    lines.append(f"# HELP {name} {help_text}")
+    lines.append(f"# TYPE {name} counter")
+    for status, reason in sorted(samples):
+        value = samples[(status, reason)]
+        lines.append(f'{name}{{status="{status}",reason="{reason}"}} {value}')
+
+
+def _histogram(
+    lines: list[str],
+    latency_sum: float,
+    latency_count: int,
+    buckets: dict[int, int],
+    inf: int,
+) -> None:
+    lines.append(f"# HELP {_LATENCY} Window processing latency in milliseconds")
+    lines.append(f"# TYPE {_LATENCY} histogram")
+    for bound in _BUCKET_BOUNDS:
+        lines.append(f'{_LATENCY}_bucket{{le="{bound}"}} {buckets[bound]}')
+    lines.append(f'{_LATENCY}_bucket{{le="+Inf"}} {inf}')
+    lines.append(f"{_LATENCY}_sum {_format_float(latency_sum)}")
+    lines.append(f"{_LATENCY}_count {latency_count}")

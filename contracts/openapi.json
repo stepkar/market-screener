@@ -1,0 +1,626 @@
+{
+  "components": {
+    "schemas": {
+      "HealthOut": {
+        "additionalProperties": false,
+        "description": "Liveness payload.",
+        "properties": {
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "version"
+        ],
+        "title": "HealthOut",
+        "type": "object"
+      },
+      "JsonValue": {},
+      "ModelOut": {
+        "additionalProperties": false,
+        "description": "One active model. ``manifest`` has no filesystem paths and no secrets.",
+        "properties": {
+          "feature_schema_hash": {
+            "title": "Feature Schema Hash",
+            "type": "string"
+          },
+          "manifest": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "title": "Manifest",
+            "type": "object"
+          },
+          "task": {
+            "title": "Task",
+            "type": "string"
+          },
+          "timeframe": {
+            "title": "Timeframe",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task",
+          "timeframe",
+          "version",
+          "feature_schema_hash",
+          "manifest"
+        ],
+        "title": "ModelOut",
+        "type": "object"
+      },
+      "MsResult": {
+        "additionalProperties": false,
+        "description": "Output message ``ms-result.v1``.",
+        "properties": {
+          "generated_at": {
+            "title": "Generated At",
+            "type": "string"
+          },
+          "inputs": {
+            "items": {
+              "$ref": "#/components/schemas/ResultInput"
+            },
+            "title": "Inputs",
+            "type": "array"
+          },
+          "latency_ms": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latency Ms"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResultModelInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "prediction": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResultPrediction"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "price": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price"
+          },
+          "processing_id": {
+            "title": "Processing Id",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReasonCode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "schema_version": {
+            "const": "ms-result.v1",
+            "title": "Schema Version",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ResultStatus"
+          },
+          "symbol": {
+            "minLength": 1,
+            "title": "Symbol",
+            "type": "string"
+          },
+          "task": {
+            "$ref": "#/components/schemas/Task"
+          },
+          "timeframe": {
+            "$ref": "#/components/schemas/Timeframe"
+          },
+          "window_end_ts": {
+            "title": "Window End Ts",
+            "type": "string"
+          }
+        },
+        "required": [
+          "schema_version",
+          "processing_id",
+          "task",
+          "symbol",
+          "timeframe",
+          "window_end_ts",
+          "generated_at",
+          "status",
+          "reason",
+          "model",
+          "prediction",
+          "price",
+          "latency_ms"
+        ],
+        "title": "MsResult",
+        "type": "object"
+      },
+      "ReadyOut": {
+        "additionalProperties": false,
+        "description": "Readiness payload. ``reasons`` never contains paths or secrets.",
+        "properties": {
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reasons",
+            "type": "array"
+          }
+        },
+        "required": [
+          "ready",
+          "reasons"
+        ],
+        "title": "ReadyOut",
+        "type": "object"
+      },
+      "ReasonCode": {
+        "description": "Why no signal was produced.\n\nDeclaration order is the fixed validation order (architecture section 11.3):\nthe first failing check determines the code.",
+        "enum": [
+          "NOT_READY",
+          "WARMUP",
+          "SCHEMA_ERROR",
+          "WRONG_SHAPE",
+          "NON_FINITE",
+          "INVALID_VALUES",
+          "UNKNOWN_SYMBOL",
+          "GAP",
+          "STALE",
+          "DUPLICATE",
+          "MODEL_UNAVAILABLE",
+          "MODEL_INCOMPATIBLE",
+          "MODEL_ERROR"
+        ],
+        "title": "ReasonCode",
+        "type": "string"
+      },
+      "ResultInput": {
+        "additionalProperties": false,
+        "description": "One input of a result; decision inputs carry the full model-output snapshot.",
+        "properties": {
+          "available_at": {
+            "title": "Available At",
+            "type": "string"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "missing": {
+            "default": false,
+            "title": "Missing",
+            "type": "boolean"
+          },
+          "model_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Version"
+          },
+          "probabilities": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Probabilities"
+          },
+          "stale": {
+            "default": false,
+            "title": "Stale",
+            "type": "boolean"
+          },
+          "task": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Task"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "timeframe": {
+            "$ref": "#/components/schemas/Timeframe"
+          },
+          "window_end_ts": {
+            "title": "Window End Ts",
+            "type": "string"
+          }
+        },
+        "required": [
+          "timeframe",
+          "window_end_ts",
+          "available_at"
+        ],
+        "title": "ResultInput",
+        "type": "object"
+      },
+      "ResultModelInfo": {
+        "additionalProperties": false,
+        "description": "Model that produced the result.",
+        "properties": {
+          "feature_schema_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Feature Schema Hash"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "name",
+          "version",
+          "feature_schema_hash"
+        ],
+        "title": "ResultModelInfo",
+        "type": "object"
+      },
+      "ResultPrediction": {
+        "additionalProperties": false,
+        "description": "Class prediction; labels are enum member names.",
+        "properties": {
+          "abstained": {
+            "title": "Abstained",
+            "type": "boolean"
+          },
+          "code": {
+            "title": "Code",
+            "type": "integer"
+          },
+          "confidence": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Confidence",
+            "type": "number"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "probabilities": {
+            "additionalProperties": {
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            "title": "Probabilities",
+            "type": "object"
+          },
+          "raw_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Raw Label"
+          }
+        },
+        "required": [
+          "code",
+          "label",
+          "probabilities",
+          "confidence",
+          "abstained",
+          "raw_label"
+        ],
+        "title": "ResultPrediction",
+        "type": "object"
+      },
+      "ResultStatus": {
+        "description": "Outcome of one inference.",
+        "enum": [
+          "OK",
+          "NO_SIGNAL"
+        ],
+        "title": "ResultStatus",
+        "type": "string"
+      },
+      "Task": {
+        "description": "Prediction task.",
+        "enum": [
+          "direction_state",
+          "turn_detection",
+          "decision"
+        ],
+        "title": "Task",
+        "type": "string"
+      },
+      "Timeframe": {
+        "description": "Supported bar aggregation timeframes.",
+        "enum": [
+          "1m",
+          "5m",
+          "15m",
+          "1h",
+          "4h",
+          "1d"
+        ],
+        "title": "Timeframe",
+        "type": "string"
+      },
+      "WindowItemOut": {
+        "additionalProperties": false,
+        "description": "Per item/task bookkeeping, in pipeline order.",
+        "properties": {
+          "duplicate": {
+            "title": "Duplicate",
+            "type": "boolean"
+          },
+          "processing_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Processing Id"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "duplicate",
+          "reason",
+          "processing_id"
+        ],
+        "title": "WindowItemOut",
+        "type": "object"
+      },
+      "WindowsOut": {
+        "additionalProperties": false,
+        "description": "Synchronous inference response. Malformed payloads stay HTTP 200.",
+        "properties": {
+          "envelope_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Envelope Reason"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/WindowItemOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/MsResult"
+            },
+            "title": "Results",
+            "type": "array"
+          }
+        },
+        "required": [
+          "envelope_reason",
+          "results",
+          "items"
+        ],
+        "title": "WindowsOut",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "ms-trend",
+    "version": "0.1.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/health": {
+      "get": {
+        "description": "Process is up.",
+        "operationId": "health",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Health"
+      }
+    },
+    "/metrics": {
+      "get": {
+        "description": "Prometheus text. ms_service_faults_total is the pipeline counter.",
+        "operationId": "metrics",
+        "responses": {
+          "200": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Metrics"
+      }
+    },
+    "/ready": {
+      "get": {
+        "description": "200 when every enabled model is loaded and the state database answers SELECT 1.",
+        "operationId": "ready",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadyOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadyOut"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Ready"
+      }
+    },
+    "/v1/models": {
+      "get": {
+        "description": "Active models for the enabled 1m tasks. Empty when none are loaded.",
+        "operationId": "list_models",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ModelOut"
+                  },
+                  "title": "Response List Models",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Models"
+      }
+    },
+    "/v1/windows": {
+      "post": {
+        "description": "Run the pipeline on the raw body. Bad JSON is SCHEMA_ERROR, not an HTTP error.",
+        "operationId": "post_windows",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WindowsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "413": {
+            "description": "Payload too large"
+          }
+        },
+        "summary": "Post Windows"
+      }
+    }
+  }
+}
