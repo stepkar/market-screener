@@ -1,4 +1,4 @@
-.PHONY: help install install-train install-research format lint typecheck test test-all check check-all serve docker-build docker-up docker-down clean reproduce-part1 reproduce-part2 reproduce-part3 reproduce-part4 reproduce-part5 e2e contracts export-requirements fixtures-raw fixtures-windows data-manifest
+.PHONY: help install install-train install-research format lint typecheck test test-all check check-all serve docker-build docker-up docker-down clean reproduce-part1 reproduce-part2 reproduce-part3 reproduce-part4 reproduce-part5 e2e contracts export-requirements fixtures-raw fixtures-windows data-manifest data-audit
 
 .DEFAULT_GOAL := help
 
@@ -74,6 +74,9 @@ fixtures-windows: ## Regenerate window and stream fixtures from raw minutes
 
 data-manifest: ## Build manifests/dataset-manifest.json from data/raw
 	uv run ms-trend data manifest
+
+data-audit: ## Write reports/data-audit.md and data/interim/audit.json from data/raw
+	uv run ms-trend data audit
 
 export-requirements: ## Export requirements.txt and requirements-train.txt
 	uv export --frozen --no-hashes --no-dev --no-emit-project -o requirements.txt

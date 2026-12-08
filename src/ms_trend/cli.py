@@ -11,12 +11,14 @@ import typer
 import ms_trend
 from ms_trend.core.config import ServiceSettings
 from ms_trend.core.errors import ArtifactError, DataValidationError, MarketScreenerError
+from ms_trend.data.audit import run_audit_with_frame, write_audit_json
+from ms_trend.data.audit_report import make_figures, write_report
 from ms_trend.data.dataset_manifest import (
     build_manifest,
     verify_raw_unchanged,
     write_manifest,
 )
-from ms_trend.data.raw import lock_raw_dir
+from ms_trend.data.raw import ensure_not_in_raw, lock_raw_dir
 from ms_trend.data.synthetic import (
     DEFECTS_BEGIN,
     DEFECTS_END,
@@ -49,6 +51,9 @@ _DEFAULT_CONTRACTS_DIR = Path("contracts")
 _DEFAULT_RAW_FIXTURES_DIR = Path("fixtures/raw")
 _DEFAULT_RAW_DIR = Path("data/raw")
 _DEFAULT_DATASET_MANIFEST = Path("manifests/dataset-manifest.json")
+_DEFAULT_AUDIT_JSON = Path("data/interim/audit.json")
+_DEFAULT_AUDIT_REPORT = Path("reports/data-audit.md")
+_DEFAULT_AUDIT_FIGURES = Path("reports/figures/data-audit")
 _EXIT_CRITICAL_SCHEMA = 2
 
 
@@ -277,3 +282,53 @@ def data_lock(raw_dir: RawDirOption = _DEFAULT_RAW_DIR) -> None:
         typer.echo(str(exc), err=True)
         raise typer.Exit(code=1) from exc
     typer.echo(f"locked {raw_dir}")
+
+
+@data_app.command("audit")
+def data_audit(  # noqa: PLR0913, PLR0917  # one CLI option per parameter
+    raw_dir: RawDirOption = _DEFAULT_RAW_DIR,
+    manifest: Annotated[
+        Path | None,
+        typer.Option(help=f"Dataset manifest to verify (default {_DEFAULT_DATASET_MANIFEST})."),
+    ] = None,
+    out_json: Annotated[Path, typer.Option(help="audit.json path.")] = _DEFAULT_AUDIT_JSON,
+    report: Annotated[Path, typer.Option(help="Markdown report path.")] = _DEFAULT_AUDIT_REPORT,
+    figures_dir: Annotated[
+        Path, typer.Option(help="Directory for report figures.")
+    ] = _DEFAULT_AUDIT_FIGURES,
+    no_figures: Annotated[bool, typer.Option("--no-figures", help="Skip figures.")] = False,
+    allow_schema_diff: Annotated[
+        bool, typer.Option("--allow-schema-diff", help="Write even if the schema diff is critical.")
+    ] = False,
+) -> None:
+    """Audit the raw data: writes audit.json and the markdown report; never modifies raw data."""
+    manifest_path = manifest
+    if manifest_path is None and _DEFAULT_DATASET_MANIFEST.is_file():
+        manifest_path = _DEFAULT_DATASET_MANIFEST
+    elif manifest_path is None:
+        typer.echo(
+            f"warning: manifest {_DEFAULT_DATASET_MANIFEST} not found, raw data not verified",
+            err=True,
+        )
+    try:
+        for output in (out_json, report, figures_dir):
+            ensure_not_in_raw(output, raw_dir)
+        audit, frame = run_audit_with_frame(raw_dir, manifest_path=manifest_path)
+        if audit.schema_audit.critical and not allow_schema_diff:
+            for message in audit.schema_audit.messages:
+                typer.echo(message, err=True)
+            raise typer.Exit(code=_EXIT_CRITICAL_SCHEMA)
+        links = (
+            None
+            if no_figures
+            else make_figures(audit, frame, figures_dir, report_dir=report.parent)
+        )
+        write_audit_json(audit, out_json, raw_dir=raw_dir)
+        write_report(audit, report, raw_dir=raw_dir, figures=links)
+    except DataValidationError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from exc
+    for message in audit.schema_audit.messages:
+        typer.echo(message, err=True)
+    rows = sum(s.rows for s in audit.symbols.values())
+    typer.echo(f"OK {len(audit.symbols)} symbols {rows} rows -> {out_json}, {report}")
