@@ -1,4 +1,4 @@
-"""Stdlib HTTP server that records posted analytic signals as JSONL."""
+"""Stdlib HTTP front of the mock receiver: ``POST /results``, ``GET /received``, ``GET /health``."""
 
 from __future__ import annotations
 
@@ -8,75 +8,70 @@ import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from receiver import MAX_BODY_BYTES, Receiver
+
 LOGGER = logging.getLogger(__name__)
 
 DEFAULT_PORT = 9000
-DEFAULT_OUT = "/data/signals.jsonl"
+DEFAULT_SCHEMA = "/app/contracts/ms-result.v1.schema.json"
+DEFAULT_JOURNAL = "/data/journal.jsonl"
 
 
-def _output_path() -> Path:
-    return Path(os.environ.get("MOCK_RECEIVER_OUT", DEFAULT_OUT))
+def make_handler(receiver: Receiver) -> type[BaseHTTPRequestHandler]:
+    """Request handler class bound to ``receiver``."""
 
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, fmt: str, *args: object) -> None:
+            LOGGER.info("%s - %s", self.address_string(), fmt % args)
 
-def _load_signals(path: Path) -> list[object]:
-    if not path.is_file():
-        return []
-    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
+        def _send(self, status: int, body: bytes, content_type: str = "application/json") -> None:
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
 
+        def _json(self, status: int, payload: object) -> None:
+            self._send(status, json.dumps(payload).encode("utf-8"))
 
-def _append_signal(payload: object) -> None:
-    destination = _output_path()
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    with destination.open("a", encoding="utf-8") as handle:
-        handle.write(json.dumps(payload))
-        handle.write("\n")
+        def do_GET(self) -> None:
+            if self.path == "/health":
+                self._send(200, b"ok", "text/plain; charset=utf-8")
+            elif self.path == "/received":
+                self._json(200, receiver.received())
+            else:
+                self._json(404, {"result": "not found"})
 
+        def do_POST(self) -> None:
+            if self.path != "/results":
+                self._json(404, {"result": "not found"})
+                return
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                self._json(400, {"result": "rejected", "reason": "bad Content-Length"})
+                return
+            if length > MAX_BODY_BYTES:
+                self._json(413, {"result": "rejected", "reason": "body too large"})
+                return
+            body = self.rfile.read(length)
+            status, payload = receiver.handle_post(dict(self.headers.items()), body)
+            self._json(status, payload)
 
-class SignalHandler(BaseHTTPRequestHandler):
-    """Record POSTed signals and serve them back as JSON."""
-
-    def log_message(self, fmt: str, *args: object) -> None:
-        LOGGER.info("%s - %s", self.address_string(), fmt % args)
-
-    def _send(self, status: int, body: bytes, content_type: str) -> None:
-        self.send_response(status)
-        self.send_header("Content-Type", content_type)
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
-
-    def do_GET(self) -> None:
-        if self.path == "/health":
-            self._send(200, b"ok", "text/plain; charset=utf-8")
-            return
-        if self.path == "/signals":
-            payload = json.dumps(_load_signals(_output_path())).encode("utf-8")
-            self._send(200, payload, "application/json")
-            return
-        self._send(404, b"not found", "text/plain; charset=utf-8")
-
-    def do_POST(self) -> None:
-        if self.path != "/signals":
-            self._send(404, b"not found", "text/plain; charset=utf-8")
-            return
-        length = int(self.headers.get("Content-Length", "0"))
-        raw = self.rfile.read(length)
-        try:
-            payload: object = json.loads(raw.decode("utf-8"))
-        except json.JSONDecodeError:
-            self._send(400, b"invalid json", "text/plain; charset=utf-8")
-            return
-        _append_signal(payload)
-        self.send_response(204)
-        self.end_headers()
+    return Handler
 
 
 def main() -> None:
     """Bind the mock receiver and serve until interrupted."""
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     port = int(os.environ.get("PORT", str(DEFAULT_PORT)))
-    # Container must accept traffic from the service container.
-    server = ThreadingHTTPServer(("0.0.0.0", port), SignalHandler)  # noqa: S104
+    receiver = Receiver.from_schema_file(
+        Path(os.environ.get("MOCK_RECEIVER_SCHEMA", DEFAULT_SCHEMA)),
+        Path(os.environ.get("MOCK_RECEIVER_JOURNAL", DEFAULT_JOURNAL)),
+        token=os.environ.get("MOCK_RECEIVER_TOKEN"),
+    )
+    # Container must accept traffic from the other containers.
+    server = ThreadingHTTPServer(("0.0.0.0", port), make_handler(receiver))  # noqa: S104
     LOGGER.info("mock receiver listening on port %s", port)
     try:
         server.serve_forever()

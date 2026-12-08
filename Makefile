@@ -63,8 +63,8 @@ reproduce-part4: ## Reproduce part 4 (stub)
 reproduce-part5: ## Reproduce part 5 (stub)
 	@echo "reproduce-part5: not implemented yet (see temp/plan.md)"; exit 1
 
-e2e: ## Run the docker e2e contour (stub)
-	@echo "e2e: not implemented yet (see temp/plan.md)"; exit 1
+e2e: ## Run the docker e2e contour (fixture-source -> mock-receiver)
+	uv run pytest -m e2e --no-cov tests/e2e
 
 contracts: ## Export JSON schemas to contracts/
 	uv run ms-trend contracts export

@@ -1,21 +1,57 @@
+# Test contour (arch 11.11). Prepare artifacts first: `make e2e` (or tests/e2e/test_contour.py).
+# Host paths are overridable: MS_E2E_ARTIFACTS (default ../.e2e/artifacts), MS_RECEIVER_PORT.
+x-ms-env: &ms-env
+  MS_MODE: shadow
+  MS_ARTIFACTS_DIR: /artifacts
+  MS_STATE_DB: /state/ms.sqlite
+  MS_ALLOWED_SYMBOLS: BTCUSDT,ETHUSDT
+  MS_MAX_STALENESS_S: "120"
+  MS_PUBLISHER: http
+  MS_PUBLISHER_URL: http://mock-receiver:9000/results
+  MS_RETRY_MAX_ELAPSED_S: "20"
+
 services:
+  mock-receiver:
+    build:
+      context: ..
+      dockerfile: deployment/mock_receiver/Dockerfile
+    ports:
+      - "${MS_RECEIVER_PORT:-9000}:9000"
+    tmpfs:
+      - /data:uid=10001
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:9000/health')"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
   service:
     build:
       context: ..
       dockerfile: deployment/Dockerfile
     ports:
       - "8000:8000"
-    environment:
-      MS_PROFILE: lite
-      MS_PUBLISHER_URL: http://mock-receiver:9000/signals
+    environment: *ms-env
     volumes:
-      - ../artifacts:/app/artifacts:ro
+      - ${MS_E2E_ARTIFACTS:-../.e2e/artifacts}:/artifacts:ro
+    tmpfs:
+      - /state:uid=10001
     depends_on:
-      - mock-receiver
+      mock-receiver:
+        condition: service_healthy
 
-  mock-receiver:
-    build: ./mock_receiver
-    ports:
-      - "9000:9000"
+  fixture-source:
+    build:
+      context: ..
+      dockerfile: deployment/Dockerfile
+    command: ["ms-trend", "serve", "--source", "fixture", "--stream", "/streams/contour.jsonl", "--once"]
+    environment: *ms-env
     volumes:
-      - ../.e2e:/data
+      - ${MS_E2E_ARTIFACTS:-../.e2e/artifacts}:/artifacts:ro
+      - ../fixtures/streams:/streams:ro
+    tmpfs:
+      - /state:uid=10001
+    restart: "no"
+    depends_on:
+      mock-receiver:
+        condition: service_healthy

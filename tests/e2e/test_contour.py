@@ -1,0 +1,109 @@
+"""Docker contour: fixture-source -> mock-receiver (``make e2e``, marker ``e2e``).
+
+Same scenario and golden payloads as ``test_contour_inprocess.py``, over real containers
+(``deployment/docker-compose.yml``). Skipped when Docker is unavailable.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import socket
+import subprocess
+import urllib.request
+import uuid
+from typing import TYPE_CHECKING, Any
+
+import pytest
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+    from e2e.conftest import Contour
+
+pytestmark = pytest.mark.e2e
+
+COMPOSE_TIMEOUT_S = 900
+
+
+def _docker_ready() -> bool:
+    docker = shutil.which("docker")
+    if docker is None:
+        return False
+    probe = subprocess.run(  # noqa: S603
+        [docker, "info"], capture_output=True, check=False, timeout=60
+    )
+    return probe.returncode == 0
+
+
+def _free_port() -> int:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+@pytest.fixture
+def compose(contour: type[Contour]) -> Iterator[Any]:
+    if not _docker_ready():
+        pytest.skip("docker is not available")
+    root = contour.stream.parents[2]
+    artifacts = root / ".e2e" / "artifacts"
+    shutil.rmtree(artifacts, ignore_errors=True)
+    contour.prepare_artifacts(artifacts)
+    port = _free_port()
+    env = {
+        **os.environ,
+        "MS_E2E_ARTIFACTS": str(artifacts),
+        "MS_RECEIVER_PORT": str(port),
+    }
+    base = [
+        "docker",
+        "compose",
+        "-f",
+        str(root / "deployment" / "docker-compose.yml"),
+        "-p",
+        f"ms-e2e-{uuid.uuid4().hex[:8]}",
+    ]
+
+    def run(*args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(  # noqa: S603
+            [*base, *args],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=COMPOSE_TIMEOUT_S,
+        )
+
+    try:
+        yield run, port
+    finally:
+        run("down", "-v", "--remove-orphans")
+
+
+def _received(port: int) -> dict[str, Any]:
+    url = f"http://127.0.0.1:{port}/received"
+    with urllib.request.urlopen(url, timeout=10) as response:
+        payload: dict[str, Any] = json.load(response)
+    return payload
+
+
+def test_contour_in_docker(compose: Any, contour: type[Contour]) -> None:
+    run, port = compose
+    up = run("up", "--build", "-d", "--wait", "mock-receiver")
+    assert up.returncode == 0, up.stderr
+    worker = run("run", "--rm", "--build", "fixture-source")
+    assert worker.returncode == 0, worker.stdout + worker.stderr
+    assert "published=11" in worker.stdout + worker.stderr
+    report = _received(port)
+    assert report["count"] == 9
+    contour.assert_matches_golden(contour.check_contour(report))
+
+    # restart of the worker with fresh state (tmpfs): same keys again -> receiver dedups
+    again = run("run", "--rm", "fixture-source")
+    assert again.returncode == 0, again.stdout + again.stderr
+    after = _received(port)
+    assert after["count"] == 9
+    assert after["duplicates"] == 9
+    assert [e["payload"] for e in after["items"]] == [e["payload"] for e in report["items"]]
