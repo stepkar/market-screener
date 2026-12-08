@@ -13,6 +13,7 @@ from ms_trend.core.config import ServiceSettings
 from ms_trend.core.errors import ArtifactError, DataValidationError, MarketScreenerError
 from ms_trend.data.audit import run_audit_with_frame, write_audit_json
 from ms_trend.data.audit_report import make_figures, write_report
+from ms_trend.data.clean import CleanConfig, CriticalSchemaError, build_clean
 from ms_trend.data.dataset_manifest import (
     build_manifest,
     verify_raw_unchanged,
@@ -58,6 +59,8 @@ _DEFAULT_DATASET_MANIFEST = Path("manifests/dataset-manifest.json")
 _DEFAULT_AUDIT_JSON = Path("data/interim/audit.json")
 _DEFAULT_AUDIT_REPORT = Path("reports/data-audit.md")
 _DEFAULT_AUDIT_FIGURES = Path("reports/figures/data-audit")
+_DEFAULT_CLEAN_DIR = Path("data/interim/clean/v1")
+_DEFAULT_CLEAN_MANIFEST = Path("manifests/derived/clean-v1.json")
 _EXIT_CRITICAL_SCHEMA = 2
 
 
@@ -368,3 +371,58 @@ def data_audit(  # noqa: PLR0913, PLR0917  # one CLI option per parameter
         typer.echo(message, err=True)
     rows = sum(s.rows for s in audit.symbols.values())
     typer.echo(f"OK {len(audit.symbols)} symbols {rows} rows -> {out_json}, {report}")
+
+
+@data_app.command("clean")
+def data_clean(  # noqa: PLR0913, PLR0917  # one CLI option per parameter
+    raw_dir: RawDirOption = _DEFAULT_RAW_DIR,
+    manifest: Annotated[
+        Path | None,
+        typer.Option(help=f"Dataset manifest to verify (default {_DEFAULT_DATASET_MANIFEST})."),
+    ] = None,
+    out_dir: Annotated[Path, typer.Option(help="Clean parquet directory.")] = _DEFAULT_CLEAN_DIR,
+    derived_manifest: Annotated[
+        Path, typer.Option(help="Derived manifest path.")
+    ] = _DEFAULT_CLEAN_MANIFEST,
+    stale_min_run: Annotated[
+        int, typer.Option(min=3, help="Minutes of identical bars that make a stale run.")
+    ] = CleanConfig().stale_min_run,
+    outlier_k: Annotated[
+        float, typer.Option(min=0.0, help="Outlier threshold in robust sigmas.")
+    ] = CleanConfig().outlier_k,
+    allow_schema_diff: Annotated[
+        bool, typer.Option("--allow-schema-diff", help="Clean even if the schema diff is critical.")
+    ] = False,
+) -> None:
+    """Build clean-v1 (MarketBars + segment_id + flags) from raw data; never modifies raw data."""
+    manifest_path = manifest
+    if manifest_path is None and _DEFAULT_DATASET_MANIFEST.is_file():
+        manifest_path = _DEFAULT_DATASET_MANIFEST
+    elif manifest_path is None:
+        typer.echo(
+            f"warning: manifest {_DEFAULT_DATASET_MANIFEST} not found, raw data not verified",
+            err=True,
+        )
+    try:
+        built = build_clean(
+            raw_dir,
+            out_dir=out_dir,
+            manifest_out=derived_manifest,
+            config=CleanConfig(stale_min_run=stale_min_run, outlier_k=outlier_k),
+            dataset_manifest=manifest_path,
+            allow_schema_diff=allow_schema_diff,
+        )
+    except CriticalSchemaError as exc:
+        for message in exc.messages:
+            typer.echo(message, err=True)
+        raise typer.Exit(code=_EXIT_CRITICAL_SCHEMA) from exc
+    except (DataValidationError, ValueError) as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from exc
+    details = built.manifest.details
+    excluded = sum(built.manifest.excluded.values())
+    state = "written" if built.manifest_written else "unchanged"
+    typer.echo(
+        f"OK {len(built.cleaned.bars)} symbols {details['kept_rows']} rows kept, "
+        f"{excluded} excluded -> {out_dir}, manifest {derived_manifest} ({state})"
+    )

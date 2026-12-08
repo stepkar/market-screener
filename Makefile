@@ -1,4 +1,4 @@
-.PHONY: help install install-train install-research format lint typecheck test test-all check check-all serve docker-build docker-up docker-down serve-fixture clean reproduce-part1 reproduce-part2 reproduce-part3 reproduce-part4 reproduce-part5 e2e contracts export-requirements fixtures-raw fixtures-windows data-manifest data-audit
+.PHONY: help install install-train install-research format lint typecheck test test-all check check-all serve docker-build docker-up docker-down serve-fixture clean reproduce-part1 reproduce-part2 reproduce-part3 reproduce-part4 reproduce-part5 e2e contracts export-requirements fixtures-raw fixtures-windows data-manifest data-audit data-clean
 
 .DEFAULT_GOAL := help
 
@@ -80,6 +80,9 @@ data-manifest: ## Build manifests/dataset-manifest.json from data/raw
 
 data-audit: ## Write reports/data-audit.md and data/interim/audit.json from data/raw
 	uv run ms-trend data audit
+
+data-clean: ## Build data/interim/clean/v1 and manifests/derived/clean-v1.json from data/raw
+	uv run ms-trend data clean
 
 export-requirements: ## Export requirements.txt and requirements-train.txt
 	uv export --frozen --no-hashes --no-dev --no-emit-project -o requirements.txt
