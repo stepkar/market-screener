@@ -6,15 +6,13 @@ import datetime as dt
 import json
 import math
 import platform
-import re
-import subprocess
-from pathlib import Path
 from typing import TYPE_CHECKING, Final, Self
 
 import numpy as np
 
 from ms_trend.core.errors import ArtifactError
 from ms_trend.core.types import DirectionState, Task, Timeframe, class_names
+from ms_trend.core.vcs import git_sha
 from ms_trend.models.artifact import (
     CALIBRATOR_NAME,
     FEATURE_SCHEMA_NAME,
@@ -28,6 +26,7 @@ from ms_trend.service.contract import DS_ENVELOPE_VERSION, MS_RESULT_VERSION
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
+    from pathlib import Path
 
     import numpy.typing as npt
 
@@ -35,8 +34,6 @@ DUMMY_FORMAT: Final = "dummy-json"
 DUMMY_MODEL_FILE: Final = MODEL_FILES[DUMMY_FORMAT]
 DEFAULT_PROBS: Final[tuple[float, float, float]] = (0.25, 0.5, 0.25)
 _SUM_TOL: Final = 1e-6
-_GIT_SHA_RE: Final = re.compile(r"^[0-9a-f]{40}$")
-_GIT_TIMEOUT_S: Final = 5.0
 _DEFAULT_FEATURE_SCHEMA: Final[Mapping[str, object]] = {"version": "dummy-0", "features": []}
 _DEFAULT_POSTPROCESS: Final[Mapping[str, object]] = {
     "smoothing": "none",
@@ -137,19 +134,7 @@ class DummyDirectionModel:
 
 
 def _git_sha() -> str:
-    try:
-        proc = subprocess.run(  # fixed argv, no user input
-            ["git", "rev-parse", "HEAD"],  # noqa: S607  # git from PATH is intended
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=_GIT_TIMEOUT_S,
-            cwd=Path(__file__).resolve().parent,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return "unknown"
-    sha = proc.stdout.strip()
-    return sha if proc.returncode == 0 and _GIT_SHA_RE.fullmatch(sha) else "unknown"
+    return git_sha()
 
 
 def _json_bytes(obj: object) -> bytes:

@@ -4,13 +4,19 @@ from __future__ import annotations
 
 import datetime as dt
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 import typer
 
 import ms_trend
 from ms_trend.core.config import ServiceSettings
-from ms_trend.core.errors import ArtifactError, MarketScreenerError
+from ms_trend.core.errors import ArtifactError, DataValidationError, MarketScreenerError
+from ms_trend.data.dataset_manifest import (
+    build_manifest,
+    verify_raw_unchanged,
+    write_manifest,
+)
+from ms_trend.data.raw import lock_raw_dir
 from ms_trend.data.synthetic import (
     DEFECTS_BEGIN,
     DEFECTS_END,
@@ -36,9 +42,14 @@ models_app = typer.Typer(
     no_args_is_help=True, add_completion=False, help="Model artifacts and registry."
 )
 app.add_typer(models_app, name="models")
+data_app = typer.Typer(no_args_is_help=True, add_completion=False, help="Raw data manifest.")
+app.add_typer(data_app, name="data")
 
 _DEFAULT_CONTRACTS_DIR = Path("contracts")
 _DEFAULT_RAW_FIXTURES_DIR = Path("fixtures/raw")
+_DEFAULT_RAW_DIR = Path("data/raw")
+_DEFAULT_DATASET_MANIFEST = Path("manifests/dataset-manifest.json")
+_EXIT_CRITICAL_SCHEMA = 2
 
 
 @app.callback()
@@ -206,3 +217,63 @@ def models_list(
         raise _fail(exc) from exc
     for record in records:
         typer.echo(f"{'*' if record.active else ' '} {record.key} {record.version}")
+
+
+RawDirOption = Annotated[Path, typer.Option("--raw-dir", help="Directory with raw CSV files.")]
+
+
+@data_app.command("manifest")
+def data_manifest(
+    raw_dir: RawDirOption = _DEFAULT_RAW_DIR,
+    out: Annotated[Path, typer.Option(help="Manifest path.")] = _DEFAULT_DATASET_MANIFEST,
+    source: Annotated[
+        Literal["static_csv", "api"], typer.Option(help="Data source kind.")
+    ] = "static_csv",
+    allow_schema_diff: Annotated[
+        bool, typer.Option("--allow-schema-diff", help="Write even if the schema diff is critical.")
+    ] = False,
+) -> None:
+    """Build the dataset manifest of the raw CSV files; never modifies raw data."""
+    try:
+        manifest = build_manifest(raw_dir, source=source)
+        diff = manifest.schema_diff
+        if diff.critical and not allow_schema_diff:
+            for message in diff.messages:
+                typer.echo(message, err=True)
+            raise typer.Exit(code=_EXIT_CRITICAL_SCHEMA)
+        written = write_manifest(manifest, out, raw_dir=raw_dir)
+    except DataValidationError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from exc
+    for message in diff.messages:
+        typer.echo(message, err=True)
+    if written:
+        rows = sum(f.rows for f in manifest.files)
+        typer.echo(f"OK {len(manifest.files)} files {rows} rows -> {out}")
+    else:
+        typer.echo("UNCHANGED")
+
+
+@data_app.command("verify")
+def data_verify(
+    raw_dir: RawDirOption = _DEFAULT_RAW_DIR,
+    manifest: Annotated[Path, typer.Option(help="Manifest path.")] = _DEFAULT_DATASET_MANIFEST,
+) -> None:
+    """Exit 1 when the raw files differ from the manifest."""
+    try:
+        verify_raw_unchanged(manifest, raw_dir)
+    except DataValidationError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from exc
+    typer.echo("OK")
+
+
+@data_app.command("lock")
+def data_lock(raw_dir: RawDirOption = _DEFAULT_RAW_DIR) -> None:
+    """Make the raw directory and its files read-only."""
+    try:
+        lock_raw_dir(raw_dir)
+    except DataValidationError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from exc
+    typer.echo(f"locked {raw_dir}")
