@@ -522,6 +522,7 @@ CONFIG_SCHEMAS: Final[Mapping[str, type[BaseModel]]] = {
     "labels/turn/*.yaml": TurnLabelerConfig,
     "features/*.yaml": FeatureSetConfig,
     "split.yaml": SplitConfig,
+    "split.fixtures.yaml": SplitConfig,
     "postprocess/*.yaml": PostprocessConfig,
     "models/*.yaml": TaskConfig,
     "decision.yaml": DecisionConfig,

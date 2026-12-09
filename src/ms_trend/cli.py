@@ -9,11 +9,11 @@ from typing import Annotated, Literal
 import typer
 
 import ms_trend
-from ms_trend.core.config import ServiceSettings
+from ms_trend.core.config import ServiceSettings, SplitConfig, load_config
 from ms_trend.core.errors import ArtifactError, DataValidationError, MarketScreenerError
 from ms_trend.data.audit import run_audit_with_frame, write_audit_json
 from ms_trend.data.audit_report import make_figures, write_report
-from ms_trend.data.clean import CleanConfig, CriticalSchemaError, build_clean
+from ms_trend.data.clean import CleanConfig, CriticalSchemaError, build_clean, read_clean
 from ms_trend.data.dataset_manifest import (
     build_manifest,
     verify_raw_unchanged,
@@ -29,6 +29,12 @@ from ms_trend.data.synthetic import (
     render_defect_table,
     replace_defect_block,
     write_fixtures,
+)
+from ms_trend.data.universe import (
+    DEFAULT_MAX_ZERO_VOLUME_SHARE,
+    DEFAULT_MIN_DAYS,
+    select_universe,
+    write_universe,
 )
 from ms_trend.labels.cli import labels_app
 from ms_trend.models.artifact import check_contract, reason_for_model_error, verify_artifact
@@ -66,7 +72,10 @@ _DEFAULT_AUDIT_REPORT = Path("reports/data-audit.md")
 _DEFAULT_AUDIT_FIGURES = Path("reports/figures/data-audit")
 _DEFAULT_CLEAN_DIR = Path("data/interim/clean/v1")
 _DEFAULT_CLEAN_MANIFEST = Path("manifests/derived/clean-v1.json")
+_DEFAULT_SPLIT_CONFIG = Path("configs/split.yaml")
+_DEFAULT_UNIVERSE = Path("manifests/universe-v1.json")
 _EXIT_CRITICAL_SCHEMA = 2
+_MS_PER_DAY = 86_400_000
 
 
 @app.callback()
@@ -460,4 +469,61 @@ def data_clean(  # noqa: PLR0913, PLR0917  # one CLI option per parameter
     typer.echo(
         f"OK {len(built.cleaned.bars)} symbols {details['kept_rows']} rows kept, "
         f"{excluded} excluded -> {out_dir}, manifest {derived_manifest} ({state})"
+    )
+
+
+@data_app.command("universe")
+def data_universe(  # noqa: PLR0913, PLR0917  # one CLI option per parameter
+    clean_dir: Annotated[Path, typer.Option(help="Clean parquet directory.")] = _DEFAULT_CLEAN_DIR,
+    clean_manifest: Annotated[
+        Path, typer.Option(help="Derived clean manifest (checked before reading).")
+    ] = _DEFAULT_CLEAN_MANIFEST,
+    split_config: Annotated[
+        Path, typer.Option(help="Split config with absolute train_end and val_end.")
+    ] = _DEFAULT_SPLIT_CONFIG,
+    out: Annotated[Path, typer.Option(help="Universe manifest path.")] = _DEFAULT_UNIVERSE,
+    train_start: Annotated[
+        dt.datetime | None,
+        typer.Option(help="UTC start of train (default: first UTC day present in clean)."),
+    ] = None,
+    min_days: Annotated[
+        int, typer.Option(min=1, help="Minimum UTC days with data inside train.")
+    ] = DEFAULT_MIN_DAYS,
+    max_zero_volume_share: Annotated[
+        float, typer.Option(min=0.0, max=1.0, help="Maximum share of zero-volume minutes.")
+    ] = DEFAULT_MAX_ZERO_VOLUME_SHARE,
+) -> None:
+    """Select the universe from train rows only and write manifests/universe-v1.json."""
+    try:
+        split = load_config(split_config, SplitConfig)
+        if split.train_end is None or split.val_end is None:
+            msg = f"{split_config} must set absolute train_end and val_end"
+            raise DataValidationError(msg)
+        frames = read_clean(clean_dir, manifest=clean_manifest)
+        if not frames:
+            msg = f"no clean data in {clean_dir}"
+            raise DataValidationError(msg)
+        start = train_start
+        if start is None:
+            first = min(
+                int(f["timestamp"].dt.as_unit("ms").astype("int64").min()) for f in frames.values()
+            )
+            start = dt.datetime.fromtimestamp(first // _MS_PER_DAY * _MS_PER_DAY / 1000, dt.UTC)
+        universe = select_universe(
+            frames,
+            start if start.tzinfo else start.replace(tzinfo=dt.UTC),
+            split.train_end,
+            min_days=min_days,
+            max_zero_volume_share=max_zero_volume_share,
+            test_start=split.val_end,
+            clean_manifest=clean_manifest,
+        )
+        write_universe(universe, out)
+    except (MarketScreenerError, ValueError) as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from exc
+    counts = universe.counts
+    typer.echo(
+        f"OK universe {counts['included']} of {counts['instruments']} instruments "
+        f"({counts['included_with_test_rows']} with test rows) -> {out}"
     )

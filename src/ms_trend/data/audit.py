@@ -50,6 +50,10 @@ _QUANTILES: Final = (0, 1, 5, 25, 50, 75, 95, 99, 100)
 _AUTOCORR_LAGS: Final = (1, 5, 60)
 _MIN_CORR_PAIRS: Final = 3
 _P90: Final = 0.9
+DAY_MS: Final = 86_400_000
+RD_LEAD_OFFSETS: Final = tuple(range(-2, 6))
+RETURN_AUTOCORR_LAGS: Final = (1, 2, 3, 4, 5)
+_LEAD_FIELDS: Final = 6  # n, sum x, sum y, sum xx, sum yy, sum xy
 _OUTPUT_MODE: Final = 0o644
 OHLC_SUBTYPES: Final = ("non_positive_price", "high_below_max_oc", "low_above_min_oc")
 
@@ -69,6 +73,7 @@ class AuditConfig(_Frozen):
     leak_margin: float = Field(default=0.10, ge=0)
     top_n: int = Field(default=20, ge=1)
     max_items: int = Field(default=1000, ge=1)
+    flat_min_run: int = Field(default=10, ge=2)
 
     @field_validator("leak_horizons")
     @classmethod
@@ -280,6 +285,60 @@ class CoverageAudit(_Frozen):
     in_common_period: PeriodCoverage | None
 
 
+class FlatOhlcAudit(_Frozen):
+    """Runs of identical (open, high, low, close) on consecutive minutes; informative only."""
+
+    min_run: int
+    count: int
+    rows_in_runs: int
+    longest: int
+
+
+class LiquidityAudit(_Frozen):
+    """Share of illiquid minutes of one symbol (basis of the universe)."""
+
+    zero_volume_share: float | None
+    flat_close_share: float | None
+    flat_ohlc_share: float | None
+    flat_series: FlatOhlcAudit
+
+
+class RdDayAudit(_Frozen):
+    """``rd_value`` around the 00:00 UTC reset and its link to the return since the day start."""
+
+    midnight_pairs: int
+    midnight_abs_median: float | None
+    intraday_pairs: int
+    intraday_abs_median: float | None
+    corr_day_return: float | None
+
+
+class RdLeadAudit(_Frozen):
+    """corr(d rd_t, r_{t+k}) (``k`` as key; midnight steps masked) and return autocorrelation."""
+
+    corr: dict[str, float | None]
+    return_autocorr: dict[str, float | None]
+
+
+class ListingsAudit(_Frozen):
+    """Dataset-level calendar: listings, symbols per day, missing days."""
+
+    first_day: dict[str, str]
+    last_day: dict[str, str]
+    symbols_per_day: dict[str, int]
+    days_with_data: int
+    missing_days: list[str]
+    missing_days_after_last_in_month: list[str]
+
+
+class PooledRdLead(_Frozen):
+    """:class:`RdLeadAudit` pooled over all symbols (sums of cross-products, not an average)."""
+
+    pairs: dict[str, int]
+    corr: dict[str, float | None]
+    return_autocorr: dict[str, float | None]
+
+
 class SymbolAudit(_Frozen):
     """All checks of one symbol (exact string, not normalised)."""
 
@@ -294,6 +353,9 @@ class SymbolAudit(_Frozen):
     zero_volume: ZeroVolumeAudit
     rd_value: RdValueAudit
     coverage: CoverageAudit
+    liquidity: LiquidityAudit
+    rd_day: RdDayAudit
+    rd_lead: RdLeadAudit
 
 
 class CommonPeriod(_Frozen):
@@ -373,6 +435,8 @@ class DataAudit(_Frozen):
     symbol_check: SymbolsCheck
     common_period: CommonPeriod | None
     signal_barrier: SignalBarrierAudit
+    listings: ListingsAudit
+    rd_lead_pooled: PooledRdLead
     notes: list[str]
 
     model_config = ConfigDict(frozen=True, extra="forbid", populate_by_name=True)
@@ -940,11 +1004,166 @@ def _symbols_check(work: pd.DataFrame, symbols: pd.Series[str]) -> SymbolsCheck:
     )
 
 
+def _flat_ohlc(grid: pd.DataFrame, ts: np.ndarray[Any, Any], min_run: int) -> FlatOhlcAudit:
+    if ts.size == 0:
+        return FlatOhlcAudit(min_run=min_run, count=0, rows_in_runs=0, longest=0)
+    values = grid[list(PRICE_COLUMNS)].to_numpy(dtype=np.float64)
+    same = (values[1:] == values[:-1]).all(axis=1) & (np.diff(ts) == MINUTE_MS)
+    starts = np.concatenate(([True], ~same))
+    lengths = np.bincount(np.cumsum(starts) - 1)
+    long_runs = lengths[lengths >= min_run]
+    return FlatOhlcAudit(
+        min_run=min_run,
+        count=int(long_runs.size),
+        rows_in_runs=int(long_runs.sum()),
+        longest=int(long_runs.max()) if long_runs.size else 0,
+    )
+
+
+def _share(part: int, total: int) -> float | None:
+    return _num(part / total) if total else None
+
+
+def _liquidity(grid: pd.DataFrame, ts: np.ndarray[Any, Any], min_run: int) -> LiquidityAudit:
+    prices = grid[list(PRICE_COLUMNS)].to_numpy(dtype=np.float64)
+    close = prices[:, 3]
+    contiguous = np.diff(ts) == MINUTE_MS
+    flat_close = int(((close[1:] == close[:-1]) & contiguous).sum()) if ts.size else 0
+    flat_bar = (prices == prices[:, [0]]).all(axis=1) if ts.size else np.zeros(0, dtype=bool)
+    return LiquidityAudit(
+        zero_volume_share=_share(int((grid["volume"].to_numpy() == 0).sum()), int(ts.size)),
+        flat_close_share=_share(flat_close, int(contiguous.sum())),
+        flat_ohlc_share=_share(int(flat_bar.sum()), int(ts.size)),
+        flat_series=_flat_ohlc(grid, ts, min_run),
+    )
+
+
+def _rd_day(grid: pd.DataFrame, ts: np.ndarray[Any, Any]) -> RdDayAudit:
+    rd = grid["rd_value"].to_numpy(dtype=np.float64)
+    close = grid["close"].to_numpy(dtype=np.float64)
+    if ts.size < 2:  # noqa: PLR2004
+        return RdDayAudit(
+            midnight_pairs=0,
+            midnight_abs_median=None,
+            intraday_pairs=0,
+            intraday_abs_median=None,
+            corr_day_return=None,
+        )
+    step = np.abs(rd[1:] - rd[:-1])
+    ok = (np.diff(ts) == MINUTE_MS) & np.isfinite(step)
+    midnight = ok & (ts[1:] % DAY_MS == 0)
+    intraday = ok & (ts[1:] % DAY_MS != 0)
+    days = ts // DAY_MS
+    _, first, inverse = np.unique(days, return_index=True, return_inverse=True)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        day_return = np.log(close / close[first][inverse.reshape(-1)])
+    return RdDayAudit(
+        midnight_pairs=int(midnight.sum()),
+        midnight_abs_median=_num(float(np.median(step[midnight]))) if midnight.any() else None,
+        intraday_pairs=int(intraday.sum()),
+        intraday_abs_median=_num(float(np.median(step[intraday]))) if intraday.any() else None,
+        corr_day_return=_pearson(rd, day_return),
+    )
+
+
+def _shifted(
+    ts: np.ndarray[Any, Any], x: np.ndarray[Any, Any], y: np.ndarray[Any, Any], offset: int
+) -> tuple[np.ndarray[Any, Any], np.ndarray[Any, Any]]:
+    """Pairs ``(x_i, y_{i+offset})`` whose timestamps differ by exactly ``offset`` minutes."""
+    size = ts.size
+    lo, hi = max(0, -offset), size - max(0, offset)
+    if hi <= lo:
+        empty = np.zeros(0)
+        return empty, empty
+    i = np.arange(lo, hi)
+    ok = (ts[i + offset] - ts[i]) == offset * MINUTE_MS
+    a, b = x[i][ok], y[i + offset][ok]
+    both = np.isfinite(a) & np.isfinite(b)
+    return a[both], b[both]
+
+
+def _lead_stats(
+    ts: np.ndarray[Any, Any], rd: np.ndarray[Any, Any], ret: np.ndarray[Any, Any]
+) -> tuple[np.ndarray[Any, Any], np.ndarray[Any, Any]]:
+    """Sufficient statistics (n, sx, sy, sxx, syy, sxy) per lead offset and per return lag.
+
+    ``d rd_t`` is the one-minute step of ``rd_value`` and is masked at the 00:00 UTC reset.
+    """
+    d_rd = np.full(ts.size, np.nan)
+    if ts.size > 1:
+        step = rd[1:] - rd[:-1]
+        good = (np.diff(ts) == MINUTE_MS) & (ts[1:] % DAY_MS != 0)
+        d_rd[1:][good] = step[good]
+
+    def stats(a: np.ndarray[Any, Any], b: np.ndarray[Any, Any]) -> np.ndarray[Any, Any]:
+        return np.array(
+            [a.size, a.sum(), b.sum(), (a * a).sum(), (b * b).sum(), (a * b).sum()],
+            dtype=np.float64,
+        )
+
+    lead = np.stack([stats(*_shifted(ts, d_rd, ret, k)) for k in RD_LEAD_OFFSETS])
+    auto = np.stack([stats(*_shifted(ts, ret, ret, k)) for k in RETURN_AUTOCORR_LAGS])
+    return lead, auto
+
+
+def _corr_from_stats(row: np.ndarray[Any, Any]) -> float | None:
+    n, sx, sy, sxx, syy, sxy = (float(v) for v in row)
+    if n < _MIN_CORR_PAIRS:
+        return None
+    cov = sxy - sx * sy / n
+    var = (sxx - sx * sx / n) * (syy - sy * sy / n)
+    if var <= 0.0:
+        return None
+    return _num(cov / math.sqrt(var))
+
+
+def _rd_lead(lead: np.ndarray[Any, Any], auto: np.ndarray[Any, Any]) -> RdLeadAudit:
+    return RdLeadAudit(
+        corr={str(k): _corr_from_stats(r) for k, r in zip(RD_LEAD_OFFSETS, lead, strict=True)},
+        return_autocorr={
+            str(k): _corr_from_stats(r) for k, r in zip(RETURN_AUTOCORR_LAGS, auto, strict=True)
+        },
+    )
+
+
+def _day_label(day: int) -> str:
+    return str(np.datetime64(day, "D"))
+
+
+def _listings(grids: dict[str, np.ndarray[Any, Any]]) -> ListingsAudit:
+    per_symbol: dict[str, np.ndarray[Any, Any]] = {
+        n: np.unique(ts // DAY_MS) for n, ts in grids.items() if ts.size
+    }
+    counts: dict[int, int] = {}
+    for days in per_symbol.values():
+        for day in days.tolist():
+            counts[int(day)] = counts.get(int(day), 0) + 1
+    missing: list[str] = []
+    after: list[str] = []
+    if counts:
+        first, last = min(counts), max(counts)
+        missing = [_day_label(d) for d in range(first, last + 1) if d not in counts]
+        month = np.datetime64(last, "D").astype("datetime64[M]")
+        month_end = int((month + np.timedelta64(1, "M")).astype("datetime64[D]").astype(np.int64))
+        after = [_day_label(d) for d in range(last + 1, month_end)]
+    return ListingsAudit(
+        first_day={n: _day_label(int(d[0])) for n, d in per_symbol.items()},
+        last_day={n: _day_label(int(d[-1])) for n, d in per_symbol.items()},
+        symbols_per_day={_day_label(d): counts[d] for d in sorted(counts)},
+        days_with_data=len(counts),
+        missing_days=missing,
+        missing_days_after_last_in_month=after,
+    )
+
+
 def _audit_symbol(
     sym: _Symbol, config: AuditConfig
-) -> tuple[SymbolAudit, np.ndarray[Any, Any], int]:
+) -> tuple[
+    SymbolAudit, np.ndarray[Any, Any], int, tuple[np.ndarray[Any, Any], np.ndarray[Any, Any]]
+]:
     ts = sym.grid["ts"].to_numpy(dtype=np.int64)
     ret = log_returns(ts, sym.grid["close"].to_numpy(dtype=np.float64))
+    lead, auto = _lead_stats(ts, sym.grid["rd_value"].to_numpy(dtype=np.float64), ret)
     limit = config.max_items
     duplicates, only_raw_only = _duplicates(sym.rows, limit)
     zero = sym.grid["volume"].to_numpy(dtype=np.float64) == 0
@@ -963,8 +1182,11 @@ def _audit_symbol(
         ),
         rd_value=_rd_value(sym.grid, ts, ret),
         coverage=_coverage(ts),
+        liquidity=_liquidity(sym.grid, ts, config.flat_min_run),
+        rd_day=_rd_day(sym.grid, ts),
+        rd_lead=_rd_lead(lead, auto),
     )
-    return audit, ts, only_raw_only
+    return audit, ts, only_raw_only, (lead, auto)
 
 
 def _input_files(paths: Sequence[Path]) -> list[tuple[int, str]]:
@@ -1003,8 +1225,15 @@ def run_audit_with_frame(
     audits: dict[str, SymbolAudit] = {}
     grids: dict[str, np.ndarray[Any, Any]] = {}
     dup_counts: dict[str, int] = {}
+    lead_sum = np.zeros((len(RD_LEAD_OFFSETS), _LEAD_FIELDS))
+    auto_sum = np.zeros((len(RETURN_AUTOCORR_LAGS), _LEAD_FIELDS))
     for sym in syms:
-        audits[sym.name], grids[sym.name], dup_counts[sym.name] = _audit_symbol(sym, cfg)
+        audits[sym.name], grids[sym.name], dup_counts[sym.name], (lead, auto) = _audit_symbol(
+            sym, cfg
+        )
+        lead_sum += lead
+        auto_sum += auto
+    pooled = _rd_lead(lead_sum, auto_sum)
 
     period = _common_period(grids)
     common: CommonPeriod | None = None
@@ -1053,6 +1282,12 @@ def run_audit_with_frame(
         symbol_check=_symbols_check(work, symbols),
         common_period=common,
         signal_barrier=_signal_barrier(frame, syms, dup_counts, cfg),
+        listings=_listings(grids),
+        rd_lead_pooled=PooledRdLead(
+            pairs={str(k): int(r[0]) for k, r in zip(RD_LEAD_OFFSETS, lead_sum, strict=True)},
+            corr=pooled.corr,
+            return_autocorr=pooled.return_autocorr,
+        ),
         notes=notes,
     )
     return result, frame

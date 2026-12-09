@@ -1,4 +1,4 @@
-.PHONY: help install install-train install-research format lint typecheck test test-all check check-all serve docker-build docker-up docker-down serve-fixture clean reproduce-part1 reproduce-part2 reproduce-part3 reproduce-part4 reproduce-part5 e2e contracts export-requirements fixtures-raw fixtures-windows data-manifest data-audit data-clean data-verify-shipped labels-build
+.PHONY: help install install-train install-research format lint typecheck test test-all check check-all serve docker-build docker-up docker-down serve-fixture clean reproduce-part1 reproduce-part2 reproduce-part3 reproduce-part4 reproduce-part5 e2e contracts export-requirements fixtures-raw fixtures-windows data-manifest data-audit data-clean data-universe data-verify-shipped labels-build
 
 .DEFAULT_GOAL := help
 
@@ -85,6 +85,9 @@ data-audit: ## Write reports/data-audit.md and data/interim/audit.json from RAW_
 
 data-clean: ## Build data/interim/clean/v1 and manifests/derived/clean-v1.json from RAW_DIR
 	uv run ms-trend data clean --raw-dir $(RAW_DIR)
+
+data-universe: ## Select the train-only universe into manifests/universe-v1.json (needs data-clean)
+	uv run ms-trend data universe
 
 data-verify-shipped: ## Check RAW_DIR against the customer's SHA-256 list (SUMS=path)
 	uv run ms-trend data verify-shipped --raw-dir $(RAW_DIR) $(if $(SUMS),--sums $(SUMS))

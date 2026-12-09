@@ -12,6 +12,8 @@ import numpy as np
 from ms_trend.core.types import RAW_ONLY_COLUMNS
 from ms_trend.data.audit import (
     LEAK_COLUMN,
+    RD_LEAD_OFFSETS,
+    RETURN_AUTOCORR_LAGS,
     DataAudit,
     LeakHorizon,
     SymbolAudit,
@@ -327,6 +329,194 @@ def _gaps(audit: DataAudit, figures: Mapping[str, str] | None) -> _Section:
     return sec
 
 
+def _median(values: Sequence[float | None]) -> float | None:
+    finite = [v for v in values if v is not None]
+    return float(np.median(finite)) if finite else None
+
+
+def _quantile_rows(
+    audit: DataAudit, getter: Callable[[SymbolAudit], float | None]
+) -> list[tuple[str, float | None]]:
+    values = np.array([v for s in audit.symbols.values() if (v := getter(s)) is not None])
+    if not values.size:
+        return []
+    return [(f"p{q}", float(np.percentile(values, q))) for q in (0, 10, 25, 50, 75, 90, 100)]
+
+
+def _flat_ohlc_block(sec: _Section, audit: DataAudit) -> None:
+    min_run = audit.params.flat_min_run
+    syms = audit.symbols
+    series = _count(audit, lambda s: s.liquidity.flat_series.count)
+    rows = _count(audit, lambda s: s.liquidity.flat_series.rows_in_runs)
+    sec.add(
+        f"### Flat OHLC series (>= {min_run} minutes, informative)",
+        "",
+        "Consecutive minutes with identical open/high/low/close. Not a `stale_run` (that needs "
+        "all six columns, `rd_value` included) and not a filter; shown to document illiquidity.",
+        "",
+        f"- Series: {series}; rows in series: {rows}; "
+        f"symbols with a series: {sum(1 for s in syms.values() if s.liquidity.flat_series.count)}",
+        "",
+    )
+    ranked = sorted(syms.items(), key=lambda t: (-t[1].liquidity.flat_series.rows_in_runs, t[0]))[
+        :_MAX_FILE_ROWS
+    ]
+    sec.add(f"**Most affected symbols** ({_top(ranked, _MAX_FILE_ROWS, len(syms))})", "")
+    sec.table(
+        ["symbol", "series", "rows in series", "longest"],
+        [
+            (
+                n,
+                s.liquidity.flat_series.count,
+                s.liquidity.flat_series.rows_in_runs,
+                s.liquidity.flat_series.longest,
+            )
+            for n, s in ranked
+        ],
+    )
+
+
+def _liquidity_block(sec: _Section, audit: DataAudit) -> None:
+    syms = audit.symbols
+    sec.add(
+        "### Liquidity by symbol (v3)",
+        "",
+        "Shares per symbol: zero-volume minutes, minutes with unchanged close "
+        "(consecutive pairs), bars with open = high = low = close. Basis of the universe.",
+        "",
+        "**Distribution over symbols**",
+        "",
+    )
+    getters: list[tuple[str, Callable[[SymbolAudit], float | None]]] = [
+        ("zero volume", lambda s: s.liquidity.zero_volume_share),
+        ("flat close", lambda s: s.liquidity.flat_close_share),
+        ("o=h=l=c", lambda s: s.liquidity.flat_ohlc_share),
+    ]
+    qrows = [_quantile_rows(audit, g) for _, g in getters]
+    labels = [label for label, _ in qrows[0]] if qrows and qrows[0] else []
+    sec.table(
+        ["share", *labels],
+        [
+            (name, *(v for _, v in rows))
+            for (name, _), rows in zip(getters, qrows, strict=True)
+            if rows
+        ],
+    )
+    over30 = sum(1 for s in syms.values() if (s.liquidity.zero_volume_share or 0.0) > 0.30)  # noqa: PLR2004
+    sec.add(f"- Symbols with zero-volume share > 0.30: {over30} of {len(syms)}", "")
+    ranked = sorted(syms.items(), key=lambda t: (-(t[1].liquidity.zero_volume_share or 0.0), t[0]))
+    sec.add(f"**Least liquid symbols** ({_top(ranked, _MAX_FILE_ROWS, len(syms))})", "")
+    sec.table(
+        ["symbol", "zero volume", "flat close", "o=h=l=c"],
+        [
+            (
+                n,
+                s.liquidity.zero_volume_share,
+                s.liquidity.flat_close_share,
+                s.liquidity.flat_ohlc_share,
+            )
+            for n, s in ranked[:_MAX_FILE_ROWS]
+        ],
+    )
+
+
+def _rd_day_block(sec: _Section, audit: DataAudit) -> None:
+    syms = audit.symbols.values()
+    sec.add(
+        "### rd_value and the UTC day (v3)",
+        "",
+        "`rd_value` is checked as an intraday cumulative indicator: |step| at the 00:00 UTC "
+        "transition against steps inside the day, and its correlation with the log-return since "
+        "the first bar of the day. A reset is a boundary for rd-features, not for labels.",
+        "",
+    )
+    sec.table(
+        ["metric (median over symbols)", "value"],
+        [
+            ("|step rd| at 00:00 UTC", _median([s.rd_day.midnight_abs_median for s in syms])),
+            ("|step rd| inside the day", _median([s.rd_day.intraday_abs_median for s in syms])),
+            ("corr(rd, return since day start)", _median([s.rd_day.corr_day_return for s in syms])),
+            ("midnight transitions (total)", sum(s.rd_day.midnight_pairs for s in syms)),
+            ("intraday steps (total)", sum(s.rd_day.intraday_pairs for s in syms)),
+        ],
+    )
+
+
+def _rd_lead_block(sec: _Section, audit: DataAudit) -> None:
+    syms = audit.symbols.values()
+    pooled = audit.rd_lead_pooled
+    sec.add(
+        "### rd_value lead over returns (v3)",
+        "",
+        "corr(d rd_t, r_{t+k}) with d rd_t = rd_t - rd_(t-1) (the 00:00 UTC step is masked) and "
+        "r the one-minute log-return; next to it the return autocorrelation. A positive "
+        "correlation at k > 0 is a candidate leak or signal: decided by the `rd_lag` ablation, "
+        "not here.",
+        "",
+    )
+    keys = [str(k) for k in RD_LEAD_OFFSETS]
+    sec.table(
+        ["k", *keys],
+        [
+            ("pairs (pooled)", *(pooled.pairs[k] for k in keys)),
+            ("corr pooled", *(pooled.corr.get(k) for k in keys)),
+            (
+                "corr median over symbols",
+                *(_median([s.rd_lead.corr.get(k) for s in syms]) for k in keys),
+            ),
+        ],
+    )
+    lags = [str(k) for k in RETURN_AUTOCORR_LAGS]
+    sec.table(
+        ["return autocorr, lag", *lags],
+        [
+            ("pooled", *(pooled.return_autocorr.get(k) for k in lags)),
+            (
+                "median over symbols",
+                *(_median([s.rd_lead.return_autocorr.get(k) for s in syms]) for k in lags),
+            ),
+        ],
+    )
+
+
+def _listings_block(sec: _Section, audit: DataAudit) -> None:
+    lst = audit.listings
+    sec.add(
+        "### Listings and missing days (v3)",
+        "",
+        "Symbols per UTC day, first day of every symbol and calendar days without any data. "
+        "A missing day is a segment boundary (no artificial candles); a symbol that first "
+        "appears after the start of train is not eligible for the universe.",
+        "",
+        f"- Days with data: {lst.days_with_data}",
+        f"- Missing days inside the period: {', '.join(lst.missing_days) or _DASH}",
+        "- Calendar days after the last day (same month): "
+        f"{', '.join(lst.missing_days_after_last_in_month) or _DASH}",
+        "",
+    )
+    sec.table(["day", "symbols"], list(lst.symbols_per_day.items()))
+    first_days = sorted(set(lst.first_day.values()))
+    sec.add("**Listings by first day**", "")
+    sec.table(
+        ["first day", "symbols", "examples"],
+        [
+            (
+                day,
+                sum(1 for d in lst.first_day.values() if d == day),
+                ", ".join(sorted(n for n, d in lst.first_day.items() if d == day)[:5]),
+            )
+            for day in first_days
+        ],
+    )
+    last = max(lst.last_day.values(), default=None)
+    left = sorted(n for n, d in lst.last_day.items() if d != last)
+    sec.add(
+        f"- Symbols whose last day is before {last or _DASH}: {len(left)}"
+        + (f" ({', '.join(left[:_MAX_FILE_ROWS])})" if left else ""),
+        "",
+    )
+
+
 def _stale(audit: DataAudit) -> _Section:
     min_run = audit.params.stale_min_run
     sec = _Section(
@@ -356,6 +546,7 @@ def _stale(audit: DataAudit) -> _Section:
         ["symbol", "first row", "length (minutes)"],
         [(n, _iso(ts), length) for n, ts, length in runs[:top_n]],
     )
+    _flat_ohlc_block(sec, audit)
     return sec
 
 
@@ -454,6 +645,7 @@ def _outliers(audit: DataAudit, figures: Mapping[str, str] | None) -> _Section:
     )
     sec.table(["symbol", "timestamp"], [(n, _iso(ts)) for n, ts in zero[:top_n]])
     _figure(sec, figures, "log_returns", "Grid log-returns")
+    _liquidity_block(sec, audit)
     return sec
 
 
@@ -501,6 +693,8 @@ def _rd_value(audit: DataAudit, figures: Mapping[str, str] | None) -> _Section:
         [(n, *(s.rd_value.quantiles.get(q) for q in keys)) for n, s in audit.symbols.items()],
     )
     _figure(sec, figures, "rd_value", "rd_value distribution")
+    _rd_day_block(sec, audit)
+    _rd_lead_block(sec, audit)
     return sec
 
 
@@ -539,6 +733,7 @@ def _coverage(audit: DataAudit, figures: Mapping[str, str] | None) -> _Section:
     else:
         sec.add(f"- Common period: {common.start} .. {common.end} ({common.minutes} minutes)", "")
     _figure(sec, figures, "coverage_daily", "Daily coverage")
+    _listings_block(sec, audit)
     return sec
 
 
