@@ -175,3 +175,58 @@ def make_xy() -> Callable[..., tuple[np.ndarray[Any, Any], np.ndarray[Any, Any]]
         return x, y
 
     return factory
+
+
+@pytest.fixture(scope="session")
+def validated_window() -> Callable[..., tuple[np.ndarray[Any, Any], np.ndarray[Any, Any]]]:
+    """``validated_window(frame, end_row)``: JSON envelope -> ``WindowValidator`` -> batch, end ts.
+
+    ``frame`` is one symbol of the clean minutes with ``timestamp`` as int64 ms; the window is the
+    64 rows ending at ``end_row``. This is the online route of a window to the feature builder.
+    """
+    import json  # noqa: PLC0415
+
+    from ms_trend.core.types import DS_COLUMNS  # noqa: PLC0415
+    from ms_trend.service.clock import FixedClock, ms_to_datetime  # noqa: PLC0415
+    from ms_trend.service.validator import WindowValidator  # noqa: PLC0415
+
+    minute, length = 60_000, 64
+
+    def route(
+        frame: pd.DataFrame, end_row: int
+    ) -> tuple[np.ndarray[Any, Any], np.ndarray[Any, Any]]:
+        symbol = str(frame["symbol"].iloc[0])
+        first = end_row - (length - 1)
+        end_ts = int(frame["timestamp"].iloc[end_row])
+        envelope = {
+            "timeframe": "1m",
+            "lookbackSteps": length,
+            "featureColumns": list(DS_COLUMNS),
+            "generatedAt": ms_to_datetime(end_ts + minute).isoformat().replace("+00:00", "Z"),
+            "items": [
+                {
+                    "symbol": symbol,
+                    "state": "READY",
+                    "reason": None,
+                    "pointCount": length,
+                    "windowStartTimestamp": int(frame["timestamp"].iloc[first]),
+                    "windowEndTimestamp": end_ts,
+                    "features": frame.iloc[first : end_row + 1][list(DS_COLUMNS)]
+                    .to_numpy()
+                    .tolist(),
+                }
+            ],
+        }
+        validator = WindowValidator(
+            allowed_symbols=[symbol],
+            max_staleness_s=120,
+            clock=FixedClock(ms_to_datetime(end_ts + minute)),
+        )
+        verdict = validator.validate_envelope(json.dumps(envelope)).verdicts[0]
+        assert verdict.ok, verdict.detail
+        assert verdict.window is not None
+        return verdict.window.as_batch(), np.array(
+            [verdict.window.meta.window_end_ts_ms], dtype=np.int64
+        )
+
+    return route

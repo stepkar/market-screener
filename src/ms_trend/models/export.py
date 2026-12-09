@@ -4,8 +4,8 @@
 to ``<artifacts_dir>/direction_state/1m/<version>/``. The caller passes everything that is not
 the model: the feature schema, the label definition, the data lineage, the metrics and the
 creation time. Same inputs and the same ``created_at`` give the same version and byte-identical
-files. Calibration and post-processing default to the identity / no smoothing; S3.3b passes the
-real ones.
+files. Calibration and post-processing default to the identity / no smoothing; ``calibration`` and
+``postprocess`` (from ``models/tuning.py``) are parsed strictly before anything is written.
 
 Hashes: ``manifest.feature_schema.hash`` is the canonical-JSON sha256 of the whole schema file,
 which is what the loader compares with ``expected_feature_schema_hash``. It is neither the
@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Final
 import lightgbm as lgb
 
 from ms_trend.core.errors import ArtifactError, DataValidationError
-from ms_trend.core.types import DirectionState, Task, Timeframe, class_names
+from ms_trend.core.types import LOOKBACK_STEPS, DirectionState, Task, Timeframe, class_names
 from ms_trend.core.vcs import git_sha
 from ms_trend.models.artifact import (
     CALIBRATOR_NAME,
@@ -33,8 +33,10 @@ from ms_trend.models.artifact import (
     POSTPROCESS_NAME,
     write_artifact,
 )
+from ms_trend.models.calibration import load_calibrator
 from ms_trend.models.gbm import LGBM_FORMAT, LGBM_MODEL_FILE, LgbmDirection
 from ms_trend.models.linear import LOGREG_FORMAT, LOGREG_MODEL_FILE
+from ms_trend.models.postprocess import Postprocessor
 from ms_trend.service.contract import DS_ENVELOPE_VERSION, MS_RESULT_VERSION
 
 if TYPE_CHECKING:
@@ -86,6 +88,22 @@ def _check_model_features(
         raise DataValidationError(msg)
 
 
+def _check_postprocess(document: Mapping[str, object], schema: Mapping[str, object]) -> None:
+    """Strict parse, and ``k`` must fit the window next to the rows the feature set reads."""
+    processor = Postprocessor.from_json(dict(document))
+    rows = schema.get("min_window_rows")
+    if (
+        isinstance(rows, int)
+        and not isinstance(rows, bool)
+        and processor.k > LOOKBACK_STEPS - rows + 1
+    ):
+        msg = (
+            f"post-processing k={processor.k} needs more rows than the {LOOKBACK_STEPS}-bar "
+            f"window gives for a feature set that reads {rows}"
+        )
+        raise DataValidationError(msg)
+
+
 def _version_of(name: str, document: Mapping[str, object], *keys: str) -> str:
     for key in keys:
         value = document.get(key)
@@ -123,6 +141,8 @@ def write_direction_artifact(  # noqa: PLR0913  # explicit lineage inputs
     )
     calibration_doc = dict(IDENTITY_CALIBRATION if calibration is None else calibration)
     postprocess_doc = dict(DEFAULT_POSTPROCESS if postprocess is None else postprocess)
+    load_calibrator(calibration_doc)
+    _check_postprocess(postprocess_doc, feature_schema)
     metrics_doc = dict(metrics)
     schema_doc = dict(feature_schema)
     definition_doc = dict(label_definition)

@@ -562,6 +562,36 @@ def check_contract(manifest: ModelManifest) -> None:
         raise ModelIncompatibleError(msg)
 
 
+def _check_head_documents(contents: Mapping[str, bytes]) -> None:
+    """``calibrator.json`` and ``postprocess.json`` must be well-formed (strict parse)."""
+    from ms_trend.models.calibration import load_calibrator  # noqa: PLC0415  # import cycle
+    from ms_trend.models.postprocess import Postprocessor  # noqa: PLC0415  # import cycle
+
+    calibrator = _parse_json(contents[CALIBRATOR_NAME], CALIBRATOR_NAME)
+    postprocess = _parse_json(contents[POSTPROCESS_NAME], POSTPROCESS_NAME)
+    if not isinstance(calibrator, dict) or not isinstance(postprocess, dict):
+        msg = f"{CALIBRATOR_NAME} and {POSTPROCESS_NAME} must be JSON objects"
+        raise ArtifactError(msg)
+    load_calibrator(calibrator)
+    Postprocessor.from_json(postprocess)
+
+
+def _check_postprocess_fits(contents: Mapping[str, bytes], schema: Mapping[str, object]) -> None:
+    """The smoothing positions ``k`` need ``k - 1`` more rows than the feature window reads."""
+    from ms_trend.core.types import LOOKBACK_STEPS  # noqa: PLC0415  # keeps the import light
+
+    rows = schema.get("min_window_rows")
+    if not isinstance(rows, int) or isinstance(rows, bool):
+        return
+    k = _parse_json(contents[POSTPROCESS_NAME], POSTPROCESS_NAME)
+    if isinstance(k, dict) and isinstance(k.get("k"), int) and k["k"] > LOOKBACK_STEPS - rows + 1:
+        msg = (
+            f"{POSTPROCESS_NAME}: k={k['k']} needs more rows than the {LOOKBACK_STEPS}-bar "
+            f"window gives for a feature set that reads {rows}"
+        )
+        raise ModelIncompatibleError(msg)
+
+
 def _check_direction_model(
     manifest: ModelManifest,
     contents: Mapping[str, bytes],
@@ -590,9 +620,11 @@ def _check_direction_model(
     if declared != sorted(classes):
         msg = f"{MANIFEST_NAME}: classes {declared} differ from the model's {sorted(classes)}"
         raise ModelIncompatibleError(msg)
+    _check_head_documents(contents)
     schema = _parse_json(contents[FEATURE_SCHEMA_NAME], FEATURE_SCHEMA_NAME)
     if not isinstance(schema, dict):
         return
+    _check_postprocess_fits(contents, schema)
     features = schema.get("features")
     if not isinstance(features, list) or not features or "schema_hash" not in schema:
         return

@@ -621,7 +621,7 @@ def test_the_artifact_takes_the_given_calibration_postprocess_name_and_data_info
     lineage: Lineage,
     tmp_path: Path,
 ) -> None:
-    calibration = {"method": "platt", "coef": [1.0, 0.0, 0.0]}
+    calibration = {"method": "temperature", "temperature": 1.5}
     postprocess = {"smoothing": "ema", "k": 5, "tau_conf": 0.4, "n_confirm": 2}
     info = DataInfo(
         dataset_manifest_sha256="ab" * 32,
@@ -656,8 +656,8 @@ def test_the_export_refuses_what_it_cannot_write_faithfully(
     nan = {"loss": float("nan")}
     with pytest.raises(ArtifactError, match=r"metrics\.json is not JSON-serialisable"):
         _write(result, tmp_path / "a", lineage, metrics=nan)
-    with pytest.raises(ArtifactError, match=r"calibrator\.json is not JSON-serialisable"):
-        _write(result, tmp_path / "b", lineage, calibration={"x": object()})
+    with pytest.raises(ArtifactError, match=r"calibrator\.json: unknown method"):
+        _write(result, tmp_path / "b", lineage, calibration={"x": object()})  # S3.3b: strict
     unversioned = {k: v for k, v in feature_schema.items() if k != "version"}
     with pytest.raises(ArtifactError, match=r"feature-schema\.json needs a non-empty string"):
         _write(result, tmp_path / "c", (unversioned, label_definition))
