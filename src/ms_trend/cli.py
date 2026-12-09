@@ -36,6 +36,7 @@ from ms_trend.data.universe import (
     select_universe,
     write_universe,
 )
+from ms_trend.features.cli import features_app
 from ms_trend.labels.cli import labels_app
 from ms_trend.models.artifact import check_contract, reason_for_model_error, verify_artifact
 from ms_trend.models.dummy import DEFAULT_PROBS, make_dummy_artifact
@@ -58,6 +59,7 @@ app.add_typer(models_app, name="models")
 data_app = typer.Typer(no_args_is_help=True, add_completion=False, help="Raw data manifest.")
 app.add_typer(data_app, name="data")
 app.add_typer(labels_app, name="labels")
+app.add_typer(features_app, name="features")
 
 _DEFAULT_CONTRACTS_DIR = Path("contracts")
 _OPENAPI_NAME = "openapi.json"

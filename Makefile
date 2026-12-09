@@ -1,4 +1,4 @@
-.PHONY: help install install-train install-research format lint typecheck test test-all check check-all serve docker-build docker-up docker-down serve-fixture clean reproduce-part1 reproduce-part2 reproduce-part3 reproduce-part4 reproduce-part5 e2e contracts export-requirements fixtures-raw fixtures-windows data-manifest data-audit data-clean data-universe data-verify-shipped labels-build
+.PHONY: help install install-train install-research format lint typecheck test test-all check check-all serve docker-build docker-up docker-down serve-fixture clean reproduce-part1 reproduce-part2 reproduce-part3 reproduce-part4 reproduce-part5 e2e contracts export-requirements fixtures-raw fixtures-windows data-manifest data-audit data-clean data-universe data-verify-shipped labels-build features-build
 
 .DEFAULT_GOAL := help
 
@@ -94,6 +94,9 @@ data-verify-shipped: ## Check RAW_DIR against the customer's SHA-256 list (SUMS=
 
 labels-build: ## Build data/labels/direction_state/1m/<version> and its manifests from data/interim/clean/v1
 	uv run ms-trend labels build --task direction_state --tf 1m
+
+features-build: ## Build data/features/1m/<version> and its manifests from data/interim/clean/v1
+	uv run ms-trend features build --tf 1m
 
 export-requirements: ## Export requirements.txt and requirements-train.txt
 	uv export --frozen --no-hashes --no-dev --no-emit-project -o requirements.txt
