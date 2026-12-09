@@ -42,11 +42,12 @@ FEATURE_SCHEMA_NAME: Final = "feature-schema.json"
 LABEL_DEFINITION_NAME: Final = "label-definition.json"
 METRICS_NAME: Final = "metrics.json"
 
-ModelFormat = Literal["lightgbm-text", "dummy-json"]
+ModelFormat = Literal["lightgbm-text", "dummy-json", "baseline-json"]
 
 MODEL_FILES: Final[Mapping[str, str]] = {
     "lightgbm-text": "model.lgb.txt",
     "dummy-json": "model.dummy.json",
+    "baseline-json": "model.baseline.json",
 }
 _SIDE_FILES: Final = (
     CALIBRATOR_NAME,
@@ -565,6 +566,10 @@ def _instantiate(manifest: ModelManifest, contents: Mapping[str, bytes]) -> Mode
         from ms_trend.models.dummy import DummyDirectionModel  # noqa: PLC0415  # import cycle
 
         return DummyDirectionModel.from_bytes(contents[MODEL_FILES[manifest.model_format]])
+    if manifest.model_format == "baseline-json":
+        from ms_trend.models.baselines import load_baseline  # noqa: PLC0415  # import cycle
+
+        return load_baseline(contents[MODEL_FILES[manifest.model_format]])
     msg = f"model_format {manifest.model_format} loader not implemented"
     raise ArtifactError(msg)
 
