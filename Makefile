@@ -50,8 +50,8 @@ docker-up: ## Build and start docker compose
 docker-down: ## Stop docker compose
 	docker compose -f deployment/docker-compose.yml down
 
-reproduce-part1: ## Reproduce part 1 (stub)
-	@echo "reproduce-part1: not implemented yet (see temp/plan.md)"; exit 1
+reproduce-part1: ## Reproduce part 1 from RAW_DIR (split must be frozen); FIXTURES=1 runs on fixtures in build/
+	uv run ms-trend reproduce part1 --raw-dir $(RAW_DIR) $(if $(FIXTURES),--fixtures)
 
 reproduce-part2: ## Reproduce part 2 (stub)
 	@echo "reproduce-part2: not implemented yet (see temp/plan.md)"; exit 1

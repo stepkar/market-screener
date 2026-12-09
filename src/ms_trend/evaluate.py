@@ -1,22 +1,597 @@
-"""Evaluate models: ``python -m ms_trend.evaluate ...``."""
+"""Evaluate the direction model against its baselines: ``ms-trend evaluate`` (architecture §9).
+
+One code path scores the model and the baselines on the SAME rows of one split part:
+
+* ``val`` (development): the part the model was early-stopped, calibrated and tuned on, so the
+  numbers are optimistic and the report says so;
+* ``test`` (``--final``): read only after the frozen split manifest was checked
+  (``evaluation.access_log.final_evaluation`` calls this with the manifest it validated and
+  journals the access only when this function returns).
+
+Rows are the part's examples that have all ``k`` window positions (the first ``k - 1`` minutes of
+every contiguous run are not scored, for every candidate alike). The majority and stratified
+baselines see the feature matrix, the rule-based baseline the raw ``(64, 6)`` windows of the same
+rows. The model is reported twice: ``model_raw`` is the argmax of the uncalibrated probabilities
+(no smoothing, no thresholds), ``model`` the full head (calibration, smoothing, confidence
+threshold, confirmation).
+
+Run outputs (``runs/<run_id>/``): ``evaluation.json``, ``evaluation.md``, ``model-card.md``. A
+final run also writes ``reports/evaluation.md``, ``reports/evaluation-direction_state-1m.md`` and
+``reports/model-card.md``; a development run writes the same under ``reports/dev/`` so it can
+never replace a final report. Nothing is written when the evaluation fails.
+"""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+import datetime as dt
+import itertools
+import json
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Final, Literal
+
+import numpy as np
+
+from ms_trend.core.config import config_hash
+from ms_trend.core.errors import ConfigError, DataValidationError
+from ms_trend.core.types import DS_COLUMNS, LOOKBACK_STEPS
+from ms_trend.data.clean import read_clean
+from ms_trend.data.derived_manifest import sha256_file
+from ms_trend.data.sampling import build_sample_index
+from ms_trend.data.splits import SplitError
+from ms_trend.evaluation.bootstrap import (
+    PANEL_BLOCK_MINUTES,
+    panel_bootstrap_ci,
+    panel_paired_difference_ci,
+)
+from ms_trend.evaluation.direction_metrics import evaluate_direction
+from ms_trend.evaluation.segments import (
+    assign_vol_regime,
+    by_segment,
+    fit_vol_terciles,
+    rolling_sigma,
+)
+from ms_trend.models.artifact import LoadedArtifact, load_artifact
+from ms_trend.models.baselines import RuleBasedDirection
+from ms_trend.models.calibration import CLASS_CODES
+from ms_trend.models.direction_head import DirectionHead
+from ms_trend.models.postprocess import contiguous_groups
+from ms_trend.models.registry import Registry
+from ms_trend.reports import render_evaluation, render_model_card
+from ms_trend.runlog import canonical_text, write_run
+from ms_trend.workflow import DataPaths, Prepared, load_matrix, load_task, prepare, restrict
 
 if TYPE_CHECKING:
+    import numpy.typing as npt
+    import pandas as pd
+
     from ms_trend.data.split_manifest import SplitManifest
+    from ms_trend.models.dataset import DirectionMatrix
+
+Part = Literal["val", "test"]
+REPORT_VERSION: Final = 1
+_KEY: Final = "direction_state/1m"
+_CLASS_NAMES: Final = {-1: "SELL_HOLD", 0: "NEUTRAL", 1: "BUY_HOLD"}
+_CLOSE: Final = DS_COLUMNS.index("close")
+_VOLUME: Final = DS_COLUMNS.index("volume")
+_WINDOW_CHUNK: Final = 50_000
+_MS_PER_DAY: Final = 86_400_000
+_MIN_SEGMENT_ROWS: Final = 200
+_MIN_SYMBOL_ROWS: Final = 500
+_BASELINES: Final = ("majority", "stratified", "rule_based")
+_N_ABLATION_KEYS: Final = 1
+ABLATION_NAME: Final = "ablation.json"
 
 
-def evaluate_final(manifest: SplitManifest, model: str) -> None:
-    """Evaluate ``model`` on the frozen test period (``ms-trend evaluate --final``)."""
-    raise NotImplementedError("S3.4")
+@dataclass(frozen=True)
+class EvaluateRequest:
+    """What ``run_evaluation`` needs."""
+
+    config: Path
+    paths: DataPaths
+    artifacts_dir: Path
+    runs_dir: Path
+    reports_dir: Path
+    model: str
+    part: Part = "val"
+    final: bool = False
+    split_config: Path | None = None
+    labeler_config: Path | None = None
+    require_frozen: bool = False
+    n_boot: int = 300
+    seed: int = 20_261_210
+    ablation: Path | None = None
+    now: dt.datetime | None = None
 
 
-def main() -> int:
-    """Evaluate entry point."""
-    raise NotImplementedError("S3.4")
+@dataclass(frozen=True, eq=False)
+class EvaluationOutcome:
+    """Result of a run: the report dict and where it was written."""
+
+    run_id: str
+    run_dir: Path
+    report: dict[str, Any]
+    written: tuple[Path, ...]
 
 
-if __name__ == "__main__":
-    raise SystemExit(main())
+# ------------------------------------------------------------------ small helpers
+
+
+def macro_f1(y_true: npt.NDArray[Any], y_pred: npt.NDArray[Any]) -> float:
+    """Macro-F1 over the three classes (a class with no support and no prediction scores 0)."""
+    cells = (np.asarray(y_true, dtype=np.int64) + 1) * 3 + (np.asarray(y_pred, dtype=np.int64) + 1)
+    cm = np.bincount(cells, minlength=9).reshape(3, 3)
+    tp = np.diag(cm).astype(np.float64)
+    denom = cm.sum(axis=0) + cm.sum(axis=1)
+    f1 = np.divide(2.0 * tp, denom, out=np.zeros(3), where=denom > 0)
+    return float(f1.mean())
+
+
+def _strip_delays(report: dict[str, Any]) -> dict[str, Any]:
+    """Drop the per-onset delay lists (hundreds of thousands of numbers) from a report dict."""
+    delay = report.get("delay")
+    if isinstance(delay, dict):
+        for entry in [*delay.get("per_class", {}).values(), delay.get("overall", {})]:
+            if isinstance(entry, dict):
+                entry.pop("delays", None)
+    return report
+
+
+def _resolve_model(model: str, artifacts_dir: Path) -> Path:
+    candidate = Path(model)
+    if candidate.is_dir():
+        return candidate
+    version = Registry(artifacts_dir).active(_KEY) if model == "active" else model
+    if version is None:
+        msg = f"no active {_KEY} model in {artifacts_dir}"
+        raise ConfigError(msg)
+    return artifacts_dir / "direction_state" / "1m" / version
+
+
+def _load_baselines(artifact: LoadedArtifact, artifacts_dir: Path) -> dict[str, LoadedArtifact]:
+    named = artifact.manifest.metrics_summary.get("baselines")
+    if not isinstance(named, dict) or set(named) != set(_BASELINES):
+        msg = (
+            f"model {artifact.manifest.version} names no baselines in its metrics "
+            f"({sorted(_BASELINES)} expected): it was not written by `ms-trend train`"
+        )
+        raise ConfigError(msg)
+    return {
+        name: load_artifact(artifacts_dir / "direction_state" / "1m" / str(named[name]))
+        for name in _BASELINES
+    }
+
+
+def _runs(symbols: npt.NDArray[Any]) -> list[tuple[str, int, int]]:
+    """``(symbol, start, stop)`` of the contiguous symbol runs of a symbol-sorted array."""
+    change = np.flatnonzero(symbols[1:] != symbols[:-1]) + 1
+    bounds = [0, *change.tolist(), len(symbols)]
+    return [(str(symbols[a]), a, b) for a, b in itertools.pairwise(bounds)]
+
+
+def _rule_predictions(
+    model: RuleBasedDirection,
+    frames: dict[str, pd.DataFrame],
+    symbols: npt.NDArray[Any],
+    ts: npt.NDArray[np.int64],
+) -> npt.NDArray[np.int8]:
+    """Rule-based classes of the raw windows that end at each (symbol, timestamp) row."""
+    index = build_sample_index(frames, window=LOOKBACK_STEPS)
+    out = np.zeros(len(ts), dtype=np.int8)
+    for symbol, a, b in _runs(symbols):
+        windows = index.symbols[symbol]
+        pos = np.searchsorted(windows.timestamps, ts[a:b])
+        if (pos >= len(windows.timestamps)).any() or (windows.timestamps[pos] != ts[a:b]).any():
+            msg = f"{symbol}: evaluated timestamps are not all sampled windows of clean data"
+            raise DataValidationError(msg)
+        for start in range(0, b - a, _WINDOW_CHUNK):
+            sel = pos[start : start + _WINDOW_CHUNK]
+            out[a + start : a + start + len(sel)] = model.predict_class(windows.gather(sel))
+    return out
+
+
+# ------------------------------------------------------------------ context for segments
+
+
+def _frame_ms(frame: pd.DataFrame) -> npt.NDArray[np.int64]:
+    return np.asarray(
+        frame["timestamp"].dt.as_unit("ms").astype("int64").to_numpy(), dtype=np.int64
+    )
+
+
+def _segment_context(
+    frames: dict[str, pd.DataFrame],
+    symbols: npt.NDArray[Any],
+    ts: npt.NDArray[np.int64],
+    *,
+    train_end_ms: int,
+    vol_window: int,
+) -> dict[str, npt.NDArray[Any]]:
+    """Labels per row: UTC day, symbol, volatility regime and liquidity level (both from train).
+
+    Volatility is the trailing std of the last ``vol_window`` log-returns (causal, per segment);
+    its terciles are fitted on the train rows of the same symbols. Liquidity is the mean traded
+    value (``volume * close``) of a symbol over its train rows, in terciles across symbols.
+    """
+    sigma_train: list[npt.NDArray[np.float64]] = []
+    liquidity: dict[str, float] = {}
+    sigma_rows: dict[str, tuple[npt.NDArray[np.int64], npt.NDArray[np.float64]]] = {}
+    for symbol, frame in frames.items():
+        stamps = _frame_ms(frame)
+        close = frame["close"].to_numpy(dtype=np.float64)
+        sigma = rolling_sigma(close, window=vol_window, groups=frame["segment_id"].to_numpy())
+        sigma_rows[symbol] = (stamps, sigma)
+        before = stamps < train_end_ms
+        if before.any():
+            sigma_train.append(sigma[before])
+            traded = frame["volume"].to_numpy(dtype=np.float64)[before] * close[before]
+            liquidity[symbol] = float(traded.mean())
+    pooled = np.concatenate(sigma_train) if sigma_train else np.empty(0)
+    vol_regime = np.full(len(ts), "unknown", dtype=object)
+    liquidity_level = np.full(len(ts), "unknown", dtype=object)
+    if np.isfinite(pooled).any():
+        cut = fit_vol_terciles(pooled)
+        for symbol, a, b in _runs(symbols):
+            stamps, sigma = sigma_rows[symbol]
+            at = np.searchsorted(stamps, ts[a:b])
+            vol_regime[a:b] = assign_vol_regime(sigma[at], cut)
+    if liquidity:
+        values = np.array(list(liquidity.values()))
+        level = assign_vol_regime(values, fit_vol_terciles(values))
+        by_symbol = dict(zip(liquidity, level, strict=True))
+        for symbol, a, b in _runs(symbols):
+            liquidity_level[a:b] = by_symbol.get(symbol, "unknown")
+    day = (ts // _MS_PER_DAY * _MS_PER_DAY).astype("datetime64[ms]").astype("datetime64[D]")
+    return {
+        "day": np.asarray(day.astype(str), dtype=str),
+        "sigma": vol_regime.astype(str),
+        "liquidity": liquidity_level.astype(str),
+        "symbol": np.asarray(symbols, dtype=str),
+    }
+
+
+# ------------------------------------------------------------------ report
+
+
+def _verdict(diff: dict[str, Any], other: str) -> str:
+    low, high = diff.get("low"), diff.get("high")
+    if low is None or high is None:
+        return f"vs {other}: undefined"
+    if low > 0:
+        return f"better than {other}"
+    if high < 0:
+        return f"worse than {other}"
+    return f"not distinguishable from {other}"
+
+
+def _comparison(
+    reports: dict[str, dict[str, Any]], cis: dict[str, dict[str, Any]]
+) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for name, rep in reports.items():
+        cls, ci = rep["classification"], cis[name]
+        rows.append(
+            {
+                "name": name,
+                "macro_f1": cls["macro_f1"],
+                "ci_low": ci["low"],
+                "ci_high": ci["high"],
+                "balanced_accuracy": cls["balanced_accuracy"],
+                "mcc": cls["mcc"],
+                "log_loss": cls["log_loss"],
+                "false_per_1000": rep["false_switches"]["false_per_1000_bars"],
+                "switches_per_1000": rep["switches"]["pred"]["per_1000_bars"],
+                "delay_median": rep["delay"]["overall"]["median"],
+                "missed_share": rep["delay"]["overall"]["missed_share"],
+                "abstention_share": rep.get("abstention_share"),
+            }
+        )
+    return rows
+
+
+def _limitations(
+    part: str, head_fit: dict[str, Any], n_incomplete: int, ablation_present: bool
+) -> list[str]:
+    notes = [
+        "Only the 1m direction-state task is evaluated here; 5m-1D, turn detection and the "
+        "decision layer are other parts.",
+        f"{n_incomplete} rows of the part are not scored: they lack the full window of "
+        "positions the post-processing reads (the first minutes of every contiguous run). "
+        "All candidates are scored on the same remaining rows.",
+        "Confidence intervals resample 60-minute calendar blocks of all instruments together; "
+        "they cover sampling variability within the period, not a change of market regime.",
+    ]
+    if part == "val":
+        notes.append(
+            "DEVELOPMENT estimate: val was used for early stopping, calibration and "
+            "thresholds, so these numbers are optimistic; the held-out figures are those of "
+            "`evaluate --final` on test."
+        )
+    post = head_fit.get("postprocess", {}) if isinstance(head_fit, dict) else {}
+    if post.get("constraint_met") is False:
+        notes.append(
+            "FAILURE: the false-switch constraint of the post-processing was NOT met on val; "
+            "the processor with the fewest false switches was used instead."
+        )
+    if not ablation_present:
+        notes.append(
+            "No ablation table was supplied: the effect of `rd_value` (lag 0/1/2/5, removal) and "
+            "of the feature groups is not covered by this report."
+        )
+    return notes
+
+
+def _head_fit(manifest_metrics: dict[str, Any]) -> dict[str, Any]:
+    fit = manifest_metrics.get("head_fit")
+    return fit if isinstance(fit, dict) else {}
+
+
+def _check_final(artifact: LoadedArtifact, manifest: SplitManifest) -> None:
+    """The model must come from the frozen split: its val end is the frozen test start."""
+    periods = artifact.manifest.data.periods
+    frozen = manifest.boundaries
+    if periods.val is None or int(periods.val.end.timestamp() * 1000) != frozen.test_start.ms:
+        msg = (
+            f"model {artifact.manifest.version} was trained with another split than the frozen "
+            "one (its val period does not end at the frozen test start)"
+        )
+        raise SplitError(msg)
+
+
+def run_evaluation(  # noqa: PLR0915  # one linear pipeline; sections are separate helpers
+    request: EvaluateRequest, *, frozen: SplitManifest | None = None
+) -> EvaluationOutcome:
+    """Score the model and its baselines on ``request.part``; write reports and the run log."""
+    if request.final != (request.part == "test"):
+        msg = "the test part is evaluated by `--final` only, and `--final` evaluates test only"
+        raise ConfigError(msg)
+    task, split_cfg, labeler = load_task(
+        request.config, split_config=request.split_config, labeler_config=request.labeler_config
+    )
+    artifact = load_artifact(_resolve_model(request.model, request.artifacts_dir))
+    baseline_artifacts = _load_baselines(artifact, request.artifacts_dir)
+    require = request.require_frozen or request.final
+    prepared = prepare(task, split_cfg, labeler, request.paths, require_frozen=require)
+    if request.final:
+        if frozen is None:
+            msg = "the final evaluation needs the validated split manifest"
+            raise SplitError(msg)
+        _check_final(artifact, frozen)
+    head = DirectionHead.from_artifact(artifact, task.features)
+
+    rows, cut = restrict(prepared, (request.part,))
+    matrix: DirectionMatrix = load_matrix(prepared, rows)
+    part_symbols = np.asarray(matrix.keys["symbol"].astype(str).to_numpy())
+    part_ts = matrix.timestamps
+    pred = head.predict_matrix(matrix.X, part_symbols, part_ts)
+    ev = pred.rows
+    if ev.size == 0:
+        msg = f"no scorable rows in the {request.part} part"
+        raise DataValidationError(msg)
+    y = matrix.labels[ev]
+    symbols, ts = part_symbols[ev], part_ts[ev]
+    groups = contiguous_groups(symbols, ts)
+    out = pred.output
+    horizon = labeler.horizon
+
+    frames = read_clean(
+        request.paths.clean_dir,
+        manifest=request.paths.clean_manifest,
+        symbols=sorted(set(symbols.tolist())),
+    )
+    x_eval = np.ascontiguousarray(matrix.X[ev])
+    classes = np.asarray(CLASS_CODES, dtype=np.int8)
+    predictions: dict[str, tuple[npt.NDArray[np.int8], Any, Any]] = {}
+    for name in ("majority", "stratified"):
+        proba = np.asarray(baseline_artifacts[name].model.predict_proba(x_eval), dtype=np.float64)
+        predictions[name] = (classes[np.argmax(proba, axis=1)], proba, None)
+    rule = baseline_artifacts["rule_based"].model
+    if not isinstance(rule, RuleBasedDirection):
+        msg = "the rule_based baseline artifact does not hold a RuleBasedDirection"
+        raise DataValidationError(msg)
+    predictions["rule_based"] = (_rule_predictions(rule, frames, symbols, ts), None, None)
+    model_proba = np.asarray(out.model_proba, dtype=np.float64)
+    predictions["model_raw"] = (classes[np.argmax(model_proba, axis=1)], model_proba, None)
+    predictions["model"] = (
+        np.asarray(out.labels, dtype=np.int8),
+        np.asarray(out.proba, dtype=np.float64),
+        np.asarray(out.abstained, dtype=bool),
+    )
+
+    reports: dict[str, dict[str, Any]] = {}
+    for name, (labels, proba, abstained) in predictions.items():
+        reports[name] = _strip_delays(
+            evaluate_direction(
+                y, labels, proba=proba, abstained=abstained, groups=groups, horizon=horizon
+            ).to_dict()
+        )
+
+    cis = {
+        name: panel_bootstrap_ci(
+            macro_f1,
+            [y, labels],
+            timestamps_ms=ts,
+            block_minutes=PANEL_BLOCK_MINUTES,
+            n_boot=request.n_boot,
+            seed=request.seed,
+        ).to_dict()
+        for name, (labels, _, _) in predictions.items()
+    }
+    model_labels = predictions["model"][0]
+    significance: dict[str, Any] = {}
+    for other in ("rule_based", "majority", "stratified", "model_raw"):
+        diff = panel_paired_difference_ci(
+            macro_f1,
+            y,
+            model_labels,
+            predictions[other][0],
+            timestamps_ms=ts,
+            block_minutes=PANEL_BLOCK_MINUTES,
+            n_boot=request.n_boot,
+            seed=request.seed,
+        ).to_dict()
+        diff["verdict"] = _verdict(diff, other)
+        significance[f"model_minus_{other}"] = diff
+
+    context = _segment_context(
+        frames,
+        symbols,
+        ts,
+        train_end_ms=prepared.split.boundaries.train_end_ms,
+        vol_window=labeler.vol_window,
+    )
+    periods: dict[str, Any] = {}
+    for level in ("day", "liquidity", "sigma"):
+        periods[level] = {
+            name: by_segment(
+                context[level], macro_f1, y, labels, min_size=_MIN_SEGMENT_ROWS
+            ).to_dict()
+            for name, (labels, _, _) in predictions.items()
+            if name in {"model", "rule_based", "majority"}
+        }
+    periods["symbol"] = {
+        name: by_segment(
+            context["symbol"], macro_f1, y, predictions[name][0], min_size=_MIN_SYMBOL_ROWS
+        ).to_dict()
+        for name in ("model", "rule_based")
+    }
+
+    summary = artifact.manifest.metrics_summary
+    head_fit = _head_fit(summary)
+    ablation: Any = None
+    if request.ablation is not None and request.ablation.is_file():
+        ablation = json.loads(request.ablation.read_text(encoding="utf-8"))
+    class_counts = {
+        _CLASS_NAMES[int(c)]: int(np.count_nonzero(y == c)) for c in sorted(_CLASS_NAMES)
+    }
+    boundaries = prepared.split.boundaries
+    now = request.now or dt.datetime.now(dt.UTC)
+    report: dict[str, Any] = {
+        "report_version": REPORT_VERSION,
+        "task": "direction_state",
+        "timeframe": "1m",
+        "part": request.part,
+        "final": request.final,
+        "generated_at": now.astimezone(dt.UTC).isoformat(timespec="seconds"),
+        "model": {
+            "version": artifact.manifest.version,
+            "name": artifact.manifest.model_name,
+            "format": artifact.manifest.model_format,
+            "created_at": artifact.manifest.created_at.isoformat(),
+            "code_version": artifact.manifest.code_version,
+            "feature_schema_hash": artifact.manifest.feature_schema.hash,
+            "label_version": artifact.manifest.label_definition.version,
+            "params": artifact.manifest.params,
+            "calibration": artifact.manifest.calibration,
+            "postprocess": artifact.manifest.postprocess,
+            "files": artifact.manifest.files,
+            "training": {
+                k: summary.get(k) for k in ("train", "val", "best_iteration", "train_stride")
+            },
+            "head_fit": head_fit,
+            "periods": artifact.manifest.data.periods.model_dump(mode="json"),
+        },
+        "baselines": {name: a.manifest.version for name, a in baseline_artifacts.items()},
+        "label": {
+            "version": labeler.label_version,
+            "horizon": horizon,
+            "params": labeler.model_dump(mode="json"),
+            "params_hash": config_hash(labeler),
+        },
+        "split": {
+            "mode": boundaries.mode,
+            "train_end_ms": boundaries.train_end_ms,
+            "val_end_ms": boundaries.val_end_ms,
+            "data_start_ms": boundaries.data_start_ms,
+            "data_end_ms": boundaries.data_end_ms,
+            "purge_bars": prepared.split.purge_bars,
+            "embargo_bars": prepared.split.embargo_ms // 60_000,
+            "config_hash": config_hash(split_cfg),
+            "frozen": prepared.frozen is not None,
+            "frozen_at": None if prepared.frozen is None else prepared.frozen.frozen_at,
+            "manifest_sha256": (
+                sha256_file(request.paths.split_manifest)
+                if prepared.frozen is not None and request.paths.split_manifest is not None
+                else None
+            ),
+        },
+        "data": {
+            "rows_in_part": int(cut.parts[request.part].mask.sum()),
+            "rows_scored": int(ev.size),
+            "rows_not_scored": int(len(matrix) - ev.size),
+            "symbols": len(set(symbols.tolist())),
+            "class_counts": class_counts,
+            "first_ts_ms": int(ts.min()),
+            "last_ts_ms": int(ts.max()),
+        },
+        "models": reports,
+        "comparison": _comparison(reports, cis),
+        "bootstrap": {
+            "kind": "panel",
+            "block_minutes": PANEL_BLOCK_MINUTES,
+            "n_boot": request.n_boot,
+            "seed": request.seed,
+        },
+        "significance": significance,
+        "periods": periods,
+        "ablation": ablation,
+        "limitations": _limitations(
+            request.part, head_fit, int(len(matrix) - ev.size), ablation is not None
+        ),
+    }
+    return _write(request, report, prepared)
+
+
+def _write(
+    request: EvaluateRequest, report: dict[str, Any], prepared: Prepared
+) -> EvaluationOutcome:
+    """Write the run record and the reports; called after every number is computed."""
+    root = request.reports_dir if request.final else request.reports_dir / "dev"
+    texts: dict[str, str] = {}
+
+    def files(run_id: str) -> dict[str, str]:
+        report["run_id"] = run_id
+        texts["evaluation.md"] = render_evaluation(report)
+        texts["model-card.md"] = render_model_card(report)
+        return {**texts, "evaluation.json": canonical_text(report)}
+
+    run_id, run_dir = write_run(
+        request.runs_dir,
+        kind="evaluate-final" if request.final else "evaluate",
+        document={
+            "config": {
+                "task": config_hash(prepared.task),
+                "split": config_hash(prepared.split_config),
+                "labeler": config_hash(prepared.labeler),
+            },
+            "inputs": {
+                "model": report["model"]["version"],
+                "baselines": report["baselines"],
+                "split_manifest_sha256": report["split"]["manifest_sha256"],
+            },
+            "part": request.part,
+            "final": request.final,
+            "outputs": {"report": str(root / "evaluation.md")},
+            "metrics": {
+                row["name"]: {"macro_f1": row["macro_f1"], "false_per_1000": row["false_per_1000"]}
+                for row in report["comparison"]
+            },
+        },
+        files=files,
+        now=request.now,
+    )
+    written: list[Path] = []
+    for path, name in (
+        (root / "evaluation.md", "evaluation.md"),
+        (root / "evaluation-direction_state-1m.md", "evaluation.md"),
+        (root / "model-card.md", "model-card.md"),
+    ):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(texts[name], encoding="utf-8", newline="\n")
+        written.append(path)
+    return EvaluationOutcome(run_id, run_dir, report, tuple(written))
+
+
+def evaluate_final(manifest: SplitManifest, request: EvaluateRequest) -> EvaluationOutcome:
+    """Final evaluation on the frozen test part; ``manifest`` was validated by the guard."""
+    return run_evaluation(request, frozen=manifest)

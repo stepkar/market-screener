@@ -351,6 +351,31 @@ def freeze_manifest(
     return "replaced"
 
 
+def check_manifest(manifest: SplitManifest, path: Path) -> None:
+    """``SplitNotFrozenError`` / ``SplitError`` unless ``path`` holds this very split.
+
+    Compares everything but ``frozen_at``, ``code_version``, ``supersedes`` and ``inputs``: the
+    input digests are those of derived-manifest files, which carry creation times, so a fresh
+    rebuild of identical data would differ there while the split itself (boundaries, rules,
+    folds, counts, config hashes) is the same. Nothing is written.
+    """
+    existing = read_split_manifest(path)
+    ignored: dict[str, Any] = {
+        "frozen_at": "",
+        "code_version": "",
+        "supersedes": None,
+        "inputs": {},
+    }
+    frozen = existing.model_copy(update=ignored).model_dump(mode="json")
+    rebuilt = manifest.model_copy(update=ignored).model_dump(mode="json")
+    differing = sorted(key for key in frozen if frozen[key] != rebuilt.get(key))
+    if differing:
+        raise SplitError(
+            f"the split rebuilt from the current data differs from the frozen {path} in: "
+            f"{', '.join(differing)}"
+        )
+
+
 def verify_split_config(manifest: SplitManifest, cfg: SplitConfig) -> None:
     """``SplitError`` when ``cfg`` is not the config the split was frozen with."""
     if config_hash(cfg) != manifest.configs["split"]:

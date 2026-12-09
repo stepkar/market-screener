@@ -21,6 +21,7 @@ from ms_trend.data.derived_manifest import read_derived_manifest
 from ms_trend.data.split_manifest import (
     DEFAULT_MANIFEST_PATH,
     build_split_manifest,
+    check_manifest,
     freeze_manifest,
     input_digests,
 )
@@ -47,7 +48,7 @@ def _check_labels_match(manifest_path: Path, labeler: DirectionStateLabelerConfi
 
 
 @split_app.command("freeze")
-def split_freeze(  # noqa: PLR0913, PLR0917  # one CLI option per parameter
+def split_freeze(  # noqa: PLR0912, PLR0913, PLR0917  # one CLI option per parameter
     config: Annotated[Path, typer.Option(help="Split YAML.")] = _DEFAULT_CONFIG,
     labeler_config: Annotated[Path, typer.Option(help="Labeler YAML.")] = _DEFAULT_LABELER,
     clean_dir: Annotated[
@@ -74,6 +75,12 @@ def split_freeze(  # noqa: PLR0913, PLR0917  # one CLI option per parameter
     out: Annotated[Path, typer.Option(help="Split manifest path.")] = DEFAULT_MANIFEST_PATH,
     force: Annotated[
         bool, typer.Option("--force", help="Freeze again although a different split is frozen.")
+    ] = False,
+    check: Annotated[
+        bool,
+        typer.Option(
+            "--check", help="Write nothing; exit 1 unless --out holds exactly this split."
+        ),
     ] = False,
 ) -> None:
     """Compute the calendar split with purge, embargo and folds, and freeze it as a manifest."""
@@ -136,6 +143,10 @@ def split_freeze(  # noqa: PLR0913, PLR0917  # one CLI option per parameter
             ),
             universe_symbols=None if symbols is None else len(symbols),
         )
+        if check:
+            check_manifest(manifest, out)
+            typer.echo(f"OK {out} matches the split rebuilt from the current data")
+            return
         outcome = freeze_manifest(manifest, out, force=force)
     except (MarketScreenerError, ValueError) as exc:
         typer.echo(str(exc), err=True)

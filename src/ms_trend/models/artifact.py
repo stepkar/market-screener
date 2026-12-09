@@ -23,6 +23,7 @@ from pydantic import JsonValue, ValidationError, field_validator
 from ms_trend.core.config import FrozenModel
 from ms_trend.core.errors import (
     ArtifactError,
+    ArtifactExistsError,
     ModelIncompatibleError,
     ModelNotFoundError,
 )
@@ -404,8 +405,7 @@ def write_artifact(
     parent = artifacts_dir / task.value / timeframe.value
     final = parent / version
     if final.exists():
-        msg = f"artifact already exists: {final}"
-        raise ArtifactError(msg)
+        raise ArtifactExistsError(final)
     _commit(parent, final, {**all_files, SUMS_NAME: sums})
     _fsync_dir(parent)
     return final

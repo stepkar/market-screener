@@ -5,6 +5,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from ms_trend.core.types import Task, Timeframe
 
 
@@ -39,6 +41,14 @@ class LeakageError(MarketScreenerError):
 
 class ArtifactError(MarketScreenerError):
     """Model artifact problem."""
+
+
+class ArtifactExistsError(ArtifactError):
+    """A version directory with the same content hash already exists (versions are immutable)."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        super().__init__(f"artifact already exists: {path}")
 
 
 class ModelIncompatibleError(ArtifactError):

@@ -37,13 +37,12 @@ from ms_trend.data.universe import (
     select_universe,
     write_universe,
 )
-from ms_trend.evaluate import evaluate_final
-from ms_trend.evaluation.access_log import DEFAULT_LOG_PATH, final_evaluation
 from ms_trend.features.cli import features_app
 from ms_trend.labels.cli import labels_app
 from ms_trend.models.artifact import check_contract, reason_for_model_error, verify_artifact
 from ms_trend.models.dummy import DEFAULT_PROBS, make_dummy_artifact
 from ms_trend.models.registry import Registry
+from ms_trend.part1_cli import evaluate_command, infer_command, reproduce_app, train_command
 from ms_trend.service.app import export_openapi_text
 from ms_trend.service.contract import export_json_schemas
 from ms_trend.transport.worker import run_source
@@ -64,6 +63,10 @@ app.add_typer(data_app, name="data")
 app.add_typer(labels_app, name="labels")
 app.add_typer(features_app, name="features")
 app.add_typer(split_app, name="split")
+app.add_typer(reproduce_app, name="reproduce")
+app.command("train")(train_command)
+app.command("evaluate")(evaluate_command)
+app.command("infer")(infer_command)
 
 _DEFAULT_CONTRACTS_DIR = Path("contracts")
 _OPENAPI_NAME = "openapi.json"
@@ -533,38 +536,3 @@ def data_universe(  # noqa: PLR0913, PLR0917  # one CLI option per parameter
         f"OK universe {counts['included']} of {counts['instruments']} instruments "
         f"({counts['included_with_test_rows']} with test rows) -> {out}"
     )
-
-
-@app.command("evaluate")
-def evaluate(
-    final: Annotated[
-        bool, typer.Option("--final", help="Evaluate on the frozen test period and journal it.")
-    ] = False,
-    model: Annotated[str, typer.Option(help="Model version or artifact path.")] = "",
-    split_manifest: Annotated[Path, typer.Option(help="Frozen split manifest.")] = Path(
-        "manifests/split-manifest.json"
-    ),
-    log: Annotated[Path, typer.Option(help="Test access journal.")] = DEFAULT_LOG_PATH,
-    split_config: Annotated[
-        Path | None, typer.Option(help="Split YAML that must still match the manifest.")
-    ] = None,
-) -> None:
-    """Evaluate a model. Only ``--final`` exists so far: it needs a frozen split manifest."""
-    if not final:
-        typer.echo("only `evaluate --final` is available (validation evaluation: S3.4)", err=True)
-        raise typer.Exit(code=1)
-    if not model:
-        typer.echo("--model is required with --final", err=True)
-        raise typer.Exit(code=1)
-    try:
-        final_evaluation(
-            lambda manifest: evaluate_final(manifest, model),
-            manifest_path=split_manifest,
-            log_path=log,
-            model=model,
-            split_config=split_config,
-        )
-    except (MarketScreenerError, NotImplementedError, ValueError) as exc:
-        typer.echo(str(exc), err=True)
-        raise typer.Exit(code=1) from exc
-    typer.echo(f"OK final evaluation of {model} journaled in {log}")
