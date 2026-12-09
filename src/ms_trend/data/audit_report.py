@@ -14,6 +14,7 @@ from ms_trend.data.audit import (
     LEAK_COLUMN,
     DataAudit,
     LeakHorizon,
+    SymbolAudit,
     atomic_write_text,
     log_returns,
     symbol_grids,
@@ -32,6 +33,8 @@ _RAW_ONLY_LABEL: Final = "raw-only (see section 11)"
 _MASK: Final = "raw-only column"
 _DAY_MS: Final = 86_400_000
 _MINUTES_PER_DAY: Final = 1440
+_MAX_LABELLED_SYMBOLS: Final = 300
+_MAX_FILE_ROWS: Final = 50
 _SHA_SHORT: Final = 12
 _ANALYST_RE: Final = re.compile(
     r"<!-- ANALYST:begin (?P<id>[a-z0-9_]+) -->\n(?P<body>.*?)\n<!-- ANALYST:end (?P=id) -->",
@@ -97,8 +100,14 @@ def _column_label(name: str) -> str:
     return _RAW_ONLY_LABEL if name in RAW_ONLY_COLUMNS else name
 
 
-def _top(items: Sequence[object], n: int) -> str:
-    return f"top {min(n, len(items))} of {len(items)}"
+def _count(audit: DataAudit, getter: Callable[[SymbolAudit], int]) -> int:
+    return sum(getter(s) for s in audit.symbols.values())
+
+
+def _top(items: Sequence[object], n: int, total: int | None = None) -> str:
+    """``top k of N``; ``total`` is the full count when the audit lists were truncated."""
+    full = len(items) if total is None else total
+    return f"top {min(n, len(items))} of {full}"
 
 
 # --------------------------------------------------------------------------- sections
@@ -126,12 +135,18 @@ def _composition(audit: DataAudit) -> _Section:
         "Data composition",
         "Raw data is read-only; the audit measures and never repairs.",
     )
-    sec.add("**Files**", "")
+    sec.add(
+        f"**Files** ({_top(audit.inputs.files, _MAX_FILE_ROWS)}; the rest is in audit.json)", ""
+    )
     sec.table(
         ["file", "size_bytes", "sha256", "rows"],
         [
             (f.name, f.size_bytes, f.sha256[:_SHA_SHORT], s.rows)
-            for f, s in zip(audit.inputs.files, audit.schema_audit.files, strict=True)
+            for f, s in zip(
+                audit.inputs.files[:_MAX_FILE_ROWS],
+                audit.schema_audit.files[:_MAX_FILE_ROWS],
+                strict=True,
+            )
         ],
     )
     sec.add("**Symbols**", "")
@@ -179,9 +194,9 @@ def _schema(audit: DataAudit) -> _Section:
         sec.add(*(f"- {_mask(m)}" for m in schema.messages), "")
     else:
         sec.add("No schema deviations.", "")
-    rows = [
-        (f.name, _column_label(col), f.dtypes.get(col)) for f in schema.files for col in f.columns
-    ]
+    shown = schema.files[:_MAX_FILE_ROWS]
+    sec.add(f"**Columns per file** ({_top(schema.files, _MAX_FILE_ROWS)})", "")
+    rows = [(f.name, _column_label(col), f.dtypes.get(col)) for f in shown for col in f.columns]
     sec.table(["file", "column", "inferred dtype"], rows)
     if schema.raw_only_columns:
         sec.add(
@@ -208,7 +223,7 @@ def _timestamps(audit: DataAudit) -> _Section:
                 name,
                 s.timestamps.rows,
                 s.timestamps.nat_rows,
-                len(s.timestamps.misaligned),
+                s.timestamps.misaligned_count,
                 s.timestamps.non_monotonic_steps,
                 s.timestamps.timezone,
             )
@@ -225,7 +240,8 @@ def _timestamps(audit: DataAudit) -> _Section:
         for name, s in audit.symbols.items()
         for m in s.timestamps.misaligned
     ]
-    sec.add(f"**Misaligned rows** ({_top(misaligned, top_n)})", "")
+    total = _count(audit, lambda s: s.timestamps.misaligned_count)
+    sec.add(f"**Misaligned rows** ({_top(misaligned, top_n, total)})", "")
     sec.table(
         ["symbol", "timestamp", "offset_ms"],
         [(name, _iso(ts), off) for name, ts, off in misaligned[:top_n]],
@@ -246,9 +262,9 @@ def _duplicates(audit: DataAudit) -> _Section:
         [
             (
                 name,
-                len(s.duplicates.full),
+                s.duplicates.full_count,
                 s.duplicates.extra_rows_full,
-                len(s.duplicates.conflicting),
+                s.duplicates.conflicting_count,
                 s.duplicates.rows_in_conflicting,
             )
             for name, s in audit.symbols.items()
@@ -259,7 +275,8 @@ def _duplicates(audit: DataAudit) -> _Section:
         for name, s in audit.symbols.items()
         for g in s.duplicates.conflicting
     ]
-    sec.add(f"**Conflicting duplicates** ({_top(conflicting, top_n)})", "")
+    total = _count(audit, lambda s: s.duplicates.conflicting_count)
+    sec.add(f"**Conflicting duplicates** ({_top(conflicting, top_n, total)})", "")
     sec.table(
         ["symbol", "timestamp", "copies"],
         [(name, _iso(ts), copies) for name, ts, copies in conflicting[:top_n]],
@@ -298,7 +315,10 @@ def _gaps(audit: DataAudit, figures: Mapping[str, str] | None) -> _Section:
         ),
         key=lambda t: (-t[2], t[0], t[1]),
     )
-    sec.add(f"**Largest gaps** ({_top(items, top_n)})", "")
+    sec.add(
+        f"**Largest gaps** ({_top(items, top_n, _count(audit, lambda s: s.gaps.count))})",
+        "",
+    )
     sec.table(
         ["symbol", "first missing minute", "missing minutes"],
         [(name, _iso(ts), n) for name, ts, n in items[:top_n]],
@@ -328,7 +348,10 @@ def _stale(audit: DataAudit) -> _Section:
         ),
         key=lambda t: (-t[2], t[0], t[1]),
     )
-    sec.add(f"**Longest runs** ({_top(runs, top_n)})", "")
+    sec.add(
+        f"**Longest runs** ({_top(runs, top_n, _count(audit, lambda s: s.stale_runs.count))})",
+        "",
+    )
     sec.table(
         ["symbol", "first row", "length (minutes)"],
         [(n, _iso(ts), length) for n, ts, length in runs[:top_n]],
@@ -369,7 +392,7 @@ def _ohlc(audit: DataAudit) -> _Section:
             for n, s in audit.symbols.items()
         ],
     )
-    skipped = sum(s.ohlc.rows_without_timestamp for s in audit.symbols.values())
+    skipped = _count(audit, lambda s: s.ohlc.rows_without_timestamp)
     sec.add(
         f"Rows without a parseable timestamp are not checked (cannot be reported): {skipped}.",
         "",
@@ -377,7 +400,8 @@ def _ohlc(audit: DataAudit) -> _Section:
     items = [
         (n, i.timestamp_ms, i.subtype) for n, s in audit.symbols.items() for i in s.ohlc.primary
     ]
-    sec.add(f"**Violating rows (primary subtype)** ({_top(items, top_n)})", "")
+    total = _count(audit, lambda s: s.ohlc.primary_count)
+    sec.add(f"**Violating rows (primary subtype)** ({_top(items, top_n, total)})", "")
     sec.table(
         ["symbol", "timestamp", "subtype"], [(n, _iso(ts), sub) for n, ts, sub in items[:top_n]]
     )
@@ -401,7 +425,7 @@ def _outliers(audit: DataAudit, figures: Mapping[str, str] | None) -> _Section:
                 s.outliers.returns_used,
                 s.outliers.median,
                 s.outliers.sigma,
-                len(s.outliers.items),
+                s.outliers.count,
                 s.zero_volume.count,
             )
             for n, s in audit.symbols.items()
@@ -415,13 +439,19 @@ def _outliers(audit: DataAudit, figures: Mapping[str, str] | None) -> _Section:
         ),
         key=lambda t: (-abs(t[3] or 0.0), t[0], t[1]),
     )
-    sec.add(f"**Largest outliers** ({_top(flagged, top_n)})", "")
+    sec.add(
+        f"**Largest outliers** ({_top(flagged, top_n, _count(audit, lambda s: s.outliers.count))})",
+        "",
+    )
     sec.table(
         ["symbol", "timestamp", "log_return", "z"],
         [(n, _iso(ts), r, z) for n, ts, r, z in flagged[:top_n]],
     )
     zero = [(n, z.timestamp_ms) for n, s in audit.symbols.items() for z in s.zero_volume.items]
-    sec.add(f"**Zero-volume rows** ({_top(zero, top_n)})", "")
+    sec.add(
+        f"**Zero-volume rows** ({_top(zero, top_n, _count(audit, lambda s: s.zero_volume.count))})",
+        "",
+    )
     sec.table(["symbol", "timestamp"], [(n, _iso(ts)) for n, ts in zero[:top_n]])
     _figure(sec, figures, "log_returns", "Grid log-returns")
     return sec
@@ -587,12 +617,12 @@ def _conclusions(audit: DataAudit) -> _Section:
     )
     syms = audit.symbols.values()
     gaps = sum(s.gaps.count for s in syms)
-    conflicting = sum(len(s.duplicates.conflicting) for s in syms)
-    full = sum(len(s.duplicates.full) for s in syms)
-    misaligned = sum(len(s.timestamps.misaligned) for s in syms)
+    conflicting = sum(s.duplicates.conflicting_count for s in syms)
+    full = sum(s.duplicates.full_count for s in syms)
+    misaligned = sum(s.timestamps.misaligned_count for s in syms)
     stale = sum(s.stale_runs.count for s in syms)
     ohlc = sum(sum(s.ohlc.counts.values()) for s in syms)
-    outliers = sum(len(s.outliers.items) for s in syms)
+    outliers = sum(s.outliers.count for s in syms)
     zero = sum(s.zero_volume.count for s in syms)
     variants = audit.symbol_check.variants
     common = audit.common_period
@@ -712,18 +742,48 @@ def write_report(
 # --------------------------------------------------------------------------- figures
 
 
+def coverage_matrix(
+    grids: Mapping[str, pd.DataFrame],
+) -> tuple[np.ndarray[Any, Any], list[str], int]:
+    """Share of present minutes per (symbol, UTC day): ``(matrix, symbols, first_day)``.
+
+    ``first_day`` is days since epoch of column 0; days without rows are 0.
+    """
+    names = sorted(grids)
+    days = {n: grids[n]["ts"].to_numpy(dtype=np.int64) // _DAY_MS for n in names}
+    present = [d for d in days.values() if d.size]
+    if not present:
+        return np.zeros((len(names), 0)), names, 0
+    first = int(min(int(d.min()) for d in present))
+    last = int(max(int(d.max()) for d in present))
+    matrix = np.zeros((len(names), last - first + 1))
+    for row, name in enumerate(names):
+        if days[name].size:
+            counts = np.bincount(days[name] - first, minlength=matrix.shape[1])
+            matrix[row] = counts / _MINUTES_PER_DAY
+    return matrix, names, first
+
+
 def _plot_coverage(plt: object, grids: Mapping[str, pd.DataFrame], target: Path) -> None:
-    fig, ax = plt.subplots(figsize=(9, 4))  # type: ignore[attr-defined]
-    for name, grid in grids.items():
-        days = grid["ts"].to_numpy(dtype=np.int64) // _DAY_MS
-        if days.size == 0:
-            continue
-        values, counts = np.unique(days, return_counts=True)
-        ax.plot(values * _DAY_MS / 1000 / 86400, counts / _MINUTES_PER_DAY, marker="o", label=name)
-    ax.set_xlabel("days since epoch (UTC)")
-    ax.set_ylabel("coverage")
-    if ax.get_legend_handles_labels()[0]:
-        ax.legend()
+    matrix, names, first = coverage_matrix(grids)
+    height = min(max(3.0, 0.12 * len(names) + 1.5), 40.0)
+    fig, ax = plt.subplots(figsize=(10, height))  # type: ignore[attr-defined]
+    if matrix.size:
+        image = ax.imshow(matrix, aspect="auto", vmin=0.0, vmax=1.0, interpolation="nearest")
+        fig.colorbar(image, ax=ax, label="coverage")
+        step = max(1, matrix.shape[1] // 12)
+        ticks = list(range(0, matrix.shape[1], step))
+        epoch = np.datetime64("1970-01-01")
+        ax.set_xticks(ticks)
+        ax.set_xticklabels(
+            [str(epoch + np.timedelta64(first + t, "D")) for t in ticks], rotation=45
+        )
+        if len(names) <= _MAX_LABELLED_SYMBOLS:
+            ax.set_yticks(range(len(names)))
+            ax.set_yticklabels(names, fontsize=5)
+    ax.set_xlabel("day (UTC)")
+    ax.set_ylabel("symbol")
+    ax.set_title("Daily coverage by symbol")
     fig.savefig(target, dpi=100, bbox_inches="tight")
     plt.close(fig)  # type: ignore[attr-defined]
 

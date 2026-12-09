@@ -6,7 +6,9 @@ import datetime as dt
 import hashlib
 import json
 import os
+import re
 import tempfile
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Literal
 
@@ -24,6 +26,7 @@ from ms_trend.data.raw import (
     ensure_not_in_raw,
     list_raw_files,
     load_raw,
+    relative_name,
 )
 
 if TYPE_CHECKING:
@@ -115,7 +118,7 @@ def compute_file_entry(path: Path, raw: RawFile) -> FileEntry:
     """Combine the byte fingerprint of ``path`` with the parsed metadata ``raw``."""
     size, sha = file_digest(path)
     return FileEntry(
-        name=path.name,
+        name=raw.name,
         size_bytes=size,
         sha256=sha,
         rows=raw.rows,
@@ -130,20 +133,33 @@ def _symbol_entries(frame: pd.DataFrame) -> list[SymbolEntry]:
         return []
     if not pd.api.types.is_datetime64_any_dtype(frame["timestamp"]):
         return []
-    symbols = frame["symbol"].astype(str).to_numpy()
+    names = frame["symbol"].astype(str).to_numpy()
     naive = frame["timestamp"].dt.tz_localize(None).to_numpy().astype("datetime64[ms]")
     millis = naive.astype(np.int64)
     valid = (millis >= EPOCH_MS_MIN) & (millis < EPOCH_MS_MAX) & ~np.isnat(naive)
+    codes, uniques = pd.factorize(names)
+    rows = np.bincount(codes, minlength=len(uniques))
+    stats = (
+        pd.DataFrame({"code": codes[valid], "ts": millis[valid]})
+        .groupby("code")["ts"]
+        .agg(["min", "max"])
+    )
+    span = dict(
+        zip(
+            stats.index.to_numpy().tolist(),
+            zip(stats["min"].to_numpy().tolist(), stats["max"].to_numpy().tolist(), strict=True),
+            strict=True,
+        )
+    )
     entries: list[SymbolEntry] = []
-    for symbol in sorted({str(s) for s in symbols if s != ""}):
-        mask = symbols == symbol
-        stamps = millis[mask & valid]
+    for code in sorted((c for c, u in enumerate(uniques) if u != ""), key=lambda c: uniques[c]):
+        first_last = span.get(code)
         entries.append(
             SymbolEntry(
-                symbol=symbol,
-                rows=int(mask.sum()),
-                first_ts=iso_utc_ms(int(stamps.min())) if stamps.size else None,
-                last_ts=iso_utc_ms(int(stamps.max())) if stamps.size else None,
+                symbol=str(uniques[code]),
+                rows=int(rows[code]),
+                first_ts=None if first_last is None else iso_utc_ms(first_last[0]),
+                last_ts=None if first_last is None else iso_utc_ms(first_last[1]),
             )
         )
     return entries
@@ -183,7 +199,7 @@ def build_manifest(
     """
     paths = list_raw_files(raw_dir)
     before = [file_digest(p) for p in paths]
-    dataset = load_raw(paths)
+    dataset = load_raw(raw_dir)
     stamp = created_at if created_at is not None else dt.datetime.now(dt.UTC)
     if stamp.tzinfo is None:
         stamp = stamp.replace(tzinfo=dt.UTC)
@@ -264,7 +280,9 @@ def _raise_if_changed(manifest: DatasetManifest, current: Mapping[str, tuple[int
 
 
 def _current_digests(raw_dir: Path) -> dict[str, tuple[int, str]]:
-    return {p.name: file_digest(p) for p in list_raw_files(raw_dir, allow_empty=True)}
+    return {
+        relative_name(p, raw_dir): file_digest(p) for p in list_raw_files(raw_dir, allow_empty=True)
+    }
 
 
 def verify_raw_unchanged(manifest_path: Path, raw_dir: Path) -> DatasetManifest:
@@ -304,3 +322,86 @@ def write_manifest(manifest: DatasetManifest, out: Path, *, raw_dir: Path) -> bo
         Path(tmp_name).unlink(missing_ok=True)
         raise
     return True
+
+
+_SUMS_LINE: Final = re.compile(r"^(?P<sha>[0-9a-fA-F]{64}) [ *](?P<path>.+)$")
+
+
+@dataclass(frozen=True)
+class ShippedReport:
+    """Result of comparing raw files with the customer's ``shasum -a 256`` list."""
+
+    checked: int
+    ok: int
+    mismatched: list[str]
+    missing: list[str]
+    extra: list[str]
+
+    @property
+    def passed(self) -> bool:
+        """True when every listed file matches and no unlisted file exists."""
+        return not (self.mismatched or self.missing or self.extra) and self.checked == self.ok
+
+
+def parse_sha256sums(text: str) -> dict[str, str]:
+    """Parse ``<sha256>  <path>`` lines (``shasum -a 256`` / ``sha256sum``) into ``{path: sha}``."""
+    sums: dict[str, str] = {}
+    for number, line in enumerate(text.splitlines(), start=1):
+        if not line.strip():
+            continue
+        match = _SUMS_LINE.fullmatch(line)
+        if match is None:
+            msg = f"sha256sums line {number} is not '<sha256>  <path>': {line[:80]!r}"
+            raise DataValidationError(msg)
+        path = match["path"].removeprefix("./")
+        if path in sums:
+            msg = f"sha256sums lists {path} twice (line {number})"
+            raise DataValidationError(msg)
+        sums[path] = match["sha"].lower()
+    return sums
+
+
+def _match_names(listed: Sequence[str], actual: set[str]) -> dict[str, str | None]:
+    """Map each listed path to a name relative to the raw dir (longest matching suffix)."""
+    mapping: dict[str, str | None] = {}
+    for path in listed:
+        parts = path.split("/")
+        mapping[path] = next(
+            (rest for k in range(len(parts)) if (rest := "/".join(parts[k:])) in actual), None
+        )
+    return mapping
+
+
+def verify_shipped(raw_dir: Path, sums_path: Path) -> ShippedReport:
+    """Compare every raw file with the customer's SHA-256 list (read-only).
+
+    Paths in the list are relative to the directory that contains ``raw/`` (for example
+    ``raw/marketscreener/2026-10-01/A.csv``); they are matched to files of ``raw_dir`` by their
+    longest path suffix. Files not listed, listed files not found and changed bytes all fail.
+    """
+    try:
+        text = sums_path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        msg = f"cannot read sha256sums {sums_path}: {exc}"
+        raise DataValidationError(msg) from exc
+    sums = parse_sha256sums(text)
+    files = {relative_name(p, raw_dir): p for p in list_raw_files(raw_dir, allow_empty=True)}
+    mapping = _match_names(sorted(sums), set(files))
+    mismatched: list[str] = []
+    missing: list[str] = []
+    seen: set[str] = set()
+    ok = 0
+    for listed in sorted(sums):
+        name = mapping[listed]
+        if name is None:
+            missing.append(listed)
+            continue
+        seen.add(name)
+        if file_digest(files[name])[1] == sums[listed]:
+            ok += 1
+        else:
+            mismatched.append(listed)
+    extra = sorted(set(files) - seen)
+    return ShippedReport(
+        checked=len(sums), ok=ok, mismatched=mismatched, missing=missing, extra=extra
+    )

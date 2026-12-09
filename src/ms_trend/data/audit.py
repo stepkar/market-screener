@@ -29,7 +29,13 @@ from ms_trend.data.dataset_manifest import (
     iso_utc_ms,
     verify_raw_unchanged,
 )
-from ms_trend.data.raw import SchemaDiff, ensure_not_in_raw, list_raw_files, load_raw
+from ms_trend.data.raw import (
+    SchemaDiff,
+    ensure_not_in_raw,
+    list_raw_files,
+    load_raw,
+    relative_name,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -62,6 +68,7 @@ class AuditConfig(_Frozen):
     leak_horizons: tuple[int, ...] = (1, 5, 10, 30, 60)
     leak_margin: float = Field(default=0.10, ge=0)
     top_n: int = Field(default=20, ge=1)
+    max_items: int = Field(default=1000, ge=1)
 
     @field_validator("leak_horizons")
     @classmethod
@@ -123,7 +130,8 @@ class TimestampsAudit(_Frozen):
 
     rows: int
     nat_rows: int
-    misaligned: list[Misaligned]
+    misaligned_count: int
+    misaligned: list[Misaligned]  # first ``max_items``
     non_monotonic_steps: int
     timezone: str
 
@@ -138,7 +146,9 @@ class DuplicateGroup(_Frozen):
 class DuplicatesAudit(_Frozen):
     """Duplicate groups split into identical and conflicting copies."""
 
-    full: list[DuplicateGroup]
+    full_count: int
+    conflicting_count: int
+    full: list[DuplicateGroup]  # first ``max_items`` of each list
     conflicting: list[DuplicateGroup]
     extra_rows_full: int
     rows_in_conflicting: int
@@ -201,7 +211,8 @@ class OhlcAudit(_Frozen):
     high_below_low: int
     negative_volume: int
     non_finite_price: int
-    primary: list[OhlcItem]
+    primary_count: int
+    primary: list[OhlcItem]  # first ``max_items``
 
 
 class Outlier(_Frozen):
@@ -219,7 +230,8 @@ class OutliersAudit(_Frozen):
     returns_used: int
     median: float | None
     sigma: float | None
-    items: list[Outlier]
+    count: int
+    items: list[Outlier]  # first ``max_items``
 
 
 class TimestampItem(_Frozen):
@@ -451,12 +463,14 @@ def _working_frame(frame: pd.DataFrame, notes: list[str]) -> tuple[pd.DataFrame,
 
 
 def _split_symbols(work: pd.DataFrame, symbols: pd.Series[str]) -> list[_Symbol]:
-    usable = symbols.str.strip() != ""
+    usable = (symbols.str.strip() != "").to_numpy()
+    clean = work[usable].reset_index(drop=True)
+    codes, uniques = pd.factorize(symbols[usable].to_numpy(dtype=object))
+    order = np.argsort(codes, kind="stable")  # stable: file order inside every symbol
+    bounds = np.concatenate(([0], np.cumsum(np.bincount(codes, minlength=len(uniques)))))
     result: list[_Symbol] = []
-    clean = work[usable.to_numpy()].reset_index(drop=True)
-    names = symbols[usable].reset_index(drop=True)
-    for name in sorted(set(names.tolist())):
-        rows = clean[(names == name).to_numpy()].reset_index(drop=True)
+    for code in sorted(range(len(uniques)), key=lambda c: uniques[c]):
+        rows = clean.iloc[order[bounds[code] : bounds[code + 1]]].reset_index(drop=True)
         valid = rows[~rows["ts_nat"]]
         aligned = valid[valid["ts"] % MINUTE_MS == 0]
         grid = (
@@ -464,37 +478,46 @@ def _split_symbols(work: pd.DataFrame, symbols: pd.Series[str]) -> list[_Symbol]
             .sort_values("ts", kind="stable")
             .reset_index(drop=True)
         )
-        result.append(_Symbol(name=str(name), rows=rows, grid=grid))
+        result.append(_Symbol(name=str(uniques[code]), rows=rows, grid=grid))
     return result
 
 
 # --------------------------------------------------------------------------- checks
 
 
-def _timestamps(rows: pd.DataFrame) -> TimestampsAudit:
+def _timestamps(rows: pd.DataFrame, limit: int) -> TimestampsAudit:
     valid = rows[~rows["ts_nat"]]
     ts = valid["ts"].to_numpy(dtype=np.int64)
     offset = ts % MINUTE_MS
     bad = offset != 0
     misaligned = [
         Misaligned(timestamp_ms=t, offset_ms=o)
-        for t, o in zip(_ints(ts[bad]), _ints(offset[bad]), strict=True)
+        for t, o in zip(_ints(ts[bad][:limit]), _ints(offset[bad][:limit]), strict=True)
     ]
     return TimestampsAudit(
         rows=len(rows),
         nat_rows=int(rows["ts_nat"].sum()),
+        misaligned_count=int(bad.sum()),
         misaligned=misaligned,
         non_monotonic_steps=int((np.diff(ts) < 0).sum()),
         timezone="epoch-ms UTC",
     )
 
 
-def _duplicates(rows: pd.DataFrame) -> tuple[DuplicatesAudit, int]:
+def _duplicates(rows: pd.DataFrame, limit: int) -> tuple[DuplicatesAudit, int]:
     """Duplicate groups plus the number of full-duplicate groups differing only in raw-only."""
     valid = rows[~rows["ts_nat"]]
     dup = valid[valid.duplicated("ts", keep=False)]
     if dup.empty:
-        return DuplicatesAudit(full=[], conflicting=[], extra_rows_full=0, rows_in_conflicting=0), 0
+        empty = DuplicatesAudit(
+            full_count=0,
+            conflicting_count=0,
+            full=[],
+            conflicting=[],
+            extra_rows_full=0,
+            rows_in_conflicting=0,
+        )
+        return empty, 0
     copies = dup.groupby("ts").size()
     distinct = dup.drop_duplicates(subset=["ts", *VALUE_COLUMNS]).groupby("ts").size()
     distinct = distinct.reindex(copies.index)
@@ -510,8 +533,10 @@ def _duplicates(rows: pd.DataFrame) -> tuple[DuplicatesAudit, int]:
     conflicting = [g for g, flag in zip(groups, is_full, strict=True) if not flag]
     return (
         DuplicatesAudit(
-            full=full,
-            conflicting=conflicting,
+            full_count=len(full),
+            conflicting_count=len(conflicting),
+            full=full[:limit],
+            conflicting=conflicting[:limit],
             extra_rows_full=sum(g.copies - 1 for g in full),
             rows_in_conflicting=sum(g.copies for g in conflicting),
         ),
@@ -519,7 +544,7 @@ def _duplicates(rows: pd.DataFrame) -> tuple[DuplicatesAudit, int]:
     )
 
 
-def _gaps(ts: np.ndarray[Any, Any]) -> GapsAudit:
+def _gaps(ts: np.ndarray[Any, Any], limit: int) -> GapsAudit:
     steps = np.diff(ts)
     idx = np.flatnonzero(steps > MINUTE_MS)
     missing = steps[idx] // MINUTE_MS - 1
@@ -527,6 +552,7 @@ def _gaps(ts: np.ndarray[Any, Any]) -> GapsAudit:
         Gap(timestamp_ms=t, missing_minutes=m)
         for t, m in zip(_ints(ts[idx] + MINUTE_MS), _ints(missing), strict=True)
     ]
+    total = len(items)
     if missing.size:
         duration = DurationStats(
             min=_num(float(missing.min())),
@@ -537,14 +563,14 @@ def _gaps(ts: np.ndarray[Any, Any]) -> GapsAudit:
     else:
         duration = DurationStats(min=None, median=None, p90=None, max=None)
     return GapsAudit(
-        count=len(items),
+        count=total,
         total_missing_minutes=int(missing.sum()),
         duration=duration,
-        items=items,
+        items=items[:limit],
     )
 
 
-def _stale(grid: pd.DataFrame, min_run: int) -> StaleAudit:
+def _stale(grid: pd.DataFrame, min_run: int, limit: int) -> StaleAudit:
     ts = grid["ts"].to_numpy(dtype=np.int64)
     if ts.size == 0:
         return StaleAudit(min_run=min_run, count=0, rows_in_runs=0, items=[])
@@ -561,11 +587,14 @@ def _stale(grid: pd.DataFrame, min_run: int) -> StaleAudit:
         for t, n in zip(_ints(ts[first[keep]]), _ints(lengths[keep]), strict=True)
     ]
     return StaleAudit(
-        min_run=min_run, count=len(items), rows_in_runs=sum(i.length for i in items), items=items
+        min_run=min_run,
+        count=len(items),
+        rows_in_runs=sum(i.length for i in items),
+        items=items[:limit],
     )
 
 
-def _ohlc(rows: pd.DataFrame) -> OhlcAudit:
+def _ohlc(rows: pd.DataFrame, limit: int) -> OhlcAudit:
     valid = rows[~rows["ts_nat"]]
     ts = valid["ts"].to_numpy(dtype=np.int64)
     o, h, low, c = (valid[col].to_numpy(dtype=np.float64) for col in PRICE_COLUMNS)
@@ -576,9 +605,10 @@ def _ohlc(rows: pd.DataFrame) -> OhlcAudit:
     low_above = low > np.fmin(o, c)
     code = np.select([non_positive, high_below, low_above], [1, 2, 3], default=0)
     flagged = np.flatnonzero(code)
+    shown = flagged[:limit]
     primary = [
         OhlcItem(timestamp_ms=t, subtype=OHLC_SUBTYPES[k - 1])
-        for t, k in zip(_ints(ts[flagged]), _ints(code[flagged]), strict=True)
+        for t, k in zip(_ints(ts[shown]), _ints(code[shown]), strict=True)
     ]
     finite = np.isfinite(o) & np.isfinite(h) & np.isfinite(low) & np.isfinite(c)
     return OhlcAudit(
@@ -588,6 +618,7 @@ def _ohlc(rows: pd.DataFrame) -> OhlcAudit:
         high_below_low=int((h < low).sum()),
         negative_volume=int((volume < 0).sum()),
         non_finite_price=int((~finite).sum()),
+        primary_count=int(flagged.size),
         primary=primary,
     )
 
@@ -607,25 +638,33 @@ def log_returns(ts: np.ndarray[Any, Any], close: np.ndarray[Any, Any]) -> np.nda
     return ret
 
 
-def _outliers(ts: np.ndarray[Any, Any], ret: np.ndarray[Any, Any], k: float) -> OutliersAudit:
+def _outliers(
+    ts: np.ndarray[Any, Any], ret: np.ndarray[Any, Any], k: float, limit: int
+) -> OutliersAudit:
     mask = np.isfinite(ret)
     used = ret[mask]
     if used.size == 0:
-        return OutliersAudit(k=k, returns_used=0, median=None, sigma=None, items=[])
+        return OutliersAudit(k=k, returns_used=0, median=None, sigma=None, count=0, items=[])
     med = float(np.median(used))
     sigma = _MAD_TO_SIGMA * float(np.median(np.abs(used - med)))
     items: list[Outlier] = []
+    count = 0
     if sigma > 0 and math.isfinite(sigma):
         z = (used - med) / sigma
         hit = np.abs(used - med) > k * sigma
+        count = int(hit.sum())
+        stamps, returns, scores = ts[mask][hit][:limit], used[hit][:limit], z[hit][:limit]
         items = [
             Outlier(timestamp_ms=t, log_return=_num(r), z=_num(zz))
-            for t, r, zz in zip(
-                _ints(ts[mask][hit]), used[hit].tolist(), z[hit].tolist(), strict=True
-            )
+            for t, r, zz in zip(_ints(stamps), returns.tolist(), scores.tolist(), strict=True)
         ]
     return OutliersAudit(
-        k=k, returns_used=int(used.size), median=_num(med), sigma=_num(sigma), items=items
+        k=k,
+        returns_used=int(used.size),
+        median=_num(med),
+        sigma=_num(sigma),
+        count=count,
+        items=items,
     )
 
 
@@ -906,19 +945,21 @@ def _audit_symbol(
 ) -> tuple[SymbolAudit, np.ndarray[Any, Any], int]:
     ts = sym.grid["ts"].to_numpy(dtype=np.int64)
     ret = log_returns(ts, sym.grid["close"].to_numpy(dtype=np.float64))
-    duplicates, only_raw_only = _duplicates(sym.rows)
+    limit = config.max_items
+    duplicates, only_raw_only = _duplicates(sym.rows, limit)
     zero = sym.grid["volume"].to_numpy(dtype=np.float64) == 0
     audit = SymbolAudit(
         rows=len(sym.rows),
         grid_rows=int(ts.size),
-        timestamps=_timestamps(sym.rows),
+        timestamps=_timestamps(sym.rows, limit),
         duplicates=duplicates,
-        gaps=_gaps(ts),
-        stale_runs=_stale(sym.grid, config.stale_min_run),
-        ohlc=_ohlc(sym.rows),
-        outliers=_outliers(ts, ret, config.outlier_k),
+        gaps=_gaps(ts, limit),
+        stale_runs=_stale(sym.grid, config.stale_min_run, limit),
+        ohlc=_ohlc(sym.rows, limit),
+        outliers=_outliers(ts, ret, config.outlier_k, limit),
         zero_volume=ZeroVolumeAudit(
-            count=int(zero.sum()), items=[TimestampItem(timestamp_ms=t) for t in _ints(ts[zero])]
+            count=int(zero.sum()),
+            items=[TimestampItem(timestamp_ms=t) for t in _ints(ts[zero][:limit])],
         ),
         rd_value=_rd_value(sym.grid, ts, ret),
         coverage=_coverage(ts),
@@ -949,7 +990,7 @@ def run_audit_with_frame(
         verified = True
     paths = list_raw_files(raw_dir)
     before = _input_files(paths)
-    dataset = load_raw(paths)
+    dataset = load_raw(raw_dir)
     if _input_files(paths) != before:
         msg = "raw files changed while auditing"
         raise RawDataChangedError(msg)
@@ -992,7 +1033,7 @@ def run_audit_with_frame(
         inputs=Inputs(
             raw_dir=str(raw_dir),
             files=[
-                FileInfo(name=p.name, size_bytes=size, sha256=sha)
+                FileInfo(name=relative_name(p, raw_dir), size_bytes=size, sha256=sha)
                 for p, (size, sha) in zip(paths, before, strict=True)
             ],
             manifest_path=None if manifest_path is None else str(manifest_path),
@@ -1053,10 +1094,41 @@ def _clean(node: Any) -> Any:  # noqa: ANN401  # recursive JSON tree
     return node
 
 
+_INDENT: Final = "  "
+
+
+def _scalar(node: object) -> bool:
+    return not isinstance(node, dict | list)
+
+
+def _dump(node: Any, level: int) -> str:  # noqa: ANN401  # recursive JSON tree
+    """Sorted-key JSON, 2-space indent; flat dicts and scalar lists stay on one line."""
+    dump = json.dumps
+    if isinstance(node, dict):
+        if all(_scalar(v) for v in node.values()):
+            return dump(node, sort_keys=True, ensure_ascii=False, allow_nan=False)
+        pad = _INDENT * (level + 1)
+        body = ",\n".join(
+            f"{pad}{dump(k, ensure_ascii=False)}: {_dump(node[k], level + 1)}" for k in sorted(node)
+        )
+        return f"{{\n{body}\n{_INDENT * level}}}"
+    if isinstance(node, list):
+        if all(_scalar(v) for v in node):
+            return dump(node, ensure_ascii=False, allow_nan=False)
+        pad = _INDENT * (level + 1)
+        body = ",\n".join(f"{pad}{_dump(v, level + 1)}" for v in node)
+        return f"[\n{body}\n{_INDENT * level}]"
+    return dump(node, ensure_ascii=False, allow_nan=False)
+
+
 def audit_json(audit: DataAudit) -> str:
-    """Canonical JSON: sorted keys, NaN/inf as null, floats at 10 significant digits."""
+    """Canonical JSON: sorted keys, NaN/inf as null, floats at 10 significant digits.
+
+    Flat objects (list items such as ``{"timestamp_ms": ...}``) are written on one line to keep
+    ``audit.json`` of the real data compact.
+    """
     data = _clean(audit.model_dump(mode="json", by_alias=True))
-    return json.dumps(data, sort_keys=True, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
+    return _dump(data, 0) + "\n"
 
 
 def atomic_write_text(path: Path, text: str) -> None:

@@ -466,7 +466,7 @@ def build_clean(  # noqa: PLR0913
         verified = True
     paths = list_raw_files(raw_dir)
     before = [file_digest(p) for p in paths]
-    dataset = load_raw(paths)
+    dataset = load_raw(raw_dir)
     if [file_digest(p) for p in paths] != before:
         msg = "raw files changed while cleaning"
         raise DataValidationError(msg)

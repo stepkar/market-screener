@@ -62,7 +62,7 @@ packages = ["src/ms_trend"]
 line-length = 100
 target-version = "py312"
 src = ["src", "tests"]
-extend-exclude = ["plan_architecture.md", "likbez.md", "task.txt"]
+extend-exclude = ["likbez.md"]
 
 [tool.ruff.lint]
 select = [

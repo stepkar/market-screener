@@ -17,6 +17,7 @@ from ms_trend.data.clean import CleanConfig, CriticalSchemaError, build_clean
 from ms_trend.data.dataset_manifest import (
     build_manifest,
     verify_raw_unchanged,
+    verify_shipped,
     write_manifest,
 )
 from ms_trend.data.raw import ensure_not_in_raw, lock_raw_dir
@@ -56,6 +57,8 @@ _DEFAULT_STREAM = Path("fixtures/streams/contour.jsonl")
 _DEFAULT_RAW_FIXTURES_DIR = Path("fixtures/raw")
 _DEFAULT_RAW_DIR = Path("data/raw")
 _DEFAULT_DATASET_MANIFEST = Path("manifests/dataset-manifest.json")
+_DEFAULT_SHIPPED_SUMS = Path("data/marketscreener-2026-10-v1/manifests/2026-10-sha256sums.txt")
+_MAX_SHIPPED_LINES = 20
 _DEFAULT_AUDIT_JSON = Path("data/interim/audit.json")
 _DEFAULT_AUDIT_REPORT = Path("reports/data-audit.md")
 _DEFAULT_AUDIT_FIGURES = Path("reports/figures/data-audit")
@@ -321,6 +324,36 @@ def data_lock(raw_dir: RawDirOption = _DEFAULT_RAW_DIR) -> None:
         typer.echo(str(exc), err=True)
         raise typer.Exit(code=1) from exc
     typer.echo(f"locked {raw_dir}")
+
+
+@data_app.command("verify-shipped")
+def data_verify_shipped(
+    raw_dir: RawDirOption = _DEFAULT_RAW_DIR,
+    sums: Annotated[
+        Path, typer.Option("--sums", help="Customer sha256sums file (`shasum -a 256` format).")
+    ] = _DEFAULT_SHIPPED_SUMS,
+) -> None:
+    """Exit 1 when any raw file differs from, or is missing in, the customer's SHA-256 list."""
+    try:
+        report = verify_shipped(raw_dir, sums)
+    except DataValidationError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from exc
+    for label, names in (
+        ("mismatch", report.mismatched),
+        ("missing", report.missing),
+        ("unlisted", report.extra),
+    ):
+        for name in names[:_MAX_SHIPPED_LINES]:
+            typer.echo(f"{label}: {name}", err=True)
+    if not report.passed:
+        typer.echo(
+            f"FAILED {report.ok}/{report.checked} OK, {len(report.mismatched)} mismatched, "
+            f"{len(report.missing)} missing, {len(report.extra)} unlisted",
+            err=True,
+        )
+        raise typer.Exit(code=1)
+    typer.echo(f"{report.ok} OK")
 
 
 @data_app.command("audit")

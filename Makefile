@@ -1,6 +1,8 @@
-.PHONY: help install install-train install-research format lint typecheck test test-all check check-all serve docker-build docker-up docker-down serve-fixture clean reproduce-part1 reproduce-part2 reproduce-part3 reproduce-part4 reproduce-part5 e2e contracts export-requirements fixtures-raw fixtures-windows data-manifest data-audit data-clean
+.PHONY: help install install-train install-research format lint typecheck test test-all check check-all serve docker-build docker-up docker-down serve-fixture clean reproduce-part1 reproduce-part2 reproduce-part3 reproduce-part4 reproduce-part5 e2e contracts export-requirements fixtures-raw fixtures-windows data-manifest data-audit data-clean data-verify-shipped labels-build
 
 .DEFAULT_GOAL := help
+
+RAW_DIR ?= data/raw
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z0-9_-]+:.*##' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "%-22s %s\n", $$1, $$2}'
@@ -75,14 +77,20 @@ fixtures-raw: ## Regenerate fixtures/raw from the synthetic generator
 fixtures-windows: ## Regenerate window and stream fixtures from raw minutes
 	uv run python fixtures/make_windows.py --raw fixtures/raw/sample_minutes.csv --out fixtures
 
-data-manifest: ## Build manifests/dataset-manifest.json from data/raw
-	uv run ms-trend data manifest
+data-manifest: ## Build manifests/dataset-manifest.json from RAW_DIR (default data/raw)
+	uv run ms-trend data manifest --raw-dir $(RAW_DIR)
 
-data-audit: ## Write reports/data-audit.md and data/interim/audit.json from data/raw
-	uv run ms-trend data audit
+data-audit: ## Write reports/data-audit.md and data/interim/audit.json from RAW_DIR
+	uv run ms-trend data audit --raw-dir $(RAW_DIR)
 
-data-clean: ## Build data/interim/clean/v1 and manifests/derived/clean-v1.json from data/raw
-	uv run ms-trend data clean
+data-clean: ## Build data/interim/clean/v1 and manifests/derived/clean-v1.json from RAW_DIR
+	uv run ms-trend data clean --raw-dir $(RAW_DIR)
+
+data-verify-shipped: ## Check RAW_DIR against the customer's SHA-256 list (SUMS=path)
+	uv run ms-trend data verify-shipped --raw-dir $(RAW_DIR) $(if $(SUMS),--sums $(SUMS))
+
+labels-build: ## Build data/labels/direction_state/1m/<version> and its manifests from data/interim/clean/v1
+	uv run ms-trend labels build --task direction_state --tf 1m
 
 export-requirements: ## Export requirements.txt and requirements-train.txt
 	uv export --frozen --no-hashes --no-dev --no-emit-project -o requirements.txt

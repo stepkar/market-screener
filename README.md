@@ -74,4 +74,19 @@ notebooks/        explorations
 | Reproducibility | `Makefile` targets `reproduce-part1`..`reproduce-part5`, `manifests/` |
 | Fixtures | `fixtures/` |
 
-Design notes: [plan_architecture.md](plan_architecture.md) and [likbez.md](likbez.md).
+Design notes: [likbez.md](likbez.md).
+
+## Real data
+
+The customer delivery (`data/marketscreener-*/`) is read-only; never write into it. Connect the
+raw CSV tree (`YYYY-MM-DD/SYMBOL.csv`, searched recursively, names are relative posix paths) with
+a symlink, or pass the directory explicitly:
+
+```bash
+ln -s marketscreener-2026-10-v1/raw/marketscreener data/raw   # default RAW_DIR
+make data-verify-shipped                                      # compare with the customer's SHA-256 list
+make data-manifest data-audit data-clean                      # or RAW_DIR=<dir> make ...
+uv run ms-trend data verify-shipped --raw-dir data/raw --sums data/marketscreener-2026-10-v1/manifests/2026-10-sha256sums.txt
+```
+
+`ms-trend data lock` makes the tree read-only recursively; run it by hand on purpose only.

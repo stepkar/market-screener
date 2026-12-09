@@ -8,12 +8,13 @@ exactly as delivered, and every deviation from the expected schema is reported i
 from __future__ import annotations
 
 import csv
+import io
 import math
+import os
 import re
-import stat
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Any, Final
 
 import numpy as np
 import pandas as pd
@@ -133,25 +134,42 @@ def _reject_symlink(path: Path) -> None:
         raise DataValidationError(msg)
 
 
-def list_raw_files(raw_dir: Path, *, allow_empty: bool = False) -> list[Path]:
-    """Non-recursive ``*.csv`` files of ``raw_dir`` sorted by name.
+def relative_name(path: Path, root: Path) -> str:
+    """Posix path of ``path`` relative to ``root`` (the ``FileEntry.name`` of nested layouts)."""
+    return path.relative_to(root).as_posix()
 
-    Symlinks are errors; no files is an error unless ``allow_empty``.
+
+def _name_key(name: str) -> bytes:
+    return name.encode("utf-8")
+
+
+def list_raw_files(raw_dir: Path, *, allow_empty: bool = False) -> list[Path]:
+    """Recursive ``*.csv`` files of ``raw_dir`` sorted by relative posix path (utf-8 bytes).
+
+    ``raw_dir`` itself may be a symlink to a directory; symlinks inside it (files or
+    directories) are errors. No files is an error unless ``allow_empty``.
     """
     if not raw_dir.is_dir():
         msg = f"raw directory not found: {raw_dir}"
         raise DataValidationError(msg)
     found: list[Path] = []
-    for entry in raw_dir.iterdir():
-        if not entry.name.lower().endswith(".csv"):
-            continue
-        _reject_symlink(entry)
-        if entry.is_file():
-            found.append(entry)
+    pending = [raw_dir]
+    while pending:
+        directory = pending.pop()
+        with os.scandir(directory) as entries:
+            for entry in entries:
+                if entry.is_symlink():
+                    if entry.name.lower().endswith(".csv") or entry.is_dir():
+                        _reject_symlink(Path(entry.path))
+                    continue
+                if entry.is_dir(follow_symlinks=False):
+                    pending.append(Path(entry.path))
+                elif entry.name.lower().endswith(".csv") and entry.is_file(follow_symlinks=False):
+                    found.append(Path(entry.path))
     if not found and not allow_empty:
         msg = f"no *.csv files in {raw_dir}"
         raise DataValidationError(msg)
-    return sorted(found, key=lambda p: p.name.encode("utf-8"))
+    return sorted(found, key=lambda p: _name_key(relative_name(p, raw_dir)))
 
 
 def _count_bad(values: Sequence[str], *, int_only: bool) -> int:
@@ -261,11 +279,15 @@ def _build_diff(
     )
 
 
+def _timestamp_from_ints(ints: np.ndarray[Any, Any]) -> pd.Series:
+    naive = pd.Series(ints.view("datetime64[ms]"))
+    return naive.dt.tz_localize("UTC")
+
+
 def _timestamp_series(values: Sequence[str]) -> pd.Series:
     nat = np.iinfo(np.int64).min
     ints = np.array([nat if (p := _parse_int(v)) is None else p for v in values], dtype=np.int64)
-    naive = pd.Series(ints.view("datetime64[ms]"))
-    return naive.dt.tz_localize("UTC")
+    return _timestamp_from_ints(ints)
 
 
 def _typed_column(name: str, values: Sequence[str]) -> pd.Series:
@@ -282,9 +304,109 @@ def _typed_column(name: str, values: Sequence[str]) -> pd.Series:
     return pd.Series(list(values), dtype="string")
 
 
-def read_raw_csv(path: Path) -> RawFile:
-    """Read one raw CSV without sorting, deduplication, stripping or repair."""
+# Bytes the fast parser accepts: printable ASCII except space and the quote, plus LF.
+_FAST_ALLOWED: Final = bytes([c for c in range(0x21, 0x7F) if c != ord('"')]) + b"\n"
+_FAST_COMMAS: Final = len(RAW_COLUMNS) - 1
+_FAST_HEADER: Final = ",".join(RAW_COLUMNS).encode("ascii")
+
+
+def _fast_frame(df: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, str]] | None:
+    """Typed frame and inferred dtypes of a pandas-parsed clean file, else ``None``."""
+    columns: dict[str, pd.Series] = {}
+    dtypes: dict[str, str] = {}
+    for col in RAW_COLUMNS:
+        series = df[col]
+        if col == "symbol":
+            values = series.to_numpy(dtype=object)
+            if not all(isinstance(v, str) for v in values) or (values == "").any():
+                return None
+            columns[col] = series.astype("string")
+            dtypes[col] = infer_dtype(list(set(values.tolist())))
+            continue
+        kind = series.dtype
+        if kind not in {np.dtype("int64"), np.dtype("float64")}:
+            return None
+        array = series.to_numpy()
+        is_int = kind == np.dtype("int64")
+        if is_int and int(array.min()) < _INT64_MIN:  # NaT sentinel: the slow path rejects it
+            return None
+        if col == TIMESTAMP_COLUMN:
+            if not is_int or int(array.min()) < EPOCH_MS_MIN or int(array.max()) >= EPOCH_MS_MAX:
+                return None
+            columns[col] = _timestamp_from_ints(array)
+        elif EXPECTED_RAW_SCHEMA[col] == "int64":
+            if not is_int:
+                return None
+            columns[col] = pd.Series(array)
+        else:
+            columns[col] = pd.Series(array.astype(np.float64))
+        dtypes[col] = "int64" if is_int else "float64"
+    return pd.DataFrame(columns), dtypes
+
+
+def _fast_row_count(data: bytes) -> int | None:
+    """Number of data rows when ``data`` passes the byte-level guards of the fast parser."""
+    if not data or data.translate(None, _FAST_ALLOWED):
+        return None
+    lines = data.count(b"\n") + (0 if data.endswith(b"\n") else 1)
+    header, _, _ = data.partition(b"\n")
+    if header != _FAST_HEADER or lines < 2 or data.count(b",") != _FAST_COMMAS * lines:  # noqa: PLR2004
+        return None
+    return lines - 1
+
+
+def _read_raw_csv_fast(path: Path) -> RawFile | None:
+    """pandas parser for files that are fully clean; ``None`` means "use the slow parser".
+
+    Accepts only a file whose every byte is plain ASCII without spaces, quotes or CR, with the
+    exact expected header, a consistent number of lines and commas, and cells that pandas parses
+    into int64 / float64 without any NaN-filtering. Anything else (and any exception) falls back.
+    """
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return None
+    n_rows = _fast_row_count(data)
+    if n_rows is None:
+        return None
+    try:
+        df = pd.read_csv(
+            io.BytesIO(data),
+            dtype={"symbol": str},
+            na_filter=False,
+            low_memory=False,
+            engine="c",
+        )
+    except (ValueError, OverflowError, MemoryError, pd.errors.ParserError):
+        return None
+    typed = _fast_frame(df) if len(df) == n_rows and tuple(df.columns) == RAW_COLUMNS else None
+    if typed is None:
+        return None
+    frame, dtypes = typed
+    return RawFile(
+        name=path.name,
+        columns=tuple(RAW_COLUMNS),
+        dtypes=dtypes,
+        rows=n_rows,
+        schema_diff=SchemaDiff(),
+        frame=frame,
+    )
+
+
+def read_raw_csv(path: Path, *, fast: bool = True) -> RawFile:
+    """Read one raw CSV without sorting, deduplication, stripping or repair.
+
+    ``fast`` tries the pandas parser first; it only accepts clean files and produces exactly
+    what the row-by-row parser would, every other file is parsed by the latter.
+    """
     _reject_symlink(path)
+    if fast and (raw := _read_raw_csv_fast(path)) is not None:
+        return raw
+    return _read_raw_csv_slow(path)
+
+
+def _read_raw_csv_slow(path: Path) -> RawFile:
+    """Row-by-row parser: the reference behaviour (and fallback) for every file."""
     try:
         with path.open("r", encoding="utf-8", newline="") as handle:
             reader = csv.reader(handle)
@@ -363,35 +485,62 @@ def merge_diffs(items: Sequence[tuple[str, SchemaDiff]]) -> SchemaDiff:
     )
 
 
-def load_raw(source: Path | Sequence[Path]) -> RawDataset:
-    """Load a raw directory (or explicit files); files are concatenated in name order."""
-    paths = list_raw_files(source) if isinstance(source, Path) else list(source)
+def load_raw(source: Path | Sequence[Path], *, fast: bool = True) -> RawDataset:
+    """Load a raw directory (or explicit files); files are concatenated in name order.
+
+    For a directory, file names are posix paths relative to it (recursive search). For an
+    explicit list of files the name is the bare file name (so equal names are an error). The
+    frame keeps the order of that sort: nothing inside it is sorted or repaired.
+    """
+    if isinstance(source, Path):
+        paths = list_raw_files(source)
+        base: Path | None = source
+    else:
+        paths = list(source)
+        base = None
     if not paths:
         msg = "no raw files given"
         raise DataValidationError(msg)
-    paths = sorted(paths, key=lambda p: p.name.encode("utf-8"))
-    names = [p.name for p in paths]
+
+    def name_of(path: Path) -> str:
+        return path.name if base is None else relative_name(path, base)
+
+    paths = sorted(paths, key=lambda p: _name_key(name_of(p)))
+    names = [name_of(p) for p in paths]
     if len(set(names)) != len(names):
         msg = "duplicate raw file names"
         raise DataValidationError(msg)
-    files = tuple(read_raw_csv(p) for p in paths)
+    files = tuple(
+        replace(read_raw_csv(p, fast=fast), name=name) for p, name in zip(paths, names, strict=True)
+    )
     frame = pd.concat([f.frame for f in files], ignore_index=True)
     diff = merge_diffs([(f.name, f.schema_diff) for f in files])
     return RawDataset(frame=frame, files=files, schema_diff=diff)
 
 
 def lock_raw_dir(raw_dir: Path) -> None:
-    """Make the raw directory and its files read-only (files 0o444, directory 0o555)."""
+    """Make the raw tree read-only recursively (files 0o444, directories 0o555)."""
     if not raw_dir.is_dir():
         msg = f"raw directory not found: {raw_dir}"
         raise DataValidationError(msg)
-    entries = sorted(raw_dir.iterdir())
-    for entry in entries:
-        _reject_symlink(entry)
-    for entry in entries:
-        if stat.S_ISREG(entry.stat().st_mode):
-            entry.chmod(_READ_ONLY_FILE)
-    raw_dir.chmod(_READ_ONLY_DIR)
+    files: list[Path] = []
+    directories: list[Path] = []
+    pending = [raw_dir]
+    while pending:
+        directory = pending.pop()
+        directories.append(directory)
+        with os.scandir(directory) as entries:
+            for entry in entries:
+                path = Path(entry.path)
+                _reject_symlink(path)
+                if entry.is_dir(follow_symlinks=False):
+                    pending.append(path)
+                elif entry.is_file(follow_symlinks=False):
+                    files.append(path)
+    for path in files:
+        path.chmod(_READ_ONLY_FILE)
+    for directory in sorted(directories, key=lambda d: len(d.parts), reverse=True):
+        directory.chmod(_READ_ONLY_DIR)
 
 
 def ensure_not_in_raw(path: Path, raw_dir: Path) -> None:
