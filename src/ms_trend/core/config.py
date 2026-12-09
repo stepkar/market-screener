@@ -223,6 +223,8 @@ class ModelSpec(FrozenModel):
     kind: Annotated[str, Field(min_length=1)]
     name: str | None = None
     params: dict[str, JsonValue] = Field(default_factory=dict)
+    train_stride: Annotated[int, Field(ge=1)] = 1
+    """Keep every ``train_stride``-th minute (absolute minute grid) of the train part only."""
 
 
 class TaskConfig(FrozenModel):

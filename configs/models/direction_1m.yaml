@@ -31,11 +31,13 @@ labeler:
   label_version: v1
 model:
   kind: lightgbm
+  train_stride: 3
   params:
     objective: multiclass
     num_leaves: 31
     learning_rate: 0.05
     n_estimators: 500
+    early_stopping_rounds: 50
     deterministic: true
     force_col_wise: true
     seed: 42

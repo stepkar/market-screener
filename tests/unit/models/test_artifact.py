@@ -427,7 +427,7 @@ def test_load_missing_directory_is_not_found(artifacts_dir: Path) -> None:
     assert not isinstance(info.value, ModelNotFoundError)
 
 
-def test_lightgbm_loader_not_implemented(
+def test_lightgbm_loader_rejects_a_model_file_that_is_not_lightgbm_text(
     artifacts_dir: Path, tmp_path: Path, make_artifact: Callable[..., Path]
 ) -> None:
     src = make_artifact(artifacts_dir)
@@ -435,9 +435,9 @@ def test_lightgbm_loader_not_implemented(
     payload = _payload(src)
     payload["model.lgb.txt"] = payload.pop("model.dummy.json")
     path = write_artifact(tmp_path / "lgb", manifest_fields=fields, payload=payload)
-    assert verify_artifact(path).model_format == "lightgbm-text"
-    with pytest.raises(ArtifactError, match="lightgbm-text loader not implemented"):
-        load_artifact(path)
+    assert verify_artifact(path).model_format == "lightgbm-text"  # the files are consistent ...
+    with pytest.raises(ArtifactError, match=r"model\.lgb\.txt: not a LightGBM text model"):
+        load_artifact(path)  # ... but the model file is not a LightGBM text model
 
 
 def test_reason_mapping() -> None:
@@ -540,3 +540,22 @@ def test_oserror_wrapped_as_artifact_error(
         with pytest.raises(ArtifactError, match=r"cannot list.*denied"):
             verify_artifact(path)
     assert os.access(path, os.R_OK)
+
+
+def test_deeply_nested_json_is_an_artifact_error_not_a_recursion_error(
+    artifacts_dir: Path,
+    tmp_path: Path,
+    make_artifact: Callable[..., Path],
+    rewrite_sums: Callable[[Path], None],
+) -> None:
+    nested = b"[" * 100_000 + b"]" * 100_000
+    path = make_artifact(artifacts_dir)
+    (path / MANIFEST_NAME).write_bytes(nested)  # the sums are rewritten: only the parse can fail
+    rewrite_sums(path)
+    with pytest.raises(ArtifactError, match=rf"{re.escape(MANIFEST_NAME)}: invalid JSON") as info:
+        verify_artifact(path)
+    assert isinstance(info.value.__cause__, RecursionError)
+    src = make_artifact(artifacts_dir / "other")
+    payload = {**_payload(src), "feature-schema.json": nested}
+    with pytest.raises(ArtifactError, match=r"feature-schema\.json: invalid JSON"):
+        write_artifact(tmp_path / "out", manifest_fields=_fields(src), payload=payload)

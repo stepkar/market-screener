@@ -16,7 +16,7 @@ import shutil
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Final, Literal
+from typing import TYPE_CHECKING, Final, Literal, assert_never
 
 from pydantic import JsonValue, ValidationError, field_validator
 
@@ -42,12 +42,13 @@ FEATURE_SCHEMA_NAME: Final = "feature-schema.json"
 LABEL_DEFINITION_NAME: Final = "label-definition.json"
 METRICS_NAME: Final = "metrics.json"
 
-ModelFormat = Literal["lightgbm-text", "dummy-json", "baseline-json"]
+ModelFormat = Literal["lightgbm-text", "dummy-json", "baseline-json", "logreg-json"]
 
 MODEL_FILES: Final[Mapping[str, str]] = {
     "lightgbm-text": "model.lgb.txt",
     "dummy-json": "model.dummy.json",
     "baseline-json": "model.baseline.json",
+    "logreg-json": "model.logreg.json",
 }
 _SIDE_FILES: Final = (
     CALIBRATOR_NAME,
@@ -245,7 +246,7 @@ def _sums_bytes(files: Mapping[str, str]) -> bytes:
 def _parse_json(data: bytes, name: str) -> object:
     try:
         return json.loads(data.decode("utf-8"))
-    except (UnicodeDecodeError, ValueError) as exc:
+    except (UnicodeDecodeError, ValueError, RecursionError) as exc:
         msg = f"{name}: invalid JSON: {exc}"
         raise ArtifactError(msg) from exc
 
@@ -561,6 +562,54 @@ def check_contract(manifest: ModelManifest) -> None:
         raise ModelIncompatibleError(msg)
 
 
+def _check_direction_model(
+    manifest: ModelManifest,
+    contents: Mapping[str, bytes],
+    feature_names: tuple[str, ...],
+    classes: tuple[int, ...],
+) -> None:
+    """Check a ``lightgbm-text`` / ``logreg-json`` model against the artifact that carries it.
+
+    ``manifest.classes`` must list the model's class codes. A full ``feature-schema.json`` (a
+    non-empty ``features`` list and a ``schema_hash``) must carry the ``schema_hash`` that
+    ``features.schema.schema_hash`` recomputes (``ArtifactError``), and its feature names must
+    equal the model's, in order (``ModelIncompatibleError``). Placeholder schemas such as the
+    dummy artifact's ``{"version": ..., "features": []}`` are not checked.
+
+    Three different hashes exist for one feature schema: ``schema['schema_hash']`` (sha256 of the
+    schema without that field), ``manifest.feature_schema.hash`` (``canonical_json_sha256`` of the
+    whole file; this is what ``expected_feature_schema_hash`` is compared with) and the
+    placeholder ``FlattenWindowFeatures.schema_hash()``. A feature builder wired to the service
+    must report ``canonical_json_sha256(build_feature_schema(cfg))``.
+    """
+    try:
+        declared = sorted(int(code) for code in manifest.classes)
+    except ValueError as exc:
+        msg = f"{MANIFEST_NAME}: class codes must be integers"
+        raise ArtifactError(msg) from exc
+    if declared != sorted(classes):
+        msg = f"{MANIFEST_NAME}: classes {declared} differ from the model's {sorted(classes)}"
+        raise ModelIncompatibleError(msg)
+    schema = _parse_json(contents[FEATURE_SCHEMA_NAME], FEATURE_SCHEMA_NAME)
+    if not isinstance(schema, dict):
+        return
+    features = schema.get("features")
+    if not isinstance(features, list) or not features or "schema_hash" not in schema:
+        return
+    from ms_trend.features.schema import schema_hash  # noqa: PLC0415  # keeps the import light
+
+    if schema["schema_hash"] != schema_hash(schema):
+        msg = f"{FEATURE_SCHEMA_NAME}: schema_hash does not match the content of the schema"
+        raise ArtifactError(msg)
+    names = tuple(item.get("name") if isinstance(item, dict) else None for item in features)
+    if names != feature_names:
+        msg = (
+            f"model feature names differ from {FEATURE_SCHEMA_NAME} "
+            f"(model {len(feature_names)}, schema {len(names)})"
+        )
+        raise ModelIncompatibleError(msg)
+
+
 def _instantiate(manifest: ModelManifest, contents: Mapping[str, bytes]) -> Model:
     if manifest.model_format == "dummy-json":
         from ms_trend.models.dummy import DummyDirectionModel  # noqa: PLC0415  # import cycle
@@ -570,8 +619,19 @@ def _instantiate(manifest: ModelManifest, contents: Mapping[str, bytes]) -> Mode
         from ms_trend.models.baselines import load_baseline  # noqa: PLC0415  # import cycle
 
         return load_baseline(contents[MODEL_FILES[manifest.model_format]])
-    msg = f"model_format {manifest.model_format} loader not implemented"
-    raise ArtifactError(msg)
+    if manifest.model_format == "lightgbm-text":
+        from ms_trend.models.gbm import LgbmDirection  # noqa: PLC0415  # import cycle
+
+        lgbm = LgbmDirection.from_bytes(contents[MODEL_FILES[manifest.model_format]])
+        _check_direction_model(manifest, contents, lgbm.feature_names_, lgbm.classes_)
+        return lgbm
+    if manifest.model_format == "logreg-json":
+        from ms_trend.models.linear import LogRegDirection  # noqa: PLC0415  # import cycle
+
+        logreg = LogRegDirection.from_bytes(contents[MODEL_FILES[manifest.model_format]])
+        _check_direction_model(manifest, contents, logreg.feature_names_, logreg.classes_)
+        return logreg
+    assert_never(manifest.model_format)
 
 
 def _not_found(path: Path, task: Task | None, timeframe: Timeframe | None) -> ArtifactError:

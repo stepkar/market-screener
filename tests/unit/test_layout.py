@@ -28,7 +28,6 @@ REMOVED_MODULES = (
     "ms_trend.models.nn",
     "ms_trend.models.nn.architectures",
     "ms_trend.models.ensemble",
-    "ms_trend.models.gbm",
     "ms_trend.tuning",
     "ms_trend.tracking",
 )
