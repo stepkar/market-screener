@@ -285,6 +285,51 @@ class DecisionConfig(FrozenModel):
         return value
 
 
+def load_symbols_file(path: Path) -> tuple[str, ...]:
+    """Instrument names from a universe file.
+
+    ``.json``: a list of names, or an object whose ``symbols`` (or ``universe``) is a list of
+    names or of objects with a ``symbol`` key. Any other suffix: text, names separated by commas
+    or newlines, ``#`` starts a comment. Order is kept; an empty result is an error.
+    """
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        msg = f"cannot read symbols file {path}: {exc}"
+        raise ValueError(msg) from exc
+    if path.suffix.lower() == ".json":
+        try:
+            raw: object = json.loads(text)
+        except ValueError as exc:
+            msg = f"invalid JSON in symbols file {path}: {exc}"
+            raise ValueError(msg) from exc
+        items: object = raw
+        if isinstance(raw, dict):
+            items = raw.get("symbols", raw.get("universe"))
+        names = _json_symbol_names(items, path)
+    else:
+        lines = (line.split("#", 1)[0] for line in text.splitlines())
+        names = tuple(p.strip() for line in lines for p in line.split(",") if p.strip())
+    if not names:
+        msg = f"symbols file {path} has no symbols"
+        raise ValueError(msg)
+    return names
+
+
+def _json_symbol_names(items: object, path: Path) -> tuple[str, ...]:
+    if not isinstance(items, list):
+        msg = f"symbols file {path}: expected a list or an object with 'symbols'"
+        raise ValueError(msg)  # value-level contract
+    names: list[str] = []
+    for item in items:
+        name = item.get("symbol") if isinstance(item, dict) else item
+        if not isinstance(name, str) or not name.strip():
+            msg = f"symbols file {path}: every entry must be a non-empty string"
+            raise ValueError(msg)
+        names.append(name.strip())
+    return tuple(names)
+
+
 def _split_csv(value: object) -> object:
     if isinstance(value, str):
         return tuple(part.strip() for part in value.split(",") if part.strip())
@@ -303,6 +348,7 @@ class ServiceSettings(BaseSettings):
     state_db: Path = Path("state/ms.sqlite")
     enabled_tasks: Annotated[tuple[str, ...], NoDecode] = ("direction_state:1m",)
     allowed_symbols: Annotated[tuple[str, ...], NoDecode] = ()
+    allowed_symbols_file: Path | None = None
     max_staleness_s: Annotated[float, Field(gt=0.0)] = 120.0
     source: Literal["fixture", "api"] = "fixture"
     source_url: str | None = None
@@ -317,6 +363,20 @@ class ServiceSettings(BaseSettings):
     log_format: Literal["json", "text"] = "json"
     host: str = "0.0.0.0"  # noqa: S104  # service runs in a container and must bind all interfaces
     port: Annotated[int, Field(ge=1, le=65535)] = 8000
+
+    @model_validator(mode="before")
+    @classmethod
+    def _symbols_from_file(cls, data: object) -> object:
+        """``allowed_symbols_file`` fills ``allowed_symbols`` unless it is set explicitly."""
+        if not isinstance(data, dict):
+            return data
+        file = data.get("allowed_symbols_file")
+        if file is None or (isinstance(file, str) and not file.strip()):
+            return {**data, "allowed_symbols_file": None}
+        explicit = _split_csv(data.get("allowed_symbols"))
+        if explicit:
+            return data
+        return {**data, "allowed_symbols": load_symbols_file(Path(str(file)))}
 
     @field_validator("enabled_tasks", "allowed_symbols", mode="before")
     @classmethod

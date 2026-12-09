@@ -3,8 +3,10 @@
 Flow: a result with ``publish=True`` is stored in the outbox FIRST (durable), then sent right away.
 A failed send leaves the row pending; ``flush`` / ``flush_on_start`` retry it later. Delivery is
 at-least-once, the receiver dedups by ``Idempotency-Key`` (= the outbox ``delivery_key``, which
-is the ``processing_id`` for ``OK`` results; see ``outbox``). The step before the outbox is
-at-most-once: a crash after the state store kept an ``OK`` result and before ``enqueue`` loses it.
+is the ``processing_id`` for ``OK`` results; see ``outbox``). The step before the outbox has a gap:
+a crash after the state store kept an ``OK`` result and before ``enqueue`` would lose it. Startup
+closes the gap: :meth:`OutboxDispatcher.reconcile` enqueues every stored result the outbox does
+not know (``INSERT OR IGNORE``; rows already sent are kept, so nothing is delivered twice).
 
 Decisions:
 
@@ -36,6 +38,7 @@ from typing import TYPE_CHECKING, Final
 
 from pydantic import ValidationError
 
+from ms_trend.core.config import ServiceSettings
 from ms_trend.core.errors import ConfigError, MarketScreenerError, PublishError
 from ms_trend.core.types import ResultStatus
 from ms_trend.service.app import build_pipeline, create_app, model_problems
@@ -54,7 +57,6 @@ if TYPE_CHECKING:
 
     from fastapi import FastAPI
 
-    from ms_trend.core.config import ServiceSettings
     from ms_trend.core.protocols import Clock
     from ms_trend.service.pipeline import Pipeline
     from ms_trend.transport.sources import WindowSource
@@ -73,6 +75,7 @@ __all__ = [
     "create_service_app",
     "run_source",
     "run_worker",
+    "service_app_from_env",
 ]
 
 
@@ -150,6 +153,33 @@ class OutboxDispatcher:
                 if outcome is _Outcome.OUTAGE:
                     break
         return FlushReport(sent, failed, self._outbox.pending_count())
+
+    def reconcile(self, store: StateStore) -> int:
+        """Enqueue stored ``OK`` results that are missing in the outbox; return how many.
+
+        Closes the state -> outbox gap (a crash between ``put_if_absent`` and ``enqueue``).
+        Rows the outbox already holds (pending, sent or dead) are left alone, so a restart never
+        re-delivers what was sent. An unreadable stored payload is logged and skipped. Nothing
+        is sent here; ``flush`` delivers.
+        """
+        added = 0
+        for stored in store.iter_results():
+            try:
+                result = MsResult.model_validate_json(stored.result_json)
+            except ValidationError:
+                _log.error(
+                    "worker.reconcile_invalid_payload",
+                    extra={"event": "worker.reconcile_invalid_payload"},
+                )
+                continue
+            if self._outbox.enqueue(result):
+                added += 1
+        if added:
+            _log.warning(
+                "worker.reconciled",
+                extra={"event": "worker.reconciled", "count": added},
+            )
+        return added
 
     def flush_on_start(self) -> FlushReport:
         """Re-send what a previous run left pending."""
@@ -305,6 +335,7 @@ def run_source(settings: ServiceSettings, stream: Path, *, once: bool = True) ->
             Outbox(outbox_path(settings.state_db)), build_publisher(settings)
         )
         try:
+            dispatcher.reconcile(store)
             dispatcher.flush_on_start()
             return run_worker(source, pipeline, dispatcher, once=once)
         finally:
@@ -359,7 +390,7 @@ def create_service_app(  # noqa: PLR0913 # explicit wiring of collaborators
         task: asyncio.Task[None] | None = None
         try:
             async with inner(application):
-                await _flush_on_start(dispatcher)
+                await _flush_on_start(dispatcher, _state_of(application))
                 if flush_interval_s is not None:
                     task = asyncio.create_task(_flush_periodically(dispatcher, flush_interval_s))
                 try:
@@ -385,8 +416,27 @@ async def _flush_periodically(dispatcher: OutboxDispatcher, interval_s: float) -
             _log.warning("worker.periodic_flush_failed exc=%s", type(exc).__name__)
 
 
-async def _flush_on_start(dispatcher: OutboxDispatcher) -> None:
+def _state_of(application: FastAPI) -> StateStore | None:
+    pipeline = application.state.ctx.pipeline
+    return None if pipeline is None else pipeline._state  # no public accessor
+
+
+async def _flush_on_start(dispatcher: OutboxDispatcher, store: StateStore | None) -> None:
+    if store is not None:
+        try:
+            await asyncio.to_thread(dispatcher.reconcile, store)
+        except MarketScreenerError as exc:
+            _log.warning("worker.reconcile_failed exc=%s", type(exc).__name__)
     try:
         await asyncio.to_thread(dispatcher.flush_on_start)
     except MarketScreenerError as exc:
         _log.warning("worker.flush_on_start_failed exc=%s", type(exc).__name__)
+
+
+def service_app_from_env() -> FastAPI:
+    """Zero-argument factory for ``uvicorn --factory``: settings come only from ``MS_*`` env.
+
+    The app is wired to the outbox (``create_service_app``). A missing or broken model does not
+    fail the process: ``/ready`` answers 503 and windows get ``NO_SIGNAL``.
+    """
+    return create_service_app(ServiceSettings())

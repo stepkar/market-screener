@@ -52,6 +52,8 @@ services:
     tmpfs:
       - /state:uid=10001
     restart: "no"
+    healthcheck:
+      disable: true
     depends_on:
       mock-receiver:
         condition: service_healthy

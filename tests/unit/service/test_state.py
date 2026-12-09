@@ -224,3 +224,22 @@ def test_concurrent_put_has_single_winner() -> None:
         stored = store.get(KEY)
         assert stored is not None
         assert stored.result_json == str(wins.index(True))
+
+
+def test_iter_results_in_insertion_order_and_batches() -> None:
+    with StateStore(":memory:") as store:
+        assert list(store.iter_results()) == []
+        for index in range(5):
+            _put(store, key=f"k{index}", text=f"r{index}")
+        assert [r.result_json for r in store.iter_results(batch_size=2)] == [
+            f"r{i}" for i in range(5)
+        ]
+        with pytest.raises(ValueError, match="batch_size"):
+            list(store.iter_results(batch_size=0))
+
+
+def test_iter_results_after_close_raises_state_error() -> None:
+    store = StateStore(":memory:")
+    store.close()
+    with pytest.raises(StateError):
+        list(store.iter_results())

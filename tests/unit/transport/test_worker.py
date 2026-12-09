@@ -18,6 +18,8 @@ from pydantic import SecretStr
 from ms_trend.core.errors import ConfigError, PublishError
 from ms_trend.service.clock import FixedClock, ms_to_datetime
 from ms_trend.service.contract import MsResult
+from ms_trend.service.pipeline import Pipeline
+from ms_trend.service.state import StateStore
 from ms_trend.transport.outbox import Outbox, OutboxError
 from ms_trend.transport.publishers import FilePublisher, HttpPublisher, build_publisher
 from ms_trend.transport.retry import RetryPolicy
@@ -26,17 +28,17 @@ from ms_trend.transport.worker import (
     create_service_app,
     run_source,
     run_worker,
+    service_app_from_env,
 )
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from ms_trend.core.config import ServiceSettings
-    from ms_trend.service.pipeline import Pipeline
-    from ms_trend.service.state import StateStore
     from ms_trend.transport.sources import FixtureSource
 
 ROOT = Path(__file__).resolve().parents[3]
+STREAMS_DIR = ROOT / "fixtures" / "streams"
 URL = "https://receiver.example/v1/results"
 _NOW = re.search(r"now=(\d+)", (ROOT / "fixtures" / "windows" / "EXPECTED.md").read_text("utf-8"))
 assert _NOW is not None
@@ -838,3 +840,131 @@ def test_app_dead_metric_and_no_periodic_flush(
         assert _metric(text, "ms_outbox_dead") == 1
         assert _metric(text, "ms_outbox_pending") == 0
         assert _metric(text, "ms_publish_errors_total") == 1
+
+
+# --- state -> outbox reconciliation ------------------------------------------------------
+
+
+def _store_without_outbox(settings: ServiceSettings) -> MsResult:
+    """Process ``ready.json`` into the state DB only: the 'crash before enqueue' situation."""
+    with StateStore(settings.state_db) as store:
+        pipeline = Pipeline(
+            artifacts_dir=settings.artifacts_dir,
+            state=store,
+            clock=FixedClock(ms_to_datetime(NOW_MS)),
+            allowed_symbols=settings.allowed_symbols,
+            max_staleness_s=settings.max_staleness_s,
+        )
+        item = pipeline.process(_ready_body()).items[0]
+    assert item.publish
+    assert item.result is not None
+    return item.result
+
+
+def test_reconcile_enqueues_stored_results_missing_in_outbox(
+    make_settings: Callable[..., ServiceSettings], results: list[MsResult]
+) -> None:
+    settings = make_settings()
+    stored = _store_without_outbox(settings)
+    receiver = Receiver()
+    dispatcher = OutboxDispatcher(Outbox(":memory:"), receiver.publisher())
+    with StateStore(settings.state_db) as store:
+        assert dispatcher.reconcile(store) == 1
+        assert dispatcher.reconcile(store) == 0
+    assert dispatcher.pending_count() == 1
+    assert dispatcher.flush().sent == 1
+    assert receiver.keys == [stored.processing_id]
+    dispatcher.close()
+
+
+def test_reconcile_skips_unreadable_stored_payload(
+    make_settings: Callable[..., ServiceSettings],
+) -> None:
+    settings = make_settings()
+    _store_without_outbox(settings)
+    conn = sqlite3.connect(settings.state_db)
+    conn.execute("UPDATE processed SET result_json = '{broken'")
+    conn.commit()
+    conn.close()
+    dispatcher = OutboxDispatcher(Outbox(":memory:"), ScriptedPublisher())
+    with StateStore(settings.state_db) as store:
+        assert dispatcher.reconcile(store) == 0
+    dispatcher.close()
+
+
+def test_app_restart_reconciles_lost_result_and_never_resends(
+    make_settings: Callable[..., ServiceSettings],
+) -> None:
+    """Crash gap: result in state, not in outbox. Start 1 delivers it; start 2 sends nothing."""
+    settings = make_settings()
+    stored = _store_without_outbox(settings)
+    receiver = Receiver()
+    clock = FixedClock(ms_to_datetime(NOW_MS))
+
+    first = create_service_app(settings, clock=clock, publisher=receiver.publisher())
+    with TestClient(first) as client:
+        assert receiver.keys == [stored.processing_id]
+        replay = client.post("/v1/windows", content=_ready_body()).json()
+        assert replay["items"][0]["duplicate"] is True
+        assert _metric(client.get("/metrics").text, "ms_outbox_pending") == 0
+    assert row_count(settings.state_db.with_suffix(".outbox.sqlite")) == 1
+
+    second = create_service_app(settings, clock=clock, publisher=receiver.publisher())
+    with TestClient(second):
+        pass
+    assert receiver.keys == [stored.processing_id]  # still exactly one delivery
+    assert row_count(settings.state_db.with_suffix(".outbox.sqlite")) == 1
+
+
+def test_run_source_reconciles_before_the_pass(
+    make_settings: Callable[..., ServiceSettings], tmp_path: Path
+) -> None:
+    settings = make_settings(mode="dry_run", publisher="file")
+    stored = _store_without_outbox(settings)
+    run_source(settings, STREAMS_DIR / "ready_sequence.jsonl", once=True)
+    out = settings.state_db.parent / "dry_run_results.jsonl"
+    ids = [json.loads(line)["processing_id"] for line in out.read_text("utf-8").splitlines()]
+    assert ids.count(stored.processing_id) == 1
+    assert len(ids) == len(set(ids))
+
+
+# --- zero-argument factory ---------------------------------------------------------------
+
+
+def _env(monkeypatch: pytest.MonkeyPatch, settings: ServiceSettings, **extra: str) -> None:
+    for key, value in {
+        "MS_ARTIFACTS_DIR": str(settings.artifacts_dir),
+        "MS_STATE_DB": str(settings.state_db),
+        "MS_ALLOWED_SYMBOLS": "BTCUSDT,ETHUSDT",
+        "MS_MODE": "dry_run",
+        "MS_PUBLISHER": "file",
+        **extra,
+    }.items():
+        monkeypatch.setenv(key, value)
+
+
+def test_service_app_from_env_reads_only_env_and_is_ready(
+    make_settings: Callable[..., ServiceSettings], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _env(monkeypatch, make_settings())
+    with TestClient(service_app_from_env()) as client:
+        assert client.get("/health").status_code == 200
+        assert client.get("/ready").status_code == 200
+        assert client.get("/v1/models").json()[0]["task"] == "direction_state"
+
+
+def test_service_app_from_env_without_model_is_503_not_a_crash(
+    make_settings: Callable[..., ServiceSettings],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    settings = make_settings()
+    _env(monkeypatch, settings, MS_ARTIFACTS_DIR=str(tmp_path / "no-artifacts"))
+    with TestClient(service_app_from_env()) as client:
+        assert client.get("/health").status_code == 200
+        response = client.get("/ready")
+        assert response.status_code == 503
+        assert response.json()["reasons"] == ["model_unavailable:direction_state/1m"]
+        assert client.get("/metrics").status_code == 200
+        out = client.post("/v1/windows", content=_ready_body()).json()
+        assert out["results"][0]["status"] == "NO_SIGNAL"  # system clock: fixture is STALE anyway

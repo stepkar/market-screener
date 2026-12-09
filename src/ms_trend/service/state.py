@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING, Final, Literal, Self
 from ms_trend.core.errors import MarketScreenerError
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
     from types import TracebackType
 
     from ms_trend.core.types import Task
@@ -233,6 +234,34 @@ class StateStore:
                 msg = f"state write failed: {exc}"
                 raise StateError(msg) from exc
             return cursor.rowcount == 1
+
+    def iter_results(self, batch_size: int = 500) -> Iterator[StoredResult]:
+        """Every stored result, oldest first (insertion order), read in batches.
+
+        The lock is held per batch only, so writers are not blocked for a whole scan. Rows
+        inserted during the scan may or may not be seen.
+        """
+        if batch_size < 1:
+            msg = "batch_size must be >= 1"
+            raise ValueError(msg)
+        last_rowid = 0
+        select = (
+            f"SELECT rowid, {', '.join(_COLUMNS)} FROM processed "  # noqa: S608 # constant column list
+            "WHERE rowid > ? ORDER BY rowid LIMIT ?"
+        )
+        while True:
+            with self._lock:
+                conn = self._connection()
+                try:
+                    rows = conn.execute(select, (last_rowid, batch_size)).fetchall()
+                except sqlite3.Error as exc:
+                    msg = f"state read failed: {exc}"
+                    raise StateError(msg) from exc
+            if not rows:
+                return
+            last_rowid = int(rows[-1][0])
+            for row in rows:
+                yield StoredResult(*row[1:])
 
     def close(self) -> None:
         """Close the database; later calls raise :class:`StateError`. Idempotent."""
