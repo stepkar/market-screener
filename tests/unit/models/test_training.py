@@ -576,7 +576,7 @@ def test_the_real_config_describes_a_model_this_code_can_build() -> None:
     assert config.model.train_stride == 3
     assert config.model.params["early_stopping_rounds"] == 50
     summary = LgbmDirection(config.model.params, ("a", "b")).params_summary()
-    assert (summary["n_estimators"], summary["early_stopping_rounds"]) == (500, 50)
+    assert (summary["n_estimators"], summary["early_stopping_rounds"]) == (2000, 50)
     assert ModelSpec(kind="lightgbm").train_stride == 1
 
 
