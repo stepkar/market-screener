@@ -1,0 +1,14 @@
+{
+  "entries": [
+    {
+      "accessed_at": "2026-12-13T19:55:34.410Z",
+      "code_version": "7fa1634939bc6bf40560721e0f17f278f16b1497",
+      "model": "ds-1m-20261213-7f55f9f1",
+      "split_frozen_at": "2026-12-13T12:14:04.565Z",
+      "split_manifest_sha256": "73dac6f2d13eca62d1cfe26a392e159fcb89c5d2feb1da0483c51b6c168f018c",
+      "test_start": "2026-10-22T00:00:00.000Z",
+      "user": "karsakov"
+    }
+  ],
+  "log_version": 1
+}
