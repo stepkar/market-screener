@@ -143,5 +143,10 @@ def test_run_ablation_on_fixtures_resumes_and_writes_summary(part1: Part1, tmp_p
     again: list[str] = []
     with in_repo():
         second = run_ablation(dataclasses.replace(request, only=("no_rd",)), again.append)
-    assert again == [f"[1/1] no_rd: done before, macro-F1 {no_rd['macro_f1']:.4f} (skipped)"]
+    assert len(again) == 1
+    assert again[0].endswith(
+        f"[1/1] no_rd: done before, macro-F1 {no_rd['macro_f1']:.4f} (skipped)"
+    )
+    assert any("1/2 done, 1 left, ETA ~" in line for line in lines)
+    assert any("no_rd: train done in" in line for line in lines)
     assert [r["name"] for r in second["rows"]] == [REFERENCE, "no_rd"]

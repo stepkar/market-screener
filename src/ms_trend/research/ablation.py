@@ -50,6 +50,8 @@ ABLATION_VERSION: Final = 1
 REFERENCE: Final = "reference"
 RD_LAGS: Final = (0, 1, 2, 5)
 RESULT_NAME: Final = "result.json"
+ETA_PRIOR_S: Final = 240.0
+"""Seconds per variant assumed for the ETA until one variant has run (real data, M-series CPU)."""
 _RD: Final = "rd_value"
 _TIME: Final = "time"
 
@@ -303,9 +305,11 @@ def _run_variant(  # noqa: PLR0913, PLR0917  # explicit context of one variant
             symbols=symbols,
             chunk_size=request.chunk_size,
         )
+        log(f"{tag} {variant.name}: features done in {time.monotonic() - started:.0f} s")
         paths = dataclasses.replace(paths, features_root=built, features_manifest=manifest)
     try:
         log(f"{tag} {variant.name}: train")
+        stage = time.monotonic()
         trained = run_train(
             TrainRequest(
                 config=config,
@@ -318,7 +322,12 @@ def _run_variant(  # noqa: PLR0913, PLR0917  # explicit context of one variant
                 calibration=variant.calibration,
             )
         )
+        log(
+            f"{tag} {variant.name}: train done in {time.monotonic() - stage:.0f} s "
+            f"(trees {trained.metrics.get('best_iteration')})"
+        )
         log(f"{tag} {variant.name}: evaluate on val")
+        stage = time.monotonic()
         evaluated = run_evaluation(
             EvaluateRequest(
                 config=config,
@@ -337,6 +346,7 @@ def _run_variant(  # noqa: PLR0913, PLR0917  # explicit context of one variant
     finally:
         if built is not None and not request.keep_features:
             shutil.rmtree(built, ignore_errors=True)
+    log(f"{tag} {variant.name}: evaluate done in {time.monotonic() - stage:.0f} s")
     row = _row(variant, task, evaluated.report, dict(trained.metrics))
     row["seconds"] = round(time.monotonic() - started, 1)
     result_path.write_text(
@@ -400,6 +410,12 @@ def summarize(
     }
 
 
+def _duration(seconds: float) -> str:
+    minutes, sec = divmod(round(seconds), 60)
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours}:{minutes:02d}:{sec:02d}"
+
+
 def run_ablation(request: AblationRequest, log: Callable[[str], None]) -> dict[str, Any]:
     """Run the selected variants (resuming finished ones) and write the summary JSON and table."""
     base = load_config(request.config, TaskConfig)
@@ -407,10 +423,23 @@ def run_ablation(request: AblationRequest, log: Callable[[str], None]) -> dict[s
     chosen = select(variants, request.only)
     symbols = None if request.paths.universe is None else load_symbols_file(request.paths.universe)
     rows: dict[str, dict[str, Any]] = {}
+    started = time.monotonic()
+    spent: list[float] = []
+
+    def stamped(line: str) -> None:
+        clock = dt.datetime.now().astimezone().strftime("%H:%M:%S")
+        log(f"{clock} +{_duration(time.monotonic() - started)} {line}")
+
     for i, variant in enumerate(chosen, start=1):
-        rows[variant.name] = _run_variant(
-            request, base, variant, symbols, log, f"[{i}/{len(chosen)}]"
-        )
+        tick = time.monotonic()
+        row = _run_variant(request, base, variant, symbols, stamped, f"[{i}/{len(chosen)}]")
+        rows[variant.name] = row
+        if "seconds" in row and time.monotonic() - tick > 1.0:
+            spent.append(time.monotonic() - tick)
+        left = len(chosen) - i
+        if left:
+            per = sum(spent) / len(spent) if spent else ETA_PRIOR_S
+            stamped(f"{i}/{len(chosen)} done, {left} left, ETA ~{_duration(per * left)}")
     for variant in variants:
         if variant.name not in rows:
             done = _read_result(
