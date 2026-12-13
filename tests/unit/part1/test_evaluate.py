@@ -178,3 +178,62 @@ def test_final_journals_once_and_writes_the_reports(part1: Part1, tmp_path: Path
     text = (tmp_path / "reports/evaluation.md").read_text(encoding="utf-8")
     assert "FINAL" in text
     assert "DEVELOPMENT" not in text
+
+
+def test_instruments_outside_the_universe_get_their_own_section(
+    part1: Part1, tmp_path: Path
+) -> None:
+    clean_dir = part1.paths().clean_dir
+    symbols = sorted(p.stem for p in clean_dir.glob("*.parquet"))
+    assert len(symbols) >= 2
+    universe = tmp_path / "universe.json"
+    universe.write_text(json.dumps({"symbols": symbols[:-1]}), encoding="utf-8")
+    paths = dataclasses.replace(part1.paths(), universe=universe, split_manifest=None)
+    ablation = tmp_path / "ablation.json"
+    row = {"minus_rule_based_high": 0.2, "macro_f1": 0.5, "false_per_1000": 50.0}
+    ablation.write_text(
+        json.dumps(
+            {
+                "rows": [
+                    {
+                        **row,
+                        "name": "reference",
+                        "minus_rule_based": 0.15,
+                        "minus_rule_based_low": 0.1,
+                    },
+                    {
+                        **row,
+                        "name": "no_rd",
+                        "minus_rule_based": 0.01,
+                        "minus_rule_based_low": 0.005,
+                    },
+                ],
+                "note": "n",
+            }
+        ),
+        encoding="utf-8",
+    )
+    request = part1.eval_request(tmp_path, paths=paths, require_frozen=False, ablation=ablation)
+    with in_repo():
+        report = run_evaluation(request).report
+    outside = report["outside_universe"]
+    assert outside["symbols"] == 1
+    assert outside["rows"] > 0
+    assert set(outside["scores"]) == {"majority", "rule_based", "model_raw", "model"}
+    assert report["data"]["symbols"] == len(symbols) - 1
+    text = (tmp_path / "reports/dev/evaluation.md").read_text(encoding="utf-8")
+    assert "### Instruments outside the universe" in text
+    limits = " ".join(report["limitations"])
+    assert "Instruments outside the universe (1," in limits
+    assert "rd_value (ablation on val" in limits
+    assert "shrinks below 50% of the reference for no_rd" in limits
+    assert "BUY/SELL onsets" in limits
+
+
+def test_no_universe_means_no_outside_section(part1: Part1, tmp_path: Path) -> None:
+    with in_repo():
+        report = run_evaluation(part1.eval_request(tmp_path)).report
+    assert report["outside_universe"] is None
+    assert "Not evaluated: the run is not restricted" in (
+        tmp_path / "reports/dev/evaluation.md"
+    ).read_text(encoding="utf-8")

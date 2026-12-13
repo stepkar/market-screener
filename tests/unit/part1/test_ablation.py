@@ -13,11 +13,11 @@ from ms_trend.cli import app
 from ms_trend.core.config import FeatureSetConfig, TaskConfig, load_config
 from ms_trend.core.errors import ConfigError
 from ms_trend.features.window import feature_names
+from ms_trend.reports import rd_reading
 from ms_trend.research.ablation import (
     REFERENCE,
     AblationRequest,
     default_variants,
-    rd_reading,
     run_ablation,
     select,
     variant_task,

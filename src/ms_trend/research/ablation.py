@@ -37,7 +37,7 @@ from ms_trend.data.derived_manifest import sha256_file
 from ms_trend.evaluate import EvaluateRequest, run_evaluation
 from ms_trend.features.store import DEFAULT_CHUNK_SIZE, build_feature_dataset
 from ms_trend.features.window import GROUP_ORDER, feature_names
-from ms_trend.reports import render_ablation
+from ms_trend.reports import rd_reading, render_ablation
 from ms_trend.train import TrainRequest, run_train
 
 if TYPE_CHECKING:
@@ -50,8 +50,6 @@ ABLATION_VERSION: Final = 1
 REFERENCE: Final = "reference"
 RD_LAGS: Final = (0, 1, 2, 5)
 RESULT_NAME: Final = "result.json"
-RD_KEPT_MIN: Final = 0.5
-"""Below this share of the reference gain a lagged or rd-free variant counts as losing it."""
 ETA_PRIOR_S: Final = 240.0
 """Seconds per variant assumed for the ETA until one variant has run (real data, M-series CPU)."""
 _RD: Final = "rd_value"
@@ -359,47 +357,6 @@ def _run_variant(  # noqa: PLR0913, PLR0917  # explicit context of one variant
         f"(model - rule_based {row['minus_rule_based']:+.4f}) in {row['seconds']:.0f} s"
     )
     return row
-
-
-def _holds(row: dict[str, Any]) -> bool:
-    low = row.get("minus_rule_based_low")
-    return low is not None and low > 0
-
-
-def rd_reading(rows: Sequence[dict[str, Any]]) -> str:
-    """One sentence: does the gain over rule-based survive a lagged or removed rd block?"""
-    by_name = {r["name"]: r for r in rows}
-    checks = [n for n in ("rd_lag_1", "rd_lag_2", "rd_lag_5", "no_rd") if n in by_name]
-    if not checks:
-        return "rd: no lagged or rd-free variant was run."
-    parts = [
-        f"{n} {by_name[n]['minus_rule_based']:+.4f} "
-        f"[{by_name[n]['minus_rule_based_low']:+.4f}, {by_name[n]['minus_rule_based_high']:+.4f}]"
-        for n in checks
-    ]
-    failing = [n for n in checks if not _holds(by_name[n])]
-    ref = by_name.get(REFERENCE)
-    kept = ""
-    weak: list[str] = []
-    if ref is not None and ref["minus_rule_based"] > 0:
-        share = {n: by_name[n]["minus_rule_based"] / ref["minus_rule_based"] for n in checks}
-        kept = " Share of the reference gain kept: " + ", ".join(
-            f"{n} {100.0 * v:.0f}%" for n, v in share.items()
-        )
-        weak = [n for n, v in share.items() if v < RD_KEPT_MIN and n not in failing]
-    if failing:
-        verdict = (
-            f"the gain over rule-based does not hold for {', '.join(failing)}: "
-            "it depends on the unlagged rd_value (Limitations)"
-        )
-    elif weak:
-        verdict = (
-            f"the gain stays significant but shrinks below {RD_KEPT_MIN:.0%} of the reference "
-            f"for {', '.join(weak)}: most of it comes from the unlagged rd_value (Limitations)"
-        )
-    else:
-        verdict = "the gain over rule-based holds with rd lagged or removed"
-    return f"rd: model - rule_based macro-F1 {'; '.join(parts)}; {verdict}.{kept}."
 
 
 def summarize(

@@ -23,6 +23,7 @@ never replace a final report. Nothing is written when the evaluation fails.
 
 from __future__ import annotations
 
+import dataclasses
 import datetime as dt
 import itertools
 import json
@@ -32,13 +33,13 @@ from typing import TYPE_CHECKING, Any, Final, Literal
 
 import numpy as np
 
-from ms_trend.core.config import config_hash
+from ms_trend.core.config import config_hash, load_symbols_file
 from ms_trend.core.errors import ConfigError, DataValidationError
 from ms_trend.core.types import DS_COLUMNS, LOOKBACK_STEPS
 from ms_trend.data.clean import read_clean
 from ms_trend.data.derived_manifest import sha256_file
 from ms_trend.data.sampling import build_sample_index
-from ms_trend.data.splits import SplitError
+from ms_trend.data.splits import SplitError, build_split, prepare_examples
 from ms_trend.evaluation.bootstrap import (
     PANEL_BLOCK_MINUTES,
     panel_bootstrap_ci,
@@ -57,7 +58,7 @@ from ms_trend.models.calibration import CLASS_CODES
 from ms_trend.models.direction_head import DirectionHead
 from ms_trend.models.postprocess import contiguous_groups
 from ms_trend.models.registry import Registry
-from ms_trend.reports import render_evaluation, render_model_card
+from ms_trend.reports import rd_reading, render_evaluation, render_model_card
 from ms_trend.runlog import canonical_text, write_run
 from ms_trend.workflow import DataPaths, Prepared, load_matrix, load_task, prepare, restrict
 
@@ -80,6 +81,8 @@ _MIN_SEGMENT_ROWS: Final = 200
 _MIN_SYMBOL_ROWS: Final = 500
 _BASELINES: Final = ("majority", "stratified", "rule_based")
 _N_ABLATION_KEYS: Final = 1
+_ECE_NOTE: Final = 0.05
+"""Above this expected calibration error the limitations warn about the probabilities."""
 ABLATION_NAME: Final = "ablation.json"
 
 
@@ -289,8 +292,103 @@ def _comparison(
     return rows
 
 
-def _limitations(
-    part: str, head_fit: dict[str, Any], n_incomplete: int, ablation_present: bool
+def _outside_universe(  # noqa: PLR0913  # explicit inputs of one scoring pass
+    request: EvaluateRequest,
+    prepared: Prepared,
+    head: DirectionHead,
+    baselines: dict[str, LoadedArtifact],
+    rule: RuleBasedDirection,
+    *,
+    n_boot: int,
+) -> dict[str, Any] | None:
+    """The clean-v1 instruments left out of the universe, scored on the same part.
+
+    Their examples get the same calendar split (dates, purge, embargo) as the universe; nothing
+    of them was seen in training. ``None`` when no universe restricts the run.
+    """
+    paths = prepared.paths
+    if paths.universe is None:
+        return None
+    universe = set(load_symbols_file(paths.universe))
+    outside = sorted({p.stem for p in paths.clean_dir.glob("*.parquet")} - universe)
+    report: dict[str, Any] = {"symbols": 0, "rows": 0}
+    if not outside:
+        return report
+    examples = prepare_examples(
+        paths.clean_dir,
+        paths.labels_dir,
+        clean_manifest=paths.clean_manifest,
+        labels_manifest=paths.labels_manifest,
+        symbols=outside,
+    )
+    split = build_split(
+        examples.frame, prepared.split_config, labeler_purge_bars=prepared.labeler.purge_bars
+    )
+    other = dataclasses.replace(prepared, examples=examples, split=split, frozen=None)
+    rows, _ = restrict(other, (request.part,))
+    if rows.size == 0:
+        return report
+    matrix = load_matrix(other, rows)
+    symbols_all = np.asarray(matrix.keys["symbol"].astype(str).to_numpy())
+    pred = head.predict_matrix(matrix.X, symbols_all, matrix.timestamps)
+    ev = pred.rows
+    if ev.size == 0:
+        return report
+    y = matrix.labels[ev]
+    symbols, ts = symbols_all[ev], matrix.timestamps[ev]
+    frames = read_clean(
+        paths.clean_dir, manifest=paths.clean_manifest, symbols=sorted(set(symbols.tolist()))
+    )
+    classes = np.asarray(CLASS_CODES, dtype=np.int8)
+    majority = baselines["majority"].model.predict_proba(np.ascontiguousarray(matrix.X[ev]))
+    labels = {
+        "majority": classes[np.argmax(np.asarray(majority), axis=1)],
+        "rule_based": _rule_predictions(rule, frames, symbols, ts),
+        "model_raw": classes[np.argmax(np.asarray(pred.output.model_proba), axis=1)],
+        "model": np.asarray(pred.output.labels, dtype=np.int8),
+    }
+    scores = {}
+    for name, lab in labels.items():
+        ci = panel_bootstrap_ci(
+            macro_f1,
+            [y, lab],
+            timestamps_ms=ts,
+            block_minutes=PANEL_BLOCK_MINUTES,
+            n_boot=n_boot,
+            seed=request.seed,
+        ).to_dict()
+        scores[name] = {"macro_f1": macro_f1(y, lab), "ci_low": ci["low"], "ci_high": ci["high"]}
+    diff = panel_paired_difference_ci(
+        macro_f1,
+        y,
+        labels["model"],
+        labels["rule_based"],
+        timestamps_ms=ts,
+        block_minutes=PANEL_BLOCK_MINUTES,
+        n_boot=n_boot,
+        seed=request.seed,
+    ).to_dict()
+    diff["verdict"] = _verdict(diff, "rule_based")
+    spread = by_segment(symbols, macro_f1, y, labels["model"], min_size=_MIN_SYMBOL_ROWS)
+    return {
+        "symbols": len(set(symbols.tolist())),
+        "rows": int(ev.size),
+        "class_counts": {
+            _CLASS_NAMES[int(c)]: int(np.count_nonzero(y == c)) for c in sorted(_CLASS_NAMES)
+        },
+        "scores": scores,
+        "model_minus_rule_based": diff,
+        "symbol_spread": spread.to_dict(),
+    }
+
+
+def _limitations(  # noqa: PLR0913, PLR0917  # one fact per argument
+    part: str,
+    head_fit: dict[str, Any],
+    n_incomplete: int,
+    ablation: dict[str, Any] | None,
+    reports: dict[str, dict[str, Any]],
+    outside: dict[str, Any] | None,
 ) -> list[str]:
     notes = [
         "Only the 1m direction-state task is evaluated here; 5m-1D, turn detection and the "
@@ -313,10 +411,46 @@ def _limitations(
             "FAILURE: the false-switch constraint of the post-processing was NOT met on val; "
             "the processor with the fewest false switches was used instead."
         )
-    if not ablation_present:
+    rows = (ablation or {}).get("rows") or []
+    if not rows:
         notes.append(
             "No ablation table was supplied: the effect of `rd_value` (lag 0/1/2/5, removal) and "
             "of the feature groups is not covered by this report."
+        )
+    else:
+        notes.append(
+            "rd_value (ablation on val, section 9): "
+            + rd_reading(rows)
+            + " The organisers define the actual availability moment of rd_value; if it comes "
+            "later than the bar it belongs to, the honest figure is the ablation row of that lag."
+        )
+    model = reports.get("model")
+    if model is not None:
+        ece = model["reliability"]["ece"]
+        if ece > _ECE_NOTE:
+            notes.append(
+                f"Probabilities are poorly calibrated (ECE {ece:.3f}): the class weights of "
+                "training flatten the mean probabilities towards uniform, and temperature scaling "
+                "cannot move them to the class shares. Classes and thresholds are what is "
+                "evaluated; read the probabilities as scores, not frequencies."
+            )
+        missed = model["delay"]["overall"]["missed_share"]
+        rule = reports.get("rule_based")
+        if missed is not None and rule is not None:
+            notes.append(
+                f"The post-processing misses {100.0 * missed:.1f}% of the true BUY/SELL onsets "
+                f"(rule-based {100.0 * rule['delay']['overall']['missed_share']:.1f}%): the price "
+                f"of {model['false_switches']['false_per_1000_bars']:.1f} false switches per "
+                "1000 bars instead of "
+                f"{reports['model_raw']['false_switches']['false_per_1000_bars']:.1f} raw."
+            )
+    if outside is not None and outside.get("rows"):
+        diff = outside["model_minus_rule_based"]
+        notes.append(
+            f"Instruments outside the universe ({outside['symbols']}, {outside['rows']} rows; "
+            "short coverage or illiquid in train): model macro-F1 "
+            f"{outside['scores']['model']['macro_f1']:.4f}, model - rule_based "
+            f"{diff['point']:+.4f} [{diff['low']:+.4f}, {diff['high']:+.4f}] ({diff['verdict']})."
         )
     return notes
 
@@ -456,6 +590,9 @@ def run_evaluation(  # noqa: PLR0915  # one linear pipeline; sections are separa
         for name in ("model", "rule_based")
     }
 
+    outside = _outside_universe(
+        request, prepared, head, baseline_artifacts, rule, n_boot=request.n_boot
+    )
     summary = artifact.manifest.metrics_summary
     head_fit = _head_fit(summary)
     ablation: Any = None
@@ -535,8 +672,9 @@ def run_evaluation(  # noqa: PLR0915  # one linear pipeline; sections are separa
         "significance": significance,
         "periods": periods,
         "ablation": ablation,
+        "outside_universe": outside,
         "limitations": _limitations(
-            request.part, head_fit, int(len(matrix) - ev.size), ablation is not None
+            request.part, head_fit, int(len(matrix) - ev.size), ablation, reports, outside
         ),
     }
     return _write(request, report, prepared)
