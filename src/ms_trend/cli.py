@@ -43,6 +43,7 @@ from ms_trend.models.artifact import check_contract, reason_for_model_error, ver
 from ms_trend.models.dummy import DEFAULT_PROBS, make_dummy_artifact
 from ms_trend.models.registry import Registry
 from ms_trend.part1_cli import evaluate_command, infer_command, reproduce_app, train_command
+from ms_trend.research.cli import research_app
 from ms_trend.service.app import export_openapi_text
 from ms_trend.service.contract import export_json_schemas
 from ms_trend.transport.worker import run_source
@@ -64,6 +65,7 @@ app.add_typer(labels_app, name="labels")
 app.add_typer(features_app, name="features")
 app.add_typer(split_app, name="split")
 app.add_typer(reproduce_app, name="reproduce")
+app.add_typer(research_app, name="research")
 app.command("train")(train_command)
 app.command("evaluate")(evaluate_command)
 app.command("infer")(infer_command)
