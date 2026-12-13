@@ -334,20 +334,56 @@ def _ablation_section(report: dict[str, Any]) -> str:
             "lag 0/1/2/5) and of feature groups needs a retrained model per row; it is run on "
             "real data in the experiments step and passed with `--ablation`.\n"
         )
-    rows = [
-        [
-            str(r.get("name")),
-            _f(r.get("macro_f1")),
-            _f(r.get("false_per_1000"), 2),
-            str(r.get("note", "")),
+    return "## 9. Ablation\n\n" + render_ablation(ablation)
+
+
+def render_ablation(ablation: dict[str, Any]) -> str:
+    """Ablation table and its note; extra columns are shown when the rows carry them."""
+    rows: list[dict[str, Any]] = list(ablation.get("rows", []))
+    extended = any("minus_rule_based" in r for r in rows)
+    if not extended:
+        body = [
+            [
+                str(r.get("name")),
+                _f(r.get("macro_f1")),
+                _f(r.get("false_per_1000"), 2),
+                str(r.get("note", "")),
+            ]
+            for r in rows
         ]
-        for r in ablation.get("rows", [])
-    ]
-    return (
-        "## 9. Ablation\n\n"
-        + _table(["variant", "macro-F1", "false sw./1000", "note"], rows)
-        + f"\n\n{ablation.get('note', '')}\n"
-    )
+        header = ["variant", "macro-F1", "false sw./1000", "note"]
+    else:
+        body = [
+            [
+                str(r.get("name")),
+                _f(r.get("macro_f1")),
+                f"[{_f(r.get('ci_low'))}, {_f(r.get('ci_high'))}]",
+                _f(r.get("delta_vs_reference")),
+                _f(r.get("raw_macro_f1")),
+                _f(r.get("false_per_1000"), 2),
+                _pct(r.get("missed_share")),
+                f"{_f(r.get('minus_rule_based'))} [{_f(r.get('minus_rule_based_low'))}, "
+                f"{_f(r.get('minus_rule_based_high'))}]",
+                _f(r.get("best_iteration")),
+                _f(r.get("n_features")),
+                str(r.get("note", "")),
+            ]
+            for r in rows
+        ]
+        header = [
+            "variant",
+            "macro-F1",
+            "95% CI",
+            "Δ vs reference",
+            "raw macro-F1",
+            "false sw./1000",
+            "missed onsets",
+            "model - rule_based [95% CI]",
+            "trees",
+            "features",
+            "note",
+        ]
+    return _table(header, body) + f"\n\n{ablation.get('note', '')}\n"
 
 
 def _reading_section(report: dict[str, Any]) -> str:

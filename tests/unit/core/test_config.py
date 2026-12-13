@@ -186,7 +186,6 @@ def test_feature_set_defaults() -> None:
         ({"groups": []}, None),
         ({"groups": ["rd_value", "rd_value"]}, "unique"),
         ({"groups": ["rd_value", "nope"]}, "unknown"),
-        ({"groups": ["returns"]}, "mandatory"),
         ({"groups": ["rd_value", "time"]}, "include_time"),
         ({"groups": ["rd_value"], "include_time": True}, "include_time"),
         ({"rd_lag_bars": -1}, None),

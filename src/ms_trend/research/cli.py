@@ -10,14 +10,17 @@ import typer
 from ms_trend.core.config import (
     DirectionStateLabelerConfig,
     SplitConfig,
+    TaskConfig,
     load_config,
     load_symbols_file,
 )
-from ms_trend.core.errors import ConfigError, DataValidationError
+from ms_trend.core.errors import ConfigError, DataValidationError, MarketScreenerError
 from ms_trend.data.clean import read_clean
 from ms_trend.data.splits import to_ms
 from ms_trend.evaluation.access_log import DEFAULT_LOG_PATH, read_access_log
+from ms_trend.research.ablation import AblationRequest, default_variants, run_ablation
 from ms_trend.research.label_sensitivity import SensitivityGrid, run_label_sensitivity
+from ms_trend.workflow import DataPaths
 
 research_app = typer.Typer(no_args_is_help=True, add_completion=False, help="Train-only research.")
 
@@ -66,3 +69,86 @@ def label_sensitivity(  # noqa: PLR0913, PLR0917
         typer.echo(str(exc), err=True)
         raise typer.Exit(code=1) from exc
     typer.echo(f"OK {len(table)} grid points, {len(candidates)} candidates -> {report}")
+
+
+def _optional(path: Path) -> Path | None:
+    return path if path.is_file() else None
+
+
+@research_app.command("ablation")
+def ablation(  # noqa: PLR0913, PLR0917  # one CLI option per parameter
+    config: Annotated[Path, typer.Option(help="Base task config.")] = Path(
+        "configs/models/direction_1m.yaml"
+    ),
+    split_config: Annotated[Path, typer.Option(help="Split config of the frozen split.")] = Path(
+        "configs/split.yaml"
+    ),
+    labeler_config: Annotated[Path, typer.Option(help="Labeler config.")] = Path(
+        "configs/labels/direction_state/1m.yaml"
+    ),
+    clean_dir: Annotated[Path, typer.Option(help="clean-v1 directory.")] = Path(
+        "data/interim/clean/v1"
+    ),
+    labels_root: Annotated[Path, typer.Option(help="Labels root.")] = Path("data/labels"),
+    features_root: Annotated[Path, typer.Option(help="Base feature matrix root.")] = Path(
+        "data/features"
+    ),
+    manifests_dir: Annotated[Path, typer.Option(help="Manifests directory.")] = Path("manifests"),
+    work_dir: Annotated[
+        Path, typer.Option(help="Per-variant configs, features, artifacts and results.")
+    ] = Path("data/interim/research/ablation"),
+    out: Annotated[Path, typer.Option(help="Summary JSON (for `evaluate --ablation`).")] = Path(
+        "reports/ablation.json"
+    ),
+    report: Annotated[Path, typer.Option(help="Markdown table.")] = Path("reports/ablation.md"),
+    n_boot: Annotated[int, typer.Option(min=1, help="Bootstrap resamples per variant.")] = 100,
+    only: Annotated[
+        list[str] | None, typer.Option(help="Run only this variant (repeatable).")
+    ] = None,
+    keep_features: Annotated[
+        bool, typer.Option("--keep-features", help="Keep the per-variant feature matrices.")
+    ] = False,
+    list_variants: Annotated[
+        bool, typer.Option("--list", help="Print the variants and exit.")
+    ] = False,
+) -> None:
+    """Retrain the model per variant (rd lag/removal, groups, model, calibration); val only."""
+    try:
+        task = load_config(config, TaskConfig)
+        if list_variants:
+            for variant in default_variants(task):
+                typer.echo(f"{variant.name}: {variant.note}")
+            return
+        labeler = load_config(labeler_config, DirectionStateLabelerConfig)
+        derived = manifests_dir / "derived"
+        paths = DataPaths(
+            clean_dir=clean_dir,
+            clean_manifest=_optional(derived / "clean-v1.json"),
+            labels_dir=labels_root / "direction_state" / "1m" / labeler.label_version,
+            labels_manifest=_optional(
+                derived / f"labels-direction_state-1m-{labeler.label_version}.json"
+            ),
+            features_root=features_root,
+            features_manifest=_optional(derived / f"features-1m-{task.features.version}.json"),
+            universe=_optional(manifests_dir / "universe-v1.json"),
+            split_manifest=manifests_dir / "split-manifest.json",
+        )
+        summary = run_ablation(
+            AblationRequest(
+                config=config,
+                split_config=split_config,
+                labeler_config=labeler_config,
+                paths=paths,
+                work_dir=work_dir,
+                out_json=out,
+                out_md=report,
+                n_boot=n_boot,
+                only=tuple(only or ()),
+                keep_features=keep_features,
+            ),
+            log=typer.echo,
+        )
+    except (MarketScreenerError, ValueError, OSError) as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from exc
+    typer.echo(f"OK {len(summary['rows'])} variants -> {out}, {report}")
