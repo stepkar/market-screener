@@ -17,7 +17,7 @@ from ms_trend.models.artifact import load_artifact
 from ms_trend.models.baselines import RuleBasedDirection
 from ms_trend.train import run_train
 
-from .conftest import baseline_model, in_repo, other_split_config
+from .conftest import LABEL_VERSION, baseline_model, in_repo, other_split_config
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -38,9 +38,9 @@ def _copy_with(
     part1: Part1, tmp: Path, *, poison_from: int, poison_to: int | None, nan_features: bool = True
 ) -> DataPaths:
     """Copy labels and features; rows in ``[poison_from, poison_to)`` get flipped labels/NaN."""
-    labels = tmp / "data/labels/direction_state/1m/v1"
+    labels = tmp / "data/labels/direction_state/1m" / LABEL_VERSION
     features = tmp / "data/features"
-    shutil.copytree(part1.work / "data/labels/direction_state/1m/v1", labels)
+    shutil.copytree(part1.work / "data/labels/direction_state/1m" / LABEL_VERSION, labels)
     shutil.copytree(part1.work / "data/features", features)
     for path in labels.glob("*.parquet"):
         frame = pd.read_parquet(path)

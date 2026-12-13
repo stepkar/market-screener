@@ -173,7 +173,9 @@ def test_freeze_applies_the_universe(ws: Workspace, tmp_path: Path) -> None:
 
 def test_labels_built_with_other_parameters_are_refused(ws: Workspace, tmp_path: Path) -> None:
     other = tmp_path / "labeler.yaml"
-    other.write_text(LABELER.read_text(encoding="utf-8").replace("horizon: 10", "horizon: 11"))
+    other.write_text(
+        LABELER.read_text(encoding="utf-8").replace("min_duration: 3", "min_duration: 4")
+    )
     result = runner.invoke(
         app,
         [

@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from ms_trend.core.config import DirectionStateLabelerConfig, load_config
 from ms_trend.evaluate import EvaluateRequest
 from ms_trend.models.artifact import load_artifact
 from ms_trend.models.registry import Registry
@@ -30,6 +31,7 @@ ROOT = Path(__file__).resolve().parents[3]
 CONFIG = ROOT / "configs" / "models" / "direction_1m.yaml"
 SPLIT_CONFIG = ROOT / "configs" / "split.fixtures.yaml"
 LABELER = ROOT / "configs" / "labels" / "direction_state" / "1m.yaml"
+LABEL_VERSION = load_config(LABELER, DirectionStateLabelerConfig).label_version
 READY = ROOT / "fixtures" / "windows" / "ready.json"
 NOW_OF_READY = "2026-01-01T03:29:00Z"
 
@@ -75,8 +77,10 @@ class Part1:
         return DataPaths(
             clean_dir=base / "data/interim/clean/v1",
             clean_manifest=derived / "clean-v1.json",
-            labels_dir=base / "data/labels/direction_state/1m/v1",
-            labels_manifest=derived / "labels-direction_state-1m-v1.json" if verified else None,
+            labels_dir=base / "data/labels/direction_state/1m" / LABEL_VERSION,
+            labels_manifest=(
+                derived / f"labels-direction_state-1m-{LABEL_VERSION}.json" if verified else None
+            ),
             features_root=base / "data/features",
             features_manifest=derived / "features-1m-v1.json" if verified else None,
             universe=None,

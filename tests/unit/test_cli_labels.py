@@ -10,6 +10,7 @@ import pytest
 from typer.testing import CliRunner, Result
 
 from ms_trend.cli import app
+from ms_trend.core.config import DirectionStateLabelerConfig, load_config
 from ms_trend.data.clean import build_clean
 from ms_trend.data.derived_manifest import read_derived_manifest, verify_outputs
 from ms_trend.labels.definition import read_label_definition
@@ -17,6 +18,8 @@ from ms_trend.labels.definition import read_label_definition
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE = ROOT / "fixtures" / "raw" / "sample_minutes.csv"
 CONFIG = ROOT / "configs" / "labels" / "direction_state" / "1m.yaml"
+
+LABEL_VERSION = load_config(CONFIG, DirectionStateLabelerConfig).label_version
 
 runner = CliRunner()
 
@@ -70,7 +73,7 @@ def test_build_writes_labels_manifest_and_definition(clean_dir: Path, tmp_path: 
     assert "OK 3 symbols" in result.output
     assert "BUY_HOLD" in result.output
     assert "(written)" in result.output
-    out = tmp_path / "labels" / "direction_state" / "1m" / "v1"
+    out = tmp_path / "labels" / "direction_state" / "1m" / LABEL_VERSION
     assert sorted(p.name for p in out.glob("*.parquet")) == [
         "BTCUSDT.parquet",
         "ETHUSDT.parquet",
@@ -132,7 +135,7 @@ def test_manifest_path_defaults_to_version_name(clean_dir: Path, tmp_path: Path)
         ],
     )
     assert result.exit_code == 0, result.output
-    assert Path("manifests/derived/labels-direction_state-1m-v1.json").is_file()
+    assert Path(f"manifests/derived/labels-direction_state-1m-{LABEL_VERSION}.json").is_file()
 
 
 def test_errors_exit_1_and_unknown_task_or_tf_is_a_usage_error(

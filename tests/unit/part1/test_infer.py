@@ -90,14 +90,29 @@ def test_infer_prints_a_valid_ms_result(part1: Part1) -> None:
     assert sum(result.prediction.probabilities.values()) == pytest.approx(1.0)
 
 
-def test_infer_matches_the_offline_row(part1: Part1) -> None:
+def test_infer_matches_the_offline_row(part1: Part1, tmp_path: Path) -> None:
     """Window through the pipeline equals the stored-feature row through ``predict_matrix``."""
-    [result] = _results(_infer(part1.work / "artifacts")[1])
-    assert result.prediction is not None
     window = json.loads(READY.read_text(encoding="utf-8"))["items"][0]
     end = int(window["windowEndTimestamp"])
+    features = pd.read_parquet(
+        part1.work / "data/features/1m/v1/BTCUSDT.parquet", columns=["timestamp"]
+    )
+    stored = pd.DatetimeIndex(features["timestamp"]).as_unit("ms").asi8
+    stored = stored[stored <= end]
+    contiguous = stored[::-1] == end - MINUTE * np.arange(stored.size)
+    available = int(np.argmin(contiguous)) if not contiguous.all() else stored.size
+    artifacts = part1.work / "artifacts"
+    source = load_artifact(artifacts / "direction_state/1m" / part1.version)
+    tuned_k = source.manifest.postprocess["k"]
+    assert isinstance(tuned_k, int)
+    if tuned_k > available:  # the ready window sits early in the fixture's feature rows
+        clipped = {**source.manifest.postprocess, "k": available}
+        artifacts = _variant(part1, tmp_path, postprocess=clipped)
+    [result] = _results(_infer(artifacts)[1])
+    assert result.prediction is not None
+    assert result.model is not None
     task, _, _ = load_task(CONFIG, split_config=SPLIT_CONFIG, labeler_config=LABELER)
-    loaded = load_artifact(part1.work / "artifacts/direction_state/1m" / part1.version)
+    loaded = load_artifact(artifacts / "direction_state/1m" / str(result.model.version))
     head = DirectionHead.from_artifact(loaded, task.features)
     k = head.postprocessor.k
     stamps = np.asarray([end - i * MINUTE for i in range(k - 1, -1, -1)], dtype=np.int64)
