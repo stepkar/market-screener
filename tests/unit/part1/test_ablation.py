@@ -109,6 +109,9 @@ def test_rd_reading_names_the_variants_that_lose_the_gain() -> None:
     lost = rd_reading([_row("rd_lag_1", 0.05), _row("no_rd", -0.01)])
     assert "does not hold for no_rd" in lost
     assert "no lagged" in rd_reading([_row(REFERENCE, 0.1)])
+    shrunk = rd_reading([_row(REFERENCE, 0.15), _row("rd_lag_1", 0.12), _row("no_rd", 0.01)])
+    assert "shrinks below 50% of the reference for no_rd" in shrunk
+    assert "no_rd 12%" in shrunk
 
 
 def test_run_ablation_on_fixtures_resumes_and_writes_summary(part1: Part1, tmp_path: Path) -> None:
