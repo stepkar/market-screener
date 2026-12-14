@@ -24,6 +24,7 @@ The head reads nothing but features and the artifact documents; it knows no labe
 from __future__ import annotations
 
 import dataclasses
+import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -139,18 +140,32 @@ class DirectionHead:
         """Calibrated probabilities ``(n, 3)`` of feature rows ``x`` (one position each)."""
         return self.scores(x)[1]
 
-    def predict_windows(self, windows: Array, end_ts_ms: Array) -> PostprocessOutput:
-        """Decision for ``(N, 64, 6)`` windows ending at ``end_ts_ms``; the online path."""
+    def predict_windows(
+        self, windows: Array, end_ts_ms: Array, *, timings: dict[str, float] | None = None
+    ) -> PostprocessOutput:
+        """Decision for ``(N, 64, 6)`` windows ending at ``end_ts_ms``; the online path.
+
+        When ``timings`` is given it receives the wall time in milliseconds of the stages
+        ``features``, ``predict`` (model and calibration) and ``postprocess``.
+        """
         k = self.postprocessor.k
+        t0 = time.perf_counter()
         features = position_features(windows, end_ts_ms, k, self.config)
         n, _, width = features.shape
         flat = np.ascontiguousarray(features.reshape(n * k, width))
+        t1 = time.perf_counter()
         raw, calibrated = self.scores(flat)
         shape = (n, k, len(CLASS_CODES))
+        t2 = time.perf_counter()
         output = self.postprocessor.apply(calibrated.reshape(shape))
-        return dataclasses.replace(
+        output = dataclasses.replace(
             output, model_proba=np.ascontiguousarray(raw.reshape(shape)[:, -1])
         )
+        if timings is not None:
+            timings["features"] = (t1 - t0) * 1000.0
+            timings["predict"] = (t2 - t1) * 1000.0
+            timings["postprocess"] = (time.perf_counter() - t2) * 1000.0
+        return output
 
     def predict_matrix(
         self,

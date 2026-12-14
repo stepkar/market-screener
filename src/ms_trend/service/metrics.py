@@ -11,6 +11,9 @@ import threading
 from typing import Final
 
 _BUCKET_BOUNDS: Final = (5, 10, 25, 50, 100, 250, 500)
+STAGES: Final = ("validate", "features", "predict", "postprocess", "other", "publish")
+_STAGE_BOUNDS: Final = (0.1, 0.5, 1, 2, 5, 10, 25, 50, 100)
+_STAGE_LATENCY: Final = "ms_stage_latency_ms"
 _WINDOWS: Final = "ms_windows_total"
 _DUPLICATES: Final = "ms_duplicates_total"
 _PUBLISHED: Final = "ms_published_total"
@@ -61,6 +64,16 @@ class ServiceMetrics:
         self._latency_count = 0
         self._buckets = dict.fromkeys(_BUCKET_BOUNDS, 0)
         self._inf = 0
+        self._stages = {stage: _StageHistogram() for stage in STAGES}
+
+    def observe_stage(self, stage: str, latency_ms: float) -> None:
+        """Record the time of one pipeline stage (one of :data:`STAGES`) in milliseconds."""
+        if stage not in self._stages:
+            msg = f"unknown stage {stage!r}"
+            raise ValueError(msg)
+        value = math.inf if not math.isfinite(latency_ms) else max(0.0, latency_ms)
+        with self._lock:
+            self._stages[stage].observe(value)
 
     def inc_window(self, status: str, reason: str) -> None:
         """Count one window (or item) outcome."""
@@ -124,6 +137,7 @@ class ServiceMetrics:
             latency_count = self._latency_count
             buckets = dict(self._buckets)
             inf = self._inf
+            stages = {stage: hist.copy() for stage, hist in self._stages.items()}
         lines: list[str] = []
         _labeled_counter(lines, _WINDOWS, "Windows by status and reason", windows)
         _counter(lines, _DUPLICATES, "Duplicate windows", duplicates)
@@ -131,11 +145,48 @@ class ServiceMetrics:
         _counter(lines, _FAULTS, "Service-side faults", service_faults)
         _histogram(lines, latency_sum, latency_count, buckets, inf)
         _counter(lines, _BUDGET, "Windows over the latency budget", exceeded)
+        _stage_histograms(lines, stages)
         _gauge(lines, _MODELS, "Active models loaded", models_loaded)
         _counter(lines, _PUBLISH_ERRORS, "Failed result publications", publish_errors)
         _gauge(lines, _OUTBOX, "Results waiting in the outbox", outbox_pending)
         _gauge(lines, _OUTBOX_DEAD, "Results the receiver rejected for good", outbox_dead)
         return "\n".join(lines) + "\n"
+
+
+class _StageHistogram:
+    """Cumulative histogram of one stage; the caller holds the metrics lock."""
+
+    def __init__(self) -> None:
+        self.total = 0.0
+        self.count = 0
+        self.buckets = dict.fromkeys(_STAGE_BOUNDS, 0)
+
+    def observe(self, value: float) -> None:
+        self.count += 1
+        if math.isfinite(value):
+            self.total += value
+        for bound in _STAGE_BOUNDS:
+            if value <= bound:
+                self.buckets[bound] += 1
+
+    def copy(self) -> _StageHistogram:
+        other = _StageHistogram()
+        other.total, other.count, other.buckets = self.total, self.count, dict(self.buckets)
+        return other
+
+
+def _stage_histograms(lines: list[str], stages: dict[str, _StageHistogram]) -> None:
+    lines.append(f"# HELP {_STAGE_LATENCY} Pipeline stage latency in milliseconds")
+    lines.append(f"# TYPE {_STAGE_LATENCY} histogram")
+    for stage in STAGES:
+        hist = stages[stage]
+        for bound in _STAGE_BOUNDS:
+            lines.append(
+                f'{_STAGE_LATENCY}_bucket{{stage="{stage}",le="{bound}"}} {hist.buckets[bound]}'
+            )
+        lines.append(f'{_STAGE_LATENCY}_bucket{{stage="{stage}",le="+Inf"}} {hist.count}')
+        lines.append(f'{_STAGE_LATENCY}_sum{{stage="{stage}"}} {_format_float(hist.total)}')
+        lines.append(f'{_STAGE_LATENCY}_count{{stage="{stage}"}} {hist.count}')
 
 
 def _counter(lines: list[str], name: str, help_text: str, value: int) -> None:

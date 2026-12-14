@@ -169,6 +169,23 @@ class FlattenWindowFeatures:
 
 
 @dataclass(frozen=True, slots=True)
+class StageTimes:
+    """Wall time in milliseconds of the stages of one freshly computed ``OK`` result.
+
+    ``validate_ms`` is the validation of the whole envelope. ``other_ms`` is the rest of
+    ``MsResult.latency_ms`` (idempotency lookup, result building, durable store), so the five
+    stages add up to ``latency_ms``; ``publish_ms`` happens after the result and is measured by
+    the caller (the service app), it is not part of ``latency_ms``.
+    """
+
+    validate_ms: float
+    features_ms: float
+    predict_ms: float
+    postprocess_ms: float
+    other_ms: float
+
+
+@dataclass(frozen=True, slots=True)
 class ItemOutcome:
     """Outcome for one task of one envelope item.
 
@@ -185,6 +202,7 @@ class ItemOutcome:
     duplicate: bool
     publish: bool
     processing_id: str | None
+    stages: StageTimes | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -362,6 +380,7 @@ class Pipeline:
         """Process one envelope; never raises."""
         self._local.fault = None
         self._local.now = None
+        self._local.validate_ms = 0.0
         try:
             return self._process(raw)
         except Exception as exc:
@@ -372,6 +391,7 @@ class Pipeline:
     def _process(self, raw: bytes | str | Mapping[str, Any]) -> PipelineOutcome:
         started = time.monotonic()
         verdict = self._validator.validate_envelope(raw)
+        self._local.validate_ms = self._latency_ms(started)
         if self._local.fault == "clock":
             self._bump()
             _log.warning("pipeline.hook_failure component=clock")
@@ -480,6 +500,15 @@ class Pipeline:
     def _latency_ms(self, started: float) -> float:
         return max(0.0, (time.monotonic() - started) * 1000.0)
 
+    def _stages(self, timings: Mapping[str, float], latency_ms: float | None) -> StageTimes:
+        validate = float(getattr(self._local, "validate_ms", 0.0))
+        features = timings.get("features", 0.0)
+        predict = timings.get("predict", 0.0)
+        postprocess = timings.get("postprocess", 0.0)
+        total = 0.0 if latency_ms is None else latency_ms
+        other = max(0.0, total - validate - features - predict - postprocess)
+        return StageTimes(validate, features, predict, postprocess, other)
+
     def _no_signal(  # noqa: PLR0913 # explicit result parameters
         self,
         verdict: WindowVerdict,
@@ -570,11 +599,12 @@ class Pipeline:
                 model_version=version,
                 schema_hash=schema_hash,
             )
+        timings: dict[str, float] = {}
         try:
             prediction = (
-                self._predict_head(resolved.head, task, window.array, key.window_end_ts_ms)
+                self._predict_head(resolved.head, task, window.array, key.window_end_ts_ms, timings)
                 if resolved.head is not None
-                else self._predict(artifact, task, window.array)
+                else self._predict(artifact, task, window.array, timings)
             )
             pid = processing_id(ikey)
             result = build_ms_result(
@@ -613,7 +643,17 @@ class Pipeline:
                 model_version=version,
                 schema_hash=schema_hash,
             )
-        outcome = ItemOutcome(verdict.item_index, task, key.symbol, result, None, False, True, pid)
+        outcome = ItemOutcome(
+            verdict.item_index,
+            task,
+            key.symbol,
+            result,
+            None,
+            False,
+            True,
+            pid,
+            self._stages(timings, result.latency_ms),
+        )
         return self._commit(
             outcome,
             verdict,
@@ -763,8 +803,13 @@ class Pipeline:
     # --- model ------------------------------------------------------------------------------
 
     def _predict(
-        self, artifact: LoadedArtifact, task: Task, window: npt.NDArray[np.float64]
+        self,
+        artifact: LoadedArtifact,
+        task: Task,
+        window: npt.NDArray[np.float64],
+        timings: dict[str, float],
     ) -> Prediction:
+        t0 = time.perf_counter()
         features = self._features.build(window.reshape(1, *window.shape))
         if (
             not isinstance(features, np.ndarray)
@@ -777,8 +822,11 @@ class Pipeline:
             raise ValueError(msg)
         model = artifact.model
         codes = tuple(model.classes_)
+        t1 = time.perf_counter()
         raw = model.predict_proba(np.ascontiguousarray(features, dtype=np.float32))
         proba = np.asarray(raw, dtype=np.float64)
+        timings["features"] = (t1 - t0) * 1000.0
+        timings["predict"] = (time.perf_counter() - t1) * 1000.0
         if proba.shape != (1, len(codes)):
             msg = "predict_proba returned a wrong shape"
             raise ValueError(msg)
@@ -811,10 +859,13 @@ class Pipeline:
         task: Task,
         window: npt.NDArray[np.float64],
         window_end_ts_ms: int,
+        timings: dict[str, float],
     ) -> Prediction:
         """Calibrated, smoothed and confirmed decision of a trained direction model."""
         out = head.predict_windows(
-            np.ascontiguousarray(window[None]), np.array([window_end_ts_ms], dtype=np.int64)
+            np.ascontiguousarray(window[None]),
+            np.array([window_end_ts_ms], dtype=np.int64),
+            timings=timings,
         )
         row = np.asarray(out.proba[0], dtype=np.float64)
         if (

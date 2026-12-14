@@ -1,4 +1,4 @@
-.PHONY: help install install-train install-research format lint typecheck test test-all check check-all serve docker-build docker-up docker-down serve-fixture clean reproduce-part1 reproduce-part2 reproduce-part3 reproduce-part4 reproduce-part5 e2e contracts export-requirements fixtures-raw fixtures-windows data-manifest data-audit data-clean data-universe data-verify-shipped labels-build label-sensitivity features-build
+.PHONY: help install install-train install-research format lint typecheck test test-all check check-all serve docker-build docker-up docker-down serve-fixture clean reproduce-part1 reproduce-part2 reproduce-part3 reproduce-part4 reproduce-part5 e2e perf contracts export-requirements fixtures-raw fixtures-windows data-manifest data-audit data-clean data-universe data-verify-shipped labels-build label-sensitivity features-build
 
 .DEFAULT_GOAL := help
 
@@ -67,6 +67,9 @@ reproduce-part5: ## Reproduce part 5 (stub)
 
 e2e: ## Run the docker e2e contour (fixture-source -> mock-receiver)
 	uv run pytest -m e2e --no-cov tests/e2e
+
+perf: ## Latency p95 test on the active artifact (MS_PERF_REPORT=file.json writes numbers)
+	uv run pytest -m perf --no-cov tests/perf
 
 contracts: ## Export JSON schemas to contracts/
 	uv run ms-trend contracts export
