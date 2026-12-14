@@ -416,10 +416,10 @@ def _reading_notes(
     if rd_lag:
         notes.append(
             f"This model reads rd_value {rd_lag} bars late (rd_lag_bars={rd_lag}): in the "
-            "delivered CSV the steps of rd_value move with minute returns up to 4 bars after "
-            "their own timestamp, as a centred smoother would (reports/data-audit.md, rd "
-            "section), so the newest rd values carry the future. The ablation rows above were "
-            "trained at other lags and are development numbers on val."
+            "delivered CSV the steps of rd_value move with the minute returns of the next "
+            "bars, as a centred smoother would (reports/data-audit.md, section 9), so the "
+            "newest rd values carry the future. The ablation was run against the lag-0 model; "
+            "its rd_lag rows are development numbers on val."
         )
     if calibration == "prior_shift":
         notes.append(

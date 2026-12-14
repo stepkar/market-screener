@@ -4,21 +4,23 @@ Direction state of crypto instruments on 1-minute bars (`SELL_HOLD / NEUTRAL / B
 
 **Not a trading recommendation.** The output is a market-state label. The service sends no orders; costs, slippage and execution are not modelled.
 
-## Result of part 1 (test, final model `ds-1m-20261213-7f55f9f1`)
+## Result of part 1 (test, final model `ds-1m-20261214-b4f13d2e`)
 
 | predictor | macro-F1 | 95% CI |
 | --- | --- | --- |
 | majority | 0.2728 | [0.2708, 0.2746] |
+| stratified random | 0.3332 | [0.3322, 0.3341] |
 | rule-based (causal mirror of the labeler) | 0.3272 | [0.3216, 0.3325] |
-| model, full head | 0.5090 | [0.5020, 0.5162] |
+| rd rule (rd move over H bars, same rd lag) | 0.2725 | [0.2651, 0.2792] |
+| model, full head | 0.4057 | [0.3974, 0.4156] |
 
-Source: [reports/evaluation.md](reports/evaluation.md). Model card: [reports/model-card.md](reports/model-card.md). Where the model errs: [reports/error-analysis.md](reports/error-analysis.md).
+Model minus rule-based: +0.0785 [+0.0699, +0.0883] (paired bootstrap). Log-loss of the reported probabilities 0.8070 against 0.8297 for majority; ECE 0.0118. Source: [reports/evaluation.md](reports/evaluation.md). Model card: [reports/model-card.md](reports/model-card.md). Where the model errs: [reports/error-analysis.md](reports/error-analysis.md).
 
-## Main limitation: the gain depends on `rd_value` without a lag
+## Main limitation: when `rd_value` becomes available
 
-`rd_value` is an opaque customer indicator that resets at 00:00 UTC. The ablation ([reports/ablation.md](reports/ablation.md)) shows that the model's gain over the rule-based baseline is almost entirely carried by `rd_value` taken at the same minute: with `rd_value` lagged by 1, 2 and 5 bars the model keeps 81%, 63% and 43% of the gain, without `rd_value` 11%. The organisers have not told when `rd_value` is available relative to the bar it belongs to. Until they do, the headline macro-F1 above is valid only if `rd_value` of minute *t* is known at the end of minute *t*; otherwise use the ablation row of the real lag. That `rd_value` leaks the future is a hypothesis, not a finding.
+`rd_value` is an opaque customer indicator that resets at 00:00 UTC. In the delivered CSV its steps move with the returns of the next minutes (correlation with returns 1-5 bars ahead while returns themselves are not autocorrelated; [reports/data-audit.md](reports/data-audit.md), section 9), as a centred smoother would. The model therefore reads `rd_value` 5 bars late (`rd_lag_bars: 5`, features v2). The earlier model, which read `rd_value` without a lag, scored 0.5090 on the same test ([reports/evaluation-rd-lag0.md](reports/evaluation-rd-lag0.md)); that is the upper bound if rd of a minute is final at the close of that minute. If the live API publishes rd later than 5 bars, the figures above are optimistic; the floor is the model without `rd_value` ([reports/ablation.md](reports/ablation.md), row `no_rd`). The organisers have not confirmed the moment.
 
-Other limits: one month of data (October 2026) and one market regime; probabilities are poorly calibrated (read them as scores); the post-processing misses part of the BUY/SELL onsets in exchange for fewer false switches; instruments outside the train universe are scored separately in the evaluation. Full list: "Limitations" in [reports/model-card.md](reports/model-card.md).
+Other limits: one month of data (October 2026) and one market regime; the head abstains (falls back to NEUTRAL) on about half of the rows and misses about a quarter of the BUY/SELL onsets in exchange for fewer false switches; instruments outside the train universe are scored separately in the evaluation (macro-F1 0.4060). Full list: "Limitations" in [reports/model-card.md](reports/model-card.md).
 
 ## Requirements and versions
 
@@ -94,7 +96,7 @@ The result carries the label, the probabilities and `confidence` (the probabilit
 
 Research commands (run by hand, see the reports for what they produced): `uv run ms-trend train`, `uv run ms-trend evaluate`, `uv run ms-trend research ablation`, `uv run ms-trend research error-analysis`.
 
-**`ms-trend evaluate --final` opens the test part and is journaled** in [reports/test-access-log.json](reports/test-access-log.json) (two entries, the same model: the second rebuilt the report). Do not run it again; use `make model-card` to rebuild the card.
+**`ms-trend evaluate --final` opens the test part and is journaled** in [reports/test-access-log.json](reports/test-access-log.json) (three entries: two for the lag-0 model `ds-1m-20261213-7f55f9f1`, the second rebuilt the report; the third for the current model after the `rd_value` lead was found on train data). Do not run it again; use `make model-card` to rebuild the card.
 
 Running the service and rolling a model back: [deployment/RUNBOOK.md](deployment/RUNBOOK.md). Contracts, contour, what is not proven: [reports/integration.md](reports/integration.md).
 

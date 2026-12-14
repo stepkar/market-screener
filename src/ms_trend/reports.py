@@ -530,6 +530,23 @@ _CARD_RD_RISK = (
     "ablation row of that lag, not the headline macro-F1."
 )
 
+
+def _card_rd_risk(report: dict[str, Any]) -> str:
+    lag = report.get("reference_rules", {}).get("rule_rd", {}).get("lag")
+    if not lag:
+        return _CARD_RD_RISK
+    return (
+        "**Main risk: when `rd_value` becomes available.** In the delivered CSV the steps of "
+        "`rd_value` move with returns of the next minutes, as a centred smoother would "
+        f"([data-audit.md](data-audit.md), section 9), so this model reads it {lag} bars late. "
+        f"If the live API publishes rd more than {lag} bars after its bar, the figures below "
+        "are optimistic (the ablation row `no_rd` in [ablation.md](ablation.md) is the floor); "
+        "if rd is final at the close of its own bar, the lag-0 model is the upper bound "
+        "([evaluation-rd-lag0.md](evaluation-rd-lag0.md)). The organisers have not confirmed "
+        "the moment."
+    )
+
+
 _CARD_LINKS = (
     "- Full evaluation of the final run: [evaluation.md](evaluation.md)\n"
     "- Error analysis and reading of the result: [error-analysis.md](error-analysis.md)\n"
@@ -580,7 +597,7 @@ def render_model_card(report: dict[str, Any]) -> str:
         "**Not a trading recommendation.** The output is a market-state label, not advice to "
         "buy or sell, not a trading system and not evidence of profitability. The service sends "
         "no orders. Costs, slippage, liquidity and execution are not modelled.\n\n"
-        f"{_CARD_RD_RISK}\n\n"
+        f"{_card_rd_risk(report)}\n\n"
         "## Data\n\n"
         "- Customer delivery `marketscreener-2026-10-v1`: 1-minute bars of 243 instruments, "
         "October 2026 (no 16 and 28-31 October); columns `rd_value, open, high, low, close, "
@@ -616,7 +633,9 @@ def render_model_card(report: dict[str, Any]) -> str:
         f"- Post-processing: `{model['postprocess']}`; chosen on val pieces disjoint from the "
         f"calibration piece. False-switch cap met on val: {post.get('constraint_met')}. "
         "Effect on the test part: the two model rows of the table below.\n"
-        f"- Baselines: {report['baselines']}.\n\n"
+        "- Baselines: "
+        + ", ".join(f"{name} `{version}`" for name, version in report["baselines"].items())
+        + ".\n\n"
         "## Evaluation\n\n"
         f"Part `{report['part']}` ({kind}), {data['rows_scored']} rows, "
         f"{data['symbols']} instruments. Macro-F1 with 95% panel-bootstrap CI:\n\n"

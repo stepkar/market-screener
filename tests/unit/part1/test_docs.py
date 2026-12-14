@@ -145,5 +145,7 @@ def test_rendered_card_always_states_the_risk(part1: Part1) -> None:
     run = sorted((part1.work / "runs").glob("evaluate-final-*/evaluation.json"))[0]
     text = render_model_card(json.loads(run.read_text(encoding="utf-8"))).lower()
     assert "not a trading recommendation" in text
-    assert "`rd_value` without a lag" in text
+    assert "main risk: when `rd_value` becomes available" in text
+    assert "5 bars late" in text
+    assert "evaluation-rd-lag0.md" in text
     assert "error-analysis.md" in text
