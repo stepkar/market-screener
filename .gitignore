@@ -24,3 +24,8 @@ optuna.db
 .vscode/
 .ipynb_checkpoints/
 *.ipynb_checkpoints
+
+# local, not part of the project
+/ablation.log
+*.code-workspace
+/reports/dev/
