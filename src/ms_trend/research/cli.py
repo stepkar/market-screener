@@ -9,6 +9,7 @@ import typer
 
 from ms_trend.core.config import (
     DirectionStateLabelerConfig,
+    ServiceSettings,
     SplitConfig,
     TaskConfig,
     load_config,
@@ -19,6 +20,11 @@ from ms_trend.data.clean import read_clean
 from ms_trend.data.splits import to_ms
 from ms_trend.evaluation.access_log import DEFAULT_LOG_PATH, read_access_log
 from ms_trend.research.ablation import AblationRequest, default_variants, run_ablation
+from ms_trend.research.error_analysis import (
+    ErrorAnalysisRequest,
+    default_evaluation_json,
+    run_error_analysis,
+)
 from ms_trend.research.label_sensitivity import SensitivityGrid, run_label_sensitivity
 from ms_trend.workflow import DataPaths
 
@@ -152,3 +158,87 @@ def ablation(  # noqa: PLR0913, PLR0917  # one CLI option per parameter
         typer.echo(str(exc), err=True)
         raise typer.Exit(code=1) from exc
     typer.echo(f"OK {len(summary['rows'])} variants -> {out}, {report}")
+
+
+@research_app.command("error-analysis")
+def error_analysis(  # noqa: PLR0913, PLR0917  # one CLI option per parameter
+    config: Annotated[Path, typer.Option(help="Task config of the model.")] = Path(
+        "configs/models/direction_1m.yaml"
+    ),
+    split_config: Annotated[Path, typer.Option(help="Split config of the frozen split.")] = Path(
+        "configs/split.yaml"
+    ),
+    labeler_config: Annotated[Path, typer.Option(help="Labeler config.")] = Path(
+        "configs/labels/direction_state/1m.yaml"
+    ),
+    clean_dir: Annotated[Path, typer.Option(help="clean-v1 directory.")] = Path(
+        "data/interim/clean/v1"
+    ),
+    labels_root: Annotated[Path, typer.Option(help="Labels root.")] = Path("data/labels"),
+    features_root: Annotated[Path, typer.Option(help="Feature matrix root.")] = Path(
+        "data/features"
+    ),
+    manifests_dir: Annotated[Path, typer.Option(help="Manifests directory.")] = Path("manifests"),
+    artifacts_dir: Annotated[
+        Path | None, typer.Option(help="Artifacts (default MS_ARTIFACTS_DIR).")
+    ] = None,
+    model: Annotated[str, typer.Option(help="Model version, path or `active`.")] = "active",
+    evaluation: Annotated[
+        Path | None,
+        typer.Option(help="evaluation.json of the final run (default: newest in --runs-dir)."),
+    ] = None,
+    runs_dir: Annotated[Path, typer.Option(help="Run logs.")] = Path("runs"),
+    ablation: Annotated[Path, typer.Option(help="Ablation summary JSON.")] = Path(
+        "reports/ablation.json"
+    ),
+    access_log: Annotated[Path, typer.Option(help="Test access journal (counted only).")] = (
+        DEFAULT_LOG_PATH
+    ),
+    figures_dir: Annotated[Path, typer.Option(help="PNG directory.")] = Path(
+        "reports/figures/error-analysis"
+    ),
+    out: Annotated[Path, typer.Option(help="Markdown report.")] = Path("reports/error-analysis.md"),
+    out_json: Annotated[Path, typer.Option(help="Analysis JSON (source of the text).")] = Path(
+        "reports/error-analysis.json"
+    ),
+) -> None:
+    """Error analysis: test from the saved final report, val rescored; tables, PNGs, text."""
+    try:
+        task = load_config(config, TaskConfig)
+        labeler = load_config(labeler_config, DirectionStateLabelerConfig)
+        derived = manifests_dir / "derived"
+        paths = DataPaths(
+            clean_dir=clean_dir,
+            clean_manifest=_optional(derived / "clean-v1.json"),
+            labels_dir=labels_root / "direction_state" / "1m" / labeler.label_version,
+            labels_manifest=_optional(
+                derived / f"labels-direction_state-1m-{labeler.label_version}.json"
+            ),
+            features_root=features_root,
+            features_manifest=_optional(derived / f"features-1m-{task.features.version}.json"),
+            universe=_optional(manifests_dir / "universe-v1.json"),
+            split_manifest=manifests_dir / "split-manifest.json",
+        )
+        analysis = run_error_analysis(
+            ErrorAnalysisRequest(
+                config=config,
+                paths=paths,
+                artifacts_dir=artifacts_dir or ServiceSettings().artifacts_dir,
+                model=model,
+                evaluation_json=evaluation or default_evaluation_json(runs_dir),
+                out_json=out_json,
+                out_md=out,
+                figures_dir=figures_dir,
+                split_config=split_config,
+                labeler_config=labeler_config,
+                ablation_json=ablation,
+                access_log=access_log,
+            )
+        )
+    except (MarketScreenerError, ValueError, OSError) as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from exc
+    typer.echo(
+        f"OK val {analysis['val']['rows_scored']} rows, {len(analysis['figure_links'])} figures "
+        f"-> {out}, {out_json}"
+    )
