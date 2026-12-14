@@ -1,4 +1,4 @@
-.PHONY: help install install-train install-research format lint typecheck test test-all check check-all serve docker-build docker-up docker-down serve-fixture clean reproduce-part1 reproduce-part2 reproduce-part3 reproduce-part4 reproduce-part5 e2e perf contracts export-requirements fixtures-raw fixtures-windows data-manifest data-audit data-clean data-universe data-verify-shipped labels-build label-sensitivity features-build
+.PHONY: help model-card install install-train install-research format lint typecheck test test-all check check-all serve docker-build docker-up docker-down serve-fixture clean reproduce-part1 reproduce-part2 reproduce-part3 reproduce-part4 reproduce-part5 e2e perf contracts export-requirements fixtures-raw fixtures-windows data-manifest data-audit data-clean data-universe data-verify-shipped labels-build label-sensitivity features-build
 
 .DEFAULT_GOAL := help
 
@@ -103,6 +103,9 @@ label-sensitivity: ## Train-only label parameter grid -> reports/label-sensitivi
 
 features-build: ## Build data/features/1m/<version> and its manifests from data/interim/clean/v1
 	uv run ms-trend features build --tf 1m
+
+model-card: ## Rebuild reports/model-card.md from the saved final evaluation.json (no evaluation, no test access, no writes to runs/)
+	uv run python -m ms_trend.reports
 
 export-requirements: ## Export requirements.txt and requirements-train.txt
 	uv export --frozen --no-hashes --no-dev --no-emit-project -o requirements.txt
