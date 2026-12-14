@@ -53,7 +53,7 @@ from ms_trend.evaluation.segments import (
     rolling_sigma,
 )
 from ms_trend.models.artifact import LoadedArtifact, load_artifact
-from ms_trend.models.baselines import RuleBasedDirection
+from ms_trend.models.baselines import RdMomentumRule, RuleBasedDirection
 from ms_trend.models.calibration import CLASS_CODES
 from ms_trend.models.direction_head import DirectionHead
 from ms_trend.models.postprocess import contiguous_groups
@@ -190,6 +190,28 @@ def _rule_predictions(
         for start in range(0, b - a, _WINDOW_CHUNK):
             sel = pos[start : start + _WINDOW_CHUNK]
             out[a + start : a + start + len(sel)] = model.predict_class(windows.gather(sel))
+    return out
+
+
+def _rd_rule_predictions(
+    rule: RdMomentumRule,
+    frames: dict[str, pd.DataFrame],
+    symbols: npt.NDArray[Any],
+    ts: npt.NDArray[np.int64],
+) -> npt.NDArray[np.int8]:
+    """``RdMomentumRule`` classes of the raw windows that end at each (symbol, timestamp) row."""
+    index = build_sample_index(frames, window=LOOKBACK_STEPS)
+    out = np.zeros(len(ts), dtype=np.int8)
+    for symbol, a, b in _runs(symbols):
+        windows = index.symbols[symbol]
+        pos = np.searchsorted(windows.timestamps, ts[a:b])
+        if (pos >= len(windows.timestamps)).any() or (windows.timestamps[pos] != ts[a:b]).any():
+            msg = f"{symbol}: evaluated timestamps are not all sampled windows of clean data"
+            raise DataValidationError(msg)
+        for start in range(0, b - a, _WINDOW_CHUNK):
+            sel = pos[start : start + _WINDOW_CHUNK]
+            stop = a + start + len(sel)
+            out[a + start : stop] = rule.predict_class(windows.gather(sel), ts[a + start : stop])
     return out
 
 
@@ -382,6 +404,56 @@ def _outside_universe(  # noqa: PLR0913  # explicit inputs of one scoring pass
     }
 
 
+def _reading_notes(
+    reports: dict[str, dict[str, Any]],
+    *,
+    rd_lag: int | None,
+    calibration: str | None,
+    significance: dict[str, Any] | None,
+) -> list[str]:
+    """How to read the rd lag, the reported probabilities and the rule-based baseline."""
+    notes: list[str] = []
+    if rd_lag:
+        notes.append(
+            f"This model reads rd_value {rd_lag} bars late (rd_lag_bars={rd_lag}): in the "
+            "delivered CSV the steps of rd_value move with minute returns up to 4 bars after "
+            "their own timestamp, as a centred smoother would (reports/data-audit.md, rd "
+            "section), so the newest rd values carry the future. The ablation rows above were "
+            "trained at other lags and are development numbers on val."
+        )
+    if calibration == "prior_shift":
+        notes.append(
+            "Labels and probabilities are separate outputs: the label is the post-processed "
+            "decision tuned for macro-F1 on temperature-scaled scores; the reported "
+            "probabilities and confidence are those scores shifted to the label shares "
+            "(per-class bias and temperature fitted on the calibration piece of val). A BUY or "
+            "SELL label can therefore come with a probability below that of NEUTRAL; compare "
+            "it with the class share (about 15%), not with 0.5."
+        )
+    rule, strat = reports.get("rule_based"), reports.get("stratified")
+    if rule is not None and strat is not None:
+        rule_cls = rule["classification"]
+        text = (
+            "The rule-based baseline mirrors the label rule on the past H bars. At 1m the past "
+            "trend says almost nothing about the next H bars (rule-based MCC "
+            f"{rule_cls['mcc']:.3f}, macro-F1 {rule_cls['macro_f1']:.4f} against "
+            f"{strat['classification']['macro_f1']:.4f} for stratified random), so it marks what "
+            "price-only rules reach, not a strong competitor."
+        )
+        diff = (significance or {}).get("model_minus_rule_rd")
+        rd_rep = reports.get("rule_rd")
+        if diff is not None and rd_rep is not None:
+            text += (
+                " `rule_rd` reads rd_value transparently (rd move over H bars against "
+                "k * sigma * sqrt(H) of its own steps, with the model's rd lag): macro-F1 "
+                f"{rd_rep['classification']['macro_f1']:.4f}; model - rule_rd "
+                f"{diff['point']:+.4f} [{diff['low']:+.4f}, {diff['high']:+.4f}] "
+                f"({diff['verdict']})."
+            )
+        notes.append(text)
+    return notes
+
+
 def _limitations(  # noqa: PLR0913, PLR0917  # one fact per argument
     part: str,
     head_fit: dict[str, Any],
@@ -389,6 +461,10 @@ def _limitations(  # noqa: PLR0913, PLR0917  # one fact per argument
     ablation: dict[str, Any] | None,
     reports: dict[str, dict[str, Any]],
     outside: dict[str, Any] | None,
+    *,
+    rd_lag: int | None = None,
+    calibration: str | None = None,
+    significance: dict[str, Any] | None = None,
 ) -> list[str]:
     notes = [
         "Only the 1m direction-state task is evaluated here; 5m-1D, turn detection and the "
@@ -424,10 +500,18 @@ def _limitations(  # noqa: PLR0913, PLR0917  # one fact per argument
             + " The organisers define the actual availability moment of rd_value; if it comes "
             "later than the bar it belongs to, the honest figure is the ablation row of that lag."
         )
+    notes += _reading_notes(
+        reports, rd_lag=rd_lag, calibration=calibration, significance=significance
+    )
     model = reports.get("model")
     if model is not None:
         ece = model["reliability"]["ece"]
-        if ece > _ECE_NOTE:
+        if ece > _ECE_NOTE and calibration == "prior_shift":
+            notes.append(
+                f"The reported probabilities still have an expected calibration error of "
+                f"{ece:.3f} after the prior shift."
+            )
+        elif ece > _ECE_NOTE:
             notes.append(
                 f"Probabilities are poorly calibrated (ECE {ece:.3f}): the class weights of "
                 "training flatten the mean probabilities towards uniform, and temperature scaling "
@@ -524,11 +608,15 @@ def run_evaluation(  # noqa: PLR0915  # one linear pipeline; sections are separa
         msg = "the rule_based baseline artifact does not hold a RuleBasedDirection"
         raise DataValidationError(msg)
     predictions["rule_based"] = (_rule_predictions(rule, frames, symbols, ts), None, None)
+    rd_rule: RdMomentumRule | None = None
+    if "rd_value" in task.features.groups:
+        rd_rule = RdMomentumRule.from_labeler_config(labeler, lag=task.features.rd_lag_bars)
+        predictions["rule_rd"] = (_rd_rule_predictions(rd_rule, frames, symbols, ts), None, None)
     model_proba = np.asarray(out.model_proba, dtype=np.float64)
     predictions["model_raw"] = (classes[np.argmax(model_proba, axis=1)], model_proba, None)
     predictions["model"] = (
         np.asarray(out.labels, dtype=np.int8),
-        np.asarray(out.proba, dtype=np.float64),
+        np.asarray(out.reported()[0], dtype=np.float64),
         np.asarray(out.abstained, dtype=bool),
     )
 
@@ -553,7 +641,9 @@ def run_evaluation(  # noqa: PLR0915  # one linear pipeline; sections are separa
     }
     model_labels = predictions["model"][0]
     significance: dict[str, Any] = {}
-    for other in ("rule_based", "majority", "stratified", "model_raw"):
+    for other in ("rule_based", "rule_rd", "majority", "stratified", "model_raw"):
+        if other not in predictions:
+            continue
         diff = panel_paired_difference_ci(
             macro_f1,
             y,
@@ -581,7 +671,7 @@ def run_evaluation(  # noqa: PLR0915  # one linear pipeline; sections are separa
                 context[level], macro_f1, y, labels, min_size=_MIN_SEGMENT_ROWS
             ).to_dict()
             for name, (labels, _, _) in predictions.items()
-            if name in {"model", "rule_based", "majority"}
+            if name in {"model", "rule_based", "rule_rd", "majority"}
         }
     periods["symbol"] = {
         name: by_segment(
@@ -674,8 +764,17 @@ def run_evaluation(  # noqa: PLR0915  # one linear pipeline; sections are separa
         "ablation": ablation,
         "outside_universe": outside,
         "limitations": _limitations(
-            request.part, head_fit, int(len(matrix) - ev.size), ablation, reports, outside
+            request.part,
+            head_fit,
+            int(len(matrix) - ev.size),
+            ablation,
+            reports,
+            outside,
+            rd_lag=task.features.rd_lag_bars if "rd_value" in task.features.groups else None,
+            calibration=str(artifact.manifest.calibration.get("method")),
+            significance=significance,
         ),
+        "reference_rules": {} if rd_rule is None else {"rule_rd": rd_rule.params()},
     }
     return _write(request, report, prepared)
 

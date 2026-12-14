@@ -14,6 +14,8 @@ artifact written by :func:`make_baseline_artifact`.
   window ``(N, L, 6)`` in ``DS_COLUMNS`` order (the model has nothing else online), not features;
   ``input_kind == "windows"``. Arrays are converted to float64 (feed float64: float32 closes lose
   parity with the labeler).
+* :class:`RdMomentumRule` -- not an artifact: a parameter-free reading of ``rd_value`` (labeler
+  ``H`` and ``k``, the model's rd lag) that ``evaluate`` scores next to the baselines.
 
 Rule-based definition at window position ``i`` (``close`` only, ``lc = ln close``)::
 
@@ -81,7 +83,10 @@ BASELINE_MODEL_FILE: Final = MODEL_FILES[BASELINE_FORMAT]
 CLASS_CODES: Final[tuple[int, int, int]] = (-1, 0, 1)
 Kind = Literal["majority", "stratified", "rule_based"]
 _CLOSE: Final = DS_COLUMNS.index("close")
+_RD: Final = DS_COLUMNS.index("rd_value")
 _N_COLUMNS: Final = len(DS_COLUMNS)
+_MINUTE_MS: Final = 60_000
+_DAY_MS: Final = 86_400_000
 _BPS: Final = 1e-4
 _CHUNK_ROWS: Final = 1 << 15
 _SUM_TOL: Final = 1e-6
@@ -453,6 +458,74 @@ class RuleBasedDirection(_BaselineBase):
         except (TypeError, ConfigError) as exc:
             msg = f"rule_based: invalid params: {exc}"
             raise ArtifactError(msg) from exc
+
+
+class RdMomentumRule:
+    """Reference rule on ``rd_value``: no fitted state, no artifact; scored by ``evaluate``.
+
+    With ``e = L - 1 - lag`` (the newest rd row the model may read)::
+
+        move    = rd[e] - rd[e - H]
+        sigma   = std_ddof0(rd[x] - rd[x-1], x = 1..e, steps across 00:00 UTC left out)
+        BUY  if move >=  k * sigma * sqrt(H),   SELL if move <= -k * sigma * sqrt(H)
+
+    and NEUTRAL when ``sigma == 0`` or a UTC midnight (the rd reset) lies in ``(e - H, e]``. ``H``
+    and ``k`` are the labeler's; the deadband is in units of rd's own steps, because the scale of
+    rd differs between instruments. The rule shows what a transparent reading of rd gets, so the
+    model is not only compared with price rules. Rows of the window are minutes ending at
+    ``end_ts``; nothing after row ``e`` is read.
+    """
+
+    def __init__(
+        self, *, horizon: int, k: float, lag: int, window_length: int = LOOKBACK_STEPS
+    ) -> None:
+        if horizon < 1 or lag < 0 or k <= 0 or lag + horizon + 2 > window_length:
+            msg = (
+                f"rd rule needs horizon >= 1, lag >= 0, k > 0 and lag + horizon + 2 <= "
+                f"{window_length}; got horizon={horizon}, lag={lag}, k={k}"
+            )
+            raise ConfigError(msg)
+        self.horizon, self.k, self.lag, self.window_length = horizon, k, lag, window_length
+
+    @classmethod
+    def from_labeler_config(cls, config: DirectionStateLabelerConfig, *, lag: int) -> Self:
+        return cls(horizon=config.horizon, k=config.k, lag=lag)
+
+    def params(self) -> dict[str, Any]:
+        return {"horizon": self.horizon, "k": self.k, "lag": self.lag}
+
+    def predict_class(
+        self,
+        X: npt.NDArray[Any],  # noqa: N803  # sklearn convention
+        end_ts_ms: npt.NDArray[np.int64],
+    ) -> npt.NDArray[np.int8]:
+        """Hard classes ``(n,)`` of windows ``(n, L, 6)`` ending at ``end_ts_ms``."""
+        arr = np.asarray(X, dtype=np.float64)
+        ends = np.asarray(end_ts_ms, dtype=np.int64)
+        if arr.ndim != 3 or arr.shape[1:] != (self.window_length, _N_COLUMNS):  # noqa: PLR2004
+            msg = f"X must have shape (n, {self.window_length}, {_N_COLUMNS}), got {arr.shape}"
+            raise ValueError(msg)
+        if ends.shape != (arr.shape[0],):
+            msg = "end_ts_ms must hold one timestamp per window"
+            raise ValueError(msg)
+        e = self.window_length - 1 - self.lag
+        rd = arr[:, : e + 1, _RD]
+        if not np.isfinite(rd).all():
+            msg = "rd_value must be finite"
+            raise ValueError(msg)
+        offsets = (self.window_length - 1 - np.arange(e + 1)) * _MINUTE_MS
+        day = (ends[:, None] - offsets[None, :]) // _DAY_MS
+        crossing = np.diff(day, axis=1) != 0
+        steps = np.where(crossing, np.nan, np.diff(rd, axis=1))
+        counts = (~crossing).sum(axis=1)
+        mean = np.nansum(steps, axis=1) / np.maximum(counts, 1)
+        var = np.nansum((steps - mean[:, None]) ** 2, axis=1) / np.maximum(counts, 1)
+        band = self.k * np.sqrt(var) * math.sqrt(self.horizon)
+        move = rd[:, e] - rd[:, e - self.horizon]
+        clean = ~crossing[:, e - self.horizon :].any(axis=1) & (band > 0.0)
+        buy = clean & (move >= band)
+        sell = clean & (move <= -band)
+        return np.asarray(buy.astype(np.int8) - sell.astype(np.int8), dtype=np.int8)
 
 
 def load_baseline(data: bytes) -> MajorityBaseline | StratifiedRandomBaseline | RuleBasedDirection:

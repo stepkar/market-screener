@@ -63,7 +63,10 @@ class PostprocessOutput:
 
     ``proba`` is the smoothed end-of-window distribution the decision is made on; ``last_proba``
     the calibrated, unsmoothed one of the window end; ``model_proba`` the uncalibrated model output
-    at the window end (filled by ``DirectionHead``, ``None`` from ``Postprocessor.apply``).
+    at the window end. ``served_proba`` / ``served_confidence`` are what the service reports: the
+    calibrator's ``output`` of ``proba`` and its value at the chosen label (equal to ``proba`` /
+    ``confidence`` unless the calibrator is ``prior_shift``). The three are filled by
+    ``DirectionHead`` (``None`` from ``Postprocessor.apply``).
     """
 
     labels: npt.NDArray[np.int8]
@@ -74,6 +77,14 @@ class PostprocessOutput:
     abstained: npt.NDArray[np.bool_]
     unconfirmed: npt.NDArray[np.bool_]
     model_proba: npt.NDArray[np.float64] | None = None
+    served_proba: npt.NDArray[np.float64] | None = None
+    served_confidence: npt.NDArray[np.float64] | None = None
+
+    def reported(self) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
+        """``(probabilities, confidence)`` to report: the served ones when present."""
+        if self.served_proba is None or self.served_confidence is None:
+            return self.proba, self.confidence
+        return self.served_proba, self.served_confidence
 
     def __len__(self) -> int:
         return int(self.labels.shape[0])

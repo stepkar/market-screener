@@ -556,7 +556,7 @@
       "description": "last rd_value (lagged by rd_lag_bars)",
       "dtype": "float32",
       "group": "rd_value",
-      "lookback": 1,
+      "lookback": 6,
       "name": "rd_last",
       "uses_end_timestamp": false
     },
@@ -567,7 +567,7 @@
       "description": "z-score of the last masked-cumulative rd level within the window",
       "dtype": "float32",
       "group": "rd_value",
-      "lookback": 48,
+      "lookback": 53,
       "name": "rd_level_z",
       "uses_end_timestamp": false
     },
@@ -578,7 +578,7 @@
       "description": "rd change over 1 bars (00:00 UTC step masked) / (step std * sqrt(1))",
       "dtype": "float32",
       "group": "rd_value",
-      "lookback": 48,
+      "lookback": 53,
       "name": "rd_diff_1_z",
       "uses_end_timestamp": false
     },
@@ -589,7 +589,7 @@
       "description": "rd change over 5 bars (00:00 UTC step masked) / (step std * sqrt(5))",
       "dtype": "float32",
       "group": "rd_value",
-      "lookback": 48,
+      "lookback": 53,
       "name": "rd_diff_5_z",
       "uses_end_timestamp": false
     },
@@ -600,7 +600,7 @@
       "description": "rd change over 10 bars (00:00 UTC step masked) / (step std * sqrt(10))",
       "dtype": "float32",
       "group": "rd_value",
-      "lookback": 48,
+      "lookback": 53,
       "name": "rd_diff_10_z",
       "uses_end_timestamp": false
     },
@@ -611,7 +611,7 @@
       "description": "OLS slope of the masked-cumulative rd level over the window / step std",
       "dtype": "float32",
       "group": "rd_value",
-      "lookback": 48,
+      "lookback": 53,
       "name": "rd_slope_z",
       "uses_end_timestamp": false
     },
@@ -622,7 +622,7 @@
       "description": "position of the last rd level in the window range (0.5 when the range is 0)",
       "dtype": "float32",
       "group": "rd_value",
-      "lookback": 48,
+      "lookback": 53,
       "name": "rd_range_pos",
       "uses_end_timestamp": false
     },
@@ -634,7 +634,7 @@
       "description": "correlation of the masked rd step and the 1-bar log return",
       "dtype": "float32",
       "group": "rd_value",
-      "lookback": 48,
+      "lookback": 53,
       "name": "rd_ret_corr",
       "uses_end_timestamp": false
     },
@@ -652,7 +652,7 @@
       "description": "min(L_f, minutes since 00:00 UTC of the last rd row + 1) / L_f",
       "dtype": "float32",
       "group": "rd_value",
-      "lookback": 1,
+      "lookback": 6,
       "name": "rd_rows_since_reset",
       "uses_end_timestamp": true
     }
@@ -680,18 +680,18 @@
     "volume"
   ],
   "lookback": 48,
-  "math_fingerprint": "b105ca313d2ec4ea52116debb39c67682c4acc2a54cbde77bdb84c8bac00cfb3",
-  "min_window_rows": 48,
+  "math_fingerprint": "5e6ddffa11e6771574ad7421b5d790b915b7aeda6e052a9db9a8a6aeacf04816",
+  "min_window_rows": 53,
   "n_features": 56,
-  "rd_lag_bars": 0,
+  "rd_lag_bars": 5,
   "rd_midnight_mask": {
     "day_ms": 86400000,
     "masked_row": "ts % day_ms == 0",
     "step_ms": 60000
   },
-  "schema_hash": "9ad830dc54ea45d69cd81ab5fa7953426bd21e9fb435ffc1b2ce177b8dafeb7c",
+  "schema_hash": "000adcb66a169088abfc37dabbfd721eaf0466c6bb96103e6377e97938403d1e",
   "schema_version": 1,
   "timeframe": "1m",
-  "version": "v1",
+  "version": "v2",
   "window_size": 64
 }

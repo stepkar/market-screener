@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from ms_trend.core.config import FeatureSetConfig, load_config
+from ms_trend.core.config import FeatureSetConfig, TaskConfig, load_config
 from ms_trend.core.errors import DataValidationError
 from ms_trend.core.types import DS_COLUMNS, FORBIDDEN_MODEL_INPUTS, LOOKBACK_STEPS
 from ms_trend.features import window
@@ -27,6 +27,8 @@ from ms_trend.features.window import GROUP_ORDER, feature_names
 ROOT = Path(__file__).resolve().parents[3]
 COMMITTED = ROOT / "manifests" / "feature-schema.json"
 CONFIG = ROOT / "configs" / "features" / "window_v1.yaml"
+MODEL_CONFIG = ROOT / "configs" / "models" / "direction_1m.yaml"
+MODEL_FEATURES = ROOT / "configs" / "features" / "window_v1_rdlag5.yaml"
 
 
 def test_schema_describes_the_feature_set() -> None:
@@ -99,9 +101,16 @@ def test_group_order_in_the_config_does_not_change_the_schema() -> None:
     assert build_feature_schema(a) == build_feature_schema(b)
 
 
-def test_committed_schema_matches_the_code() -> None:
-    assert COMMITTED.read_text(encoding="utf-8") == feature_schema_json(build_feature_schema())
-    assert read_feature_schema(COMMITTED)["schema_hash"] == build_feature_schema()["schema_hash"]
+def test_committed_schema_is_the_one_of_the_direction_model() -> None:
+    features = load_config(MODEL_CONFIG, TaskConfig).features
+    assert COMMITTED.read_text(encoding="utf-8") == feature_schema_json(
+        build_feature_schema(features)
+    )
+    assert (
+        read_feature_schema(COMMITTED)["schema_hash"]
+        == build_feature_schema(features)["schema_hash"]
+    )
+    assert features == load_config(MODEL_FEATURES, FeatureSetConfig)
 
 
 def test_write_is_idempotent_and_atomic(tmp_path: Path) -> None:

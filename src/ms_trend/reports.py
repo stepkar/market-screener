@@ -27,10 +27,11 @@ _LABEL: Final = {
     "majority": "majority",
     "stratified": "stratified random",
     "rule_based": "rule-based (causal labeler mirror)",
+    "rule_rd": "rd rule (rd move over H bars, model's rd lag)",
     "model_raw": "model, raw argmax",
     "model": "model, full head",
 }
-_ORDER: Final = ("majority", "stratified", "rule_based", "model_raw", "model")
+_ORDER: Final = ("majority", "stratified", "rule_based", "rule_rd", "model_raw", "model")
 _REPRODUCE: Final = "make reproduce-part1"
 _REFERENCE: Final = "reference"
 RD_KEPT_MIN: Final = 0.5
@@ -186,7 +187,9 @@ def _comparison_section(report: dict[str, Any]) -> str:
         f"calendar blocks with all instruments of a block together (seed {boot['seed']}). "
         "`model, raw argmax` is the uncalibrated model without smoothing or thresholds; "
         "`model, full head` adds calibration, smoothing, the confidence threshold and "
-        "confirmation. Log-loss of the rule-based baseline is undefined (hard classes).\n\n"
+        "confirmation. Log-loss of the rule-based baseline and the rd rule is undefined "
+        "(hard classes); the log-loss, ECE and reliability of the full head are those of the "
+        "probabilities it reports.\n\n"
         "Paired difference of macro-F1 (same resamples):\n\n"
         + _table(["difference", "point", "95% CI", "verdict"], diffs)
         + "\n"
@@ -275,7 +278,7 @@ def _segments(block: dict[str, Any], names: Sequence[str]) -> str:
 
 def _periods_section(report: dict[str, Any]) -> str:
     periods = report["periods"]
-    names = [n for n in ("majority", "rule_based", "model") if n in periods["day"]]
+    names = [n for n in ("majority", "rule_based", "rule_rd", "model") if n in periods["day"]]
     parts = ["## 7. By period\n\nMacro-F1 (rows) per segment.\n"]
     for key, title in (
         ("day", "UTC day"),

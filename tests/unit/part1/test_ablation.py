@@ -60,9 +60,10 @@ def test_variant_task_versions_and_params() -> None:
     no_rd = variant_task(base, by_name["no_rd"])
     assert "rd_value" not in no_rd.features.groups
     assert no_rd.features.version != base.features.version
-    lag5 = variant_task(base, by_name["rd_lag_5"])
-    assert lag5.features.rd_lag_bars == 5
-    assert lag5.features.version not in {base.features.version, no_rd.features.version}
+    other = 0 if base.features.rd_lag_bars else 5
+    lagged = variant_task(base, by_name[f"rd_lag_{other}"])
+    assert lagged.features.rd_lag_bars == other
+    assert lagged.features.version not in {base.features.version, no_rd.features.version}
     logreg = variant_task(base, by_name["logreg"])
     assert logreg.model.kind == "logreg"
     assert set(logreg.model.params) == {"seed"}

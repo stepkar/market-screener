@@ -50,7 +50,8 @@ docker-up: ## Build and start docker compose
 docker-down: ## Stop docker compose
 	docker compose -f deployment/docker-compose.yml down
 
-reproduce-part1: ## Reproduce part 1 from RAW_DIR (split must be frozen); FIXTURES=1 runs on fixtures in build/
+reproduce-part1: ## Reproduce part 1 from RAW_DIR (split must be frozen); FIXTURES=1 runs on fixtures in a fresh build/reproduce-part1
+	$(if $(FIXTURES),rm -rf build/reproduce-part1)
 	uv run ms-trend reproduce part1 --raw-dir $(RAW_DIR) $(if $(FIXTURES),--fixtures)
 
 reproduce-part2: ## Reproduce part 2 (stub)

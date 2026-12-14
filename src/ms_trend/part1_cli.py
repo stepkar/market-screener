@@ -137,8 +137,12 @@ def train_command(  # noqa: PLR0913, PLR0917  # one CLI option per parameter
         dt.datetime | None, typer.Option(help="Artifact creation time (UTC); default now.")
     ] = None,
     calibration: Annotated[
-        str, typer.Option(help="temperature | isotonic | identity.")
-    ] = "temperature",
+        str,
+        typer.Option(
+            help="prior_shift (temperature decision, prior-shifted reported probabilities) | "
+            "temperature | isotonic | identity."
+        ),
+    ] = "prior_shift",
 ) -> None:
     """Train the direction model and its baselines on train/val; write artifacts and a run log."""
     try:

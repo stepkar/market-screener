@@ -66,7 +66,7 @@ class TrainRequest:
     require_frozen: bool = False
     created_at: dt.datetime | None = None
     dataset_manifest: Path | None = None
-    calibration: str = "temperature"
+    calibration: str = "prior_shift"
 
 
 @dataclass(frozen=True, eq=False)

@@ -12,6 +12,15 @@ calibrated probabilities of the same shape. Three methods exist:
 * ``isotonic`` - one monotone curve per class (equal-count bins, pool-adjacent-violators,
   linear interpolation between the knots), then the rows are renormalised. Per-class curves differ,
   so the argmax CAN change; ``CalibrationReport.argmax_changed_share`` says how often.
+* ``prior_shift`` - two maps. ``apply`` is the temperature map above: the decision of the
+  post-processing is made on it, so the classes stay tuned for macro-F1. ``output`` maps the
+  post-processed (smoothed) distribution to the probabilities the service reports:
+  ``softmax(log(p) / T_out + b)`` with one bias per class (``b`` of NEUTRAL is 0). The bias moves
+  the class priors back from the class-weighted training to the label shares, so the reported
+  probabilities are frequencies, and a BUY/SELL decision may come with a probability below that of
+  NEUTRAL. ``fit_output_map`` finds ``(T_out, b)`` by minimising the (convex) log-loss.
+
+Every other method reports the decision distribution itself (``output`` is the identity).
 
 Nothing is stored but numbers: ``to_json`` gives plain floats, which round-trip exactly through
 ``json`` (shortest ``repr``), and ``load_calibrator`` is strict about keys, types and ranges.
@@ -46,8 +55,11 @@ if TYPE_CHECKING:
     import numpy.typing as npt
     from pydantic import JsonValue
 
-Method = Literal["identity", "temperature", "isotonic"]
+Method = Literal["identity", "temperature", "isotonic", "prior_shift"]
 METHODS: Final[tuple[str, ...]] = ("identity", "temperature", "isotonic")
+"""Methods ``fit_calibrator`` fits; ``prior_shift`` is assembled by ``models/tuning.py``."""
+HEAD_METHODS: Final[tuple[str, ...]] = (*METHODS, "prior_shift")
+MAX_OUTPUT_BIAS: Final = 20.0
 CLASS_CODES: Final[tuple[int, ...]] = tuple(int(c) for c in sorted(DirectionState))
 N_CLASSES: Final = len(CLASS_CODES)
 PROB_FLOOR: Final = 1e-12
@@ -63,6 +75,7 @@ MIN_GAIN: Final = 1e-9
 _IDENTITY_KEYS: Final = frozenset({"method"})
 _TEMPERATURE_KEYS: Final = frozenset({"method", "temperature"})
 _ISOTONIC_KEYS: Final = frozenset({"method", "classes", "x", "y"})
+_PRIOR_SHIFT_KEYS: Final = frozenset({"method", "temperature", "output_temperature", "output_bias"})
 
 
 def _as_proba(proba: object) -> npt.NDArray[np.float64]:
@@ -124,6 +137,19 @@ class Calibrator(ABC):
     def to_json(self) -> dict[str, JsonValue]:
         """The calibrator as ``calibrator.json`` content."""
 
+    def output(self, proba: object) -> npt.NDArray[np.float64]:
+        """Reported probabilities for the post-processed ``(n, 3)`` distribution (here: itself)."""
+        return _as_proba(proba)
+
+
+def _check_temperature(t: object, name: str) -> None:
+    if isinstance(t, bool) or not isinstance(t, float) or not math.isfinite(t):
+        msg = f"{name} must be a finite float, got {t!r}"
+        raise DataValidationError(msg)
+    if not MIN_TEMPERATURE <= t <= MAX_TEMPERATURE:
+        msg = f"{name} must be in [{MIN_TEMPERATURE}, {MAX_TEMPERATURE}], got {t!r}"
+        raise DataValidationError(msg)
+
 
 @dataclass(frozen=True)
 class IdentityCalibrator(Calibrator):
@@ -146,13 +172,7 @@ class TemperatureCalibrator(Calibrator):
     method: Method = "temperature"
 
     def __post_init__(self) -> None:
-        t = self.temperature
-        if isinstance(t, bool) or not isinstance(t, float) or not math.isfinite(t):
-            msg = f"temperature must be a finite float, got {t!r}"
-            raise DataValidationError(msg)
-        if not MIN_TEMPERATURE <= t <= MAX_TEMPERATURE:
-            msg = f"temperature must be in [{MIN_TEMPERATURE}, {MAX_TEMPERATURE}], got {t!r}"
-            raise DataValidationError(msg)
+        _check_temperature(self.temperature, "temperature")
 
     def apply(self, proba: object) -> npt.NDArray[np.float64]:
         logits = np.log(np.clip(_as_proba(proba), PROB_FLOOR, 1.0))
@@ -160,6 +180,48 @@ class TemperatureCalibrator(Calibrator):
 
     def to_json(self) -> dict[str, JsonValue]:
         return {"method": "temperature", "temperature": self.temperature}
+
+
+@dataclass(frozen=True)
+class PriorShiftCalibrator(Calibrator):
+    """Temperature for the decision; ``softmax(log(p) / T_out + b)`` for the reported output."""
+
+    temperature: float
+    output_temperature: float
+    output_bias: tuple[float, float, float]
+    method: Method = "prior_shift"
+
+    def __post_init__(self) -> None:
+        _check_temperature(self.temperature, "temperature")
+        _check_temperature(self.output_temperature, "output_temperature")
+        bias = self.output_bias
+        if (
+            not isinstance(bias, tuple)
+            or len(bias) != N_CLASSES
+            or not all(isinstance(b, float) and math.isfinite(b) for b in bias)
+        ):
+            msg = f"output_bias must be {N_CLASSES} finite floats, got {bias!r}"
+            raise DataValidationError(msg)
+        if bias[CLASS_CODES.index(0)] != 0.0 or max(abs(b) for b in bias) > MAX_OUTPUT_BIAS:
+            msg = f"output_bias must be 0 for NEUTRAL and within ±{MAX_OUTPUT_BIAS}, got {bias!r}"
+            raise DataValidationError(msg)
+
+    def apply(self, proba: object) -> npt.NDArray[np.float64]:
+        logits = np.log(np.clip(_as_proba(proba), PROB_FLOOR, 1.0))
+        return _softmax(logits / self.temperature)
+
+    def output(self, proba: object) -> npt.NDArray[np.float64]:
+        logits = np.log(np.clip(_as_proba(proba), PROB_FLOOR, 1.0))
+        bias = np.asarray(self.output_bias, dtype=np.float64)
+        return _softmax(logits / self.output_temperature + bias[None, :])
+
+    def to_json(self) -> dict[str, JsonValue]:
+        return {
+            "method": "prior_shift",
+            "temperature": self.temperature,
+            "output_temperature": self.output_temperature,
+            "output_bias": list(self.output_bias),
+        }
 
 
 @dataclass(frozen=True)
@@ -401,6 +463,114 @@ def fit_calibrator(
     return fitted, report
 
 
+@dataclass(frozen=True)
+class OutputMapReport:
+    """Fit of the reported-probability map on its own rows."""
+
+    n: int
+    output_temperature: float
+    output_bias: tuple[float, float, float]
+    log_loss_before: float
+    log_loss_after: float
+    improved: bool
+    mean_before: tuple[float, ...]
+    mean_after: tuple[float, ...]
+    label_share: tuple[float, ...]
+
+    def to_json(self) -> dict[str, JsonValue]:
+        return {
+            "n": self.n,
+            "output_temperature": self.output_temperature,
+            "output_bias": list(self.output_bias),
+            "log_loss_before": self.log_loss_before,
+            "log_loss_after": self.log_loss_after,
+            "improved": self.improved,
+            "mean_before": list(self.mean_before),
+            "mean_after": list(self.mean_after),
+            "label_share": list(self.label_share),
+        }
+
+
+def _output_nll(
+    theta: npt.NDArray[np.float64],
+    logits: npt.NDArray[np.float64],
+    onehot: npt.NDArray[np.float64],
+    free: npt.NDArray[np.intp],
+) -> tuple[float, npt.NDArray[np.float64]]:
+    bias = np.zeros(N_CLASSES)
+    bias[free] = theta[1:]
+    z = logits * theta[0] + bias
+    top = z.max(axis=1, keepdims=True)
+    e = np.exp(z - top)
+    total = e.sum(axis=1, keepdims=True)
+    nll = float((top[:, 0] + np.log(total[:, 0]) - (z * onehot).sum(axis=1)).mean())
+    resid = (e / total - onehot) / z.shape[0]
+    grad = np.concatenate(([float((resid * logits).sum())], resid.sum(axis=0)[free]))
+    return nll, grad
+
+
+def fit_output_map(
+    proba: object, y: object
+) -> tuple[float, tuple[float, float, float], OutputMapReport]:
+    """``(T_out, bias, report)`` of ``softmax(log(p) / T_out + bias)`` on ``proba`` and ``y``.
+
+    The log-loss is convex in ``(1 / T_out, bias)``; L-BFGS-B from ``(1, 0)`` is deterministic.
+    If the fit does not lower the log-loss of these rows the map is the identity (``T_out = 1``,
+    ``bias = 0``).
+    """
+    from scipy.optimize import minimize  # noqa: PLC0415  # scipy is heavy; only training needs it
+
+    p = _normalised(_as_proba(proba))
+    labels = np.asarray(y)
+    if labels.ndim != 1 or labels.shape[0] != p.shape[0] or labels.dtype.kind not in "iu":
+        msg = f"y must be {p.shape[0]} integer codes, got shape {labels.shape} of {labels.dtype}"
+        raise DataValidationError(msg)
+    if not np.isin(labels, CLASS_CODES).all():
+        msg = f"labels must be in {CLASS_CODES}"
+        raise DataValidationError(msg)
+    if p.shape[0] < MIN_FIT_ROWS:
+        msg = f"the output map needs at least {MIN_FIT_ROWS} rows, got {p.shape[0]}"
+        raise DataValidationError(msg)
+    index = labels.astype(np.int64) - CLASS_CODES[0]
+    onehot = np.eye(N_CLASSES)[index]
+    logits = np.log(np.clip(p, PROB_FLOOR, 1.0))
+    free = np.asarray([c for c in range(N_CLASSES) if CLASS_CODES[c] != 0], dtype=np.intp)
+    bounds = [(1.0 / MAX_TEMPERATURE, 1.0 / MIN_TEMPERATURE)] + [
+        (-MAX_OUTPUT_BIAS, MAX_OUTPUT_BIAS)
+    ] * free.size
+    result = minimize(
+        _output_nll,
+        np.concatenate(([1.0], np.zeros(free.size))),
+        args=(logits, onehot, free),
+        jac=True,
+        method="L-BFGS-B",
+        bounds=bounds,
+    )
+    before = log_loss_of(p, labels)
+    t_out = float(min(max(1.0 / float(result.x[0]), MIN_TEMPERATURE), MAX_TEMPERATURE))
+    bias_full = np.zeros(N_CLASSES)
+    bias_full[free] = result.x[1:]
+    bias = (float(bias_full[0]), float(bias_full[1]), float(bias_full[2]))
+    fitted = PriorShiftCalibrator(1.0, t_out, bias)
+    after = log_loss_of(fitted.output(p), labels)
+    improved = after < before - MIN_GAIN
+    if not improved:
+        t_out, bias, after = 1.0, (0.0, 0.0, 0.0), before
+        fitted = PriorShiftCalibrator(1.0, t_out, bias)
+    report = OutputMapReport(
+        n=int(p.shape[0]),
+        output_temperature=t_out,
+        output_bias=bias,
+        log_loss_before=before,
+        log_loss_after=after,
+        improved=improved,
+        mean_before=tuple(float(v) for v in p.mean(axis=0)),
+        mean_after=tuple(float(v) for v in fitted.output(p).mean(axis=0)),
+        label_share=tuple(float(v) for v in np.bincount(index, minlength=N_CLASSES) / index.size),
+    )
+    return t_out, bias, report
+
+
 def _number(value: object, name: str) -> float:
     if isinstance(value, bool) or not isinstance(value, int | float):
         msg = f"calibrator {name} must be a number, got {value!r}"
@@ -442,6 +612,17 @@ def load_calibrator(document: Mapping[str, object]) -> Calibrator:
                 msg = f"calibrator classes must be {list(CLASS_CODES)}"
                 raise ArtifactError(msg)
             return IsotonicCalibrator(x=_curves(document["x"], "x"), y=_curves(document["y"], "y"))
+        if method == "prior_shift" and keys == _PRIOR_SHIFT_KEYS:
+            bias = document["output_bias"]
+            if not isinstance(bias, list) or len(bias) != N_CLASSES:
+                msg = f"calibrator output_bias must be a list of {N_CLASSES} numbers"
+                raise ArtifactError(msg)
+            b0, b1, b2 = (_number(v, "output_bias") for v in bias)
+            return PriorShiftCalibrator(
+                temperature=_number(document["temperature"], "temperature"),
+                output_temperature=_number(document["output_temperature"], "output_temperature"),
+                output_bias=(b0, b1, b2),
+            )
     except DataValidationError as exc:
         msg = f"calibrator.json: {exc}"
         raise ArtifactError(msg) from exc

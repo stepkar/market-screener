@@ -13,8 +13,10 @@ from ms_trend.models.calibration import (
     CLASS_CODES,
     IdentityCalibrator,
     IsotonicCalibrator,
+    PriorShiftCalibrator,
     TemperatureCalibrator,
     fit_calibrator,
+    fit_output_map,
     load_calibrator,
     log_loss_of,
 )
@@ -251,3 +253,121 @@ def test_rows_with_no_mass_are_refused() -> None:
     for calibrator in (IdentityCalibrator(), TemperatureCalibrator(1.2)):
         with pytest.raises(DataValidationError, match="positive sum"):
             calibrator.apply(zero)
+
+
+def _flattened(n: int = 6000, seed: int = 1) -> tuple[Array, Array]:
+    """Scores pulled towards uniform, as class weights do; labels ~70% NEUTRAL."""
+    rng = np.random.default_rng(seed)
+    y = rng.choice(CLASS_CODES, size=n, p=[0.15, 0.7, 0.15]).astype(np.int8)
+    logits = rng.normal(scale=0.5, size=(n, 3))
+    logits[np.arange(n), y.astype(np.int64) + 1] += 0.8
+    return _softmax(logits), y
+
+
+def test_prior_shift_decides_with_temperature_and_reports_the_output_map() -> None:
+    cal = PriorShiftCalibrator(2.0, 1.5, (-0.7, 0.0, -0.4))
+    p, _ = _overconfident(n=50)
+    assert np.allclose(cal.apply(p), TemperatureCalibrator(2.0).apply(p))
+    logits = np.log(p) / 1.5 + np.array([-0.7, 0.0, -0.4])
+    assert np.allclose(cal.output(p), _softmax(logits))
+    assert np.allclose(cal.output(p).sum(axis=1), 1.0)
+    for other in (IdentityCalibrator(), TemperatureCalibrator(2.0)):
+        assert np.allclose(other.output(p), p)
+
+
+def test_prior_shift_round_trip_is_exact() -> None:
+    cal = PriorShiftCalibrator(1.3, 4.0, (-1.25, 0.0, 0.5))
+    again = _round_trip(cal)
+    assert again == cal
+    assert again.to_json() == {
+        "method": "prior_shift",
+        "temperature": 1.3,
+        "output_temperature": 4.0,
+        "output_bias": [-1.25, 0.0, 0.5],
+    }
+
+
+@pytest.mark.parametrize(
+    "bias",
+    [(0.0, 0.1, 0.0), (-21.0, 0.0, 0.0), (float("nan"), 0.0, 0.0), (1, 0.0, 0.0)],
+)
+def test_prior_shift_rejects_bad_bias(bias: Any) -> None:
+    with pytest.raises(DataValidationError):
+        PriorShiftCalibrator(1.0, 1.0, bias)
+
+
+@pytest.mark.parametrize(
+    "document",
+    [
+        {"method": "prior_shift", "temperature": 1.0, "output_temperature": 1.0},
+        {
+            "method": "prior_shift",
+            "temperature": 1.0,
+            "output_temperature": 1.0,
+            "output_bias": [0.0, 0.0],
+        },
+        {
+            "method": "prior_shift",
+            "temperature": 1.0,
+            "output_temperature": 0.0,
+            "output_bias": [0.0, 0.0, 0.0],
+        },
+        {
+            "method": "prior_shift",
+            "temperature": 1.0,
+            "output_temperature": 1.0,
+            "output_bias": [0.0, 1.0, 0.0],
+        },
+        {
+            "method": "prior_shift",
+            "temperature": 1.0,
+            "output_temperature": 1.0,
+            "output_bias": [0.0, 0.0, 0.0],
+            "extra": 1,
+        },
+    ],
+)
+def test_loader_rejects_bad_prior_shift(document: dict[str, Any]) -> None:
+    with pytest.raises(ArtifactError):
+        load_calibrator(document)
+
+
+def test_output_map_moves_mean_probabilities_to_label_shares() -> None:
+    p, y = _flattened()
+    t_out, bias, report = fit_output_map(p, y)
+    assert report.improved
+    assert report.log_loss_after < report.log_loss_before
+    assert bias[1] == 0.0
+    assert (report.output_temperature, report.output_bias) == (t_out, bias)
+    share = np.asarray(report.label_share)
+    gap_before = np.abs(np.asarray(report.mean_before) - share).max()
+    gap_after = np.abs(np.asarray(report.mean_after) - share).max()
+    assert gap_after < 0.01 < gap_before
+    out = PriorShiftCalibrator(1.0, t_out, bias).output(p)
+    assert np.allclose(out.mean(axis=0), report.mean_after)
+    assert report.to_json()["n"] == p.shape[0]
+    again = fit_output_map(p, y)
+    assert again[:2] == (t_out, bias)
+
+
+def test_output_map_of_calibrated_scores_stays_identity() -> None:
+    rng = np.random.default_rng(3)
+    truth = _softmax(rng.normal(scale=1.5, size=(4000, 3)))
+    y = np.array([rng.choice(CLASS_CODES, p=row) for row in truth], dtype=np.int8)
+    t_out, bias, report = fit_output_map(truth, y)
+    if not report.improved:
+        assert (t_out, bias) == (1.0, (0.0, 0.0, 0.0))
+    assert abs(t_out - 1.0) < 0.1
+    assert max(abs(b) for b in bias) < 0.1
+
+
+def test_output_map_validates_inputs() -> None:
+    p, y = _flattened(n=100)
+    with pytest.raises(DataValidationError):
+        fit_output_map(p, y[:-1])
+    with pytest.raises(DataValidationError):
+        fit_output_map(p, y.astype(np.float64))
+    with pytest.raises(DataValidationError):
+        fit_output_map(p, np.full(100, 2, dtype=np.int8))
+    with pytest.raises(DataValidationError):
+        fit_output_map(p[:5], y[:5])

@@ -867,7 +867,8 @@ class Pipeline:
             np.array([window_end_ts_ms], dtype=np.int64),
             timings=timings,
         )
-        row = np.asarray(out.proba[0], dtype=np.float64)
+        reported, confidence = out.reported()
+        row = np.asarray(reported[0], dtype=np.float64)
         if (
             row.shape != (len(_DIRECTION_CODES),)
             or not bool(np.isfinite(row).all())
@@ -882,7 +883,7 @@ class Pipeline:
             task=task,
             label=task.classes(int(out.labels[0])),
             probabilities={name: float(p) for name, p in zip(names, row, strict=True)},
-            confidence=float(np.clip(out.confidence[0], 0.0, 1.0)),
+            confidence=float(np.clip(confidence[0], 0.0, 1.0)),
             abstained=bool(out.abstained[0]),
             raw_label=task.classes(int(out.raw_labels[0])),
         )

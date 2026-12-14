@@ -33,7 +33,7 @@ if TYPE_CHECKING:
 
     from .conftest import Part1
 
-MODELS = ("majority", "stratified", "rule_based", "model_raw", "model")
+MODELS = ("majority", "stratified", "rule_based", "rule_rd", "model_raw", "model")
 
 
 def _final(part1: Part1, tmp: Path, *extra: str) -> tuple[int, str]:
@@ -64,6 +64,14 @@ def test_every_predictor_scores_the_same_rows(part1: Part1, tmp_path: Path) -> N
         assert report["models"][name]["classification"]["n"] == scored, name
         assert report["models"][name]["classification"]["macro_f1"] > 0, name
     assert report["baselines"].keys() == {"majority", "stratified", "rule_based"}
+    assert report["reference_rules"] == {"rule_rd": {"horizon": 15, "k": 0.5, "lag": 5}}
+    assert "model_minus_rule_rd" in report["significance"]
+    notes = " ".join(report["limitations"])
+    assert "rd_lag_bars=5" in notes
+    assert "Labels and probabilities are separate outputs" in notes
+    assert "model - rule_rd" in notes
+    model = report["models"]["model"]["classification"]
+    assert model["log_loss"] < report["models"]["model_raw"]["classification"]["log_loss"]
 
 
 def test_dev_reports_never_replace_final_ones(part1: Part1, tmp_path: Path) -> None:
@@ -75,7 +83,10 @@ def test_dev_reports_never_replace_final_ones(part1: Part1, tmp_path: Path) -> N
         "dev/evaluation-direction_state-1m.md",
         "dev/model-card.md",
     }
-    assert "DEVELOPMENT" in (tmp_path / "reports/dev/evaluation.md").read_text(encoding="utf-8")
+    text = (tmp_path / "reports/dev/evaluation.md").read_text(encoding="utf-8")
+    assert "DEVELOPMENT" in text
+    assert "rd rule (rd move over H bars, model's rd lag)" in text
+    assert "model - rule_rd" in text
     assert not (tmp_path / "reports/evaluation.md").exists()
 
 

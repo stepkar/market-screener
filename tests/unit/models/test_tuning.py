@@ -15,6 +15,7 @@ from ms_trend.core.config import FeatureSetConfig, ModelSpec
 from ms_trend.core.errors import DataValidationError, LeakageError
 from ms_trend.data.splits import Boundaries, Selection, SplitResult
 from ms_trend.models.artifact import canonical_json_sha256, load_artifact
+from ms_trend.models.calibration import PriorShiftCalibrator, TemperatureCalibrator
 from ms_trend.models.dataset import DirectionMatrix
 from ms_trend.models.direction_head import DirectionHead
 from ms_trend.models.export import write_direction_artifact
@@ -587,3 +588,34 @@ def test_the_tune_log_loss_flag_follows_the_numbers(fit: HeadFit) -> None:
     assert bool(calibration["note_tune"]) == worse
     if worse:
         assert "worse" in calibration["note_tune"]
+
+
+def test_prior_shift_keeps_the_decision_and_fits_the_output_map(
+    direction_matrix: DirectionMatrix,
+    direction_split: SplitResult,
+    model: LogRegDirection,
+    feature_config: FeatureSetConfig,
+    fit: HeadFit,
+) -> None:
+    shifted = fit_head(
+        direction_matrix,
+        direction_split,
+        model,
+        feature_config,
+        horizon=HORIZON,
+        method="prior_shift",
+        **GRID,
+    )
+    assert isinstance(fit.calibrator, TemperatureCalibrator)
+    assert isinstance(shifted.calibrator, PriorShiftCalibrator)
+    assert shifted.calibrator.temperature == fit.calibrator.temperature
+    assert shifted.postprocessor == fit.postprocessor
+    assert shifted.report["postprocess"] == fit.report["postprocess"]
+    calibration = _section(shifted, "calibration")
+    assert calibration["method"] == "prior_shift"
+    output_map: Any = calibration["output_map"]
+    assert output_map["output_temperature"] == shifted.calibrator.output_temperature
+    assert output_map["output_bias"] == list(shifted.calibrator.output_bias)
+    assert output_map["log_loss_after"] <= output_map["log_loss_before"]
+    assert {"log_loss_tune_before", "log_loss_tune_after"} <= set(output_map)
+    assert shifted.report["parts"] == fit.report["parts"]

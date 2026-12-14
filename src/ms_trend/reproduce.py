@@ -12,6 +12,8 @@ run with its message.
   frozen and committed (``split freeze --check``); this command never freezes it.
 * ``--fixtures``: copies ``fixtures/raw/sample_minutes.csv`` into the scratch ``--workdir``, freezes
   the fixture split there, and also runs ``evaluate --final`` against a journal in the workdir.
+  A workdir left from other configs fails on its frozen split; ``make reproduce-part1 FIXTURES=1``
+  removes it first.
 """
 
 from __future__ import annotations
@@ -36,6 +38,7 @@ if TYPE_CHECKING:
 
 CONFIG: Final = Path("configs/models/direction_1m.yaml")
 LABELER: Final = Path("configs/labels/direction_state/1m.yaml")
+FEATURES: Final = Path("configs/features/window_v1_rdlag5.yaml")
 SPLIT_REAL: Final = Path("configs/split.yaml")
 SPLIT_FIXTURES: Final = Path("configs/split.fixtures.yaml")
 FIXTURE_CSV: Final = Path("fixtures/raw/sample_minutes.csv")
@@ -190,7 +193,7 @@ def run_reproduce_part1(*, raw_dir: Path, workdir: Path | None, fixtures: bool) 
     )
     step(
         [
-            *["features", "build", "--tf", "1m", "--config", "configs/features/window_v1.yaml"],
+            *["features", "build", "--tf", "1m", "--config", str(FEATURES)],
             *["--clean-dir", str(clean_dir), "--clean-manifest", str(clean_manifest)],
             *["--out", str(work / "data/features"), "--manifest-out", str(features_manifest)],
             *["--schema-out", str(manifests / "feature-schema.json")],

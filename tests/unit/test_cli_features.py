@@ -141,13 +141,18 @@ def test_errors_exit_1(clean_dir: Path, tmp_path: Path) -> None:
 
 def test_schema_command_writes_the_committed_schema(tmp_path: Path) -> None:
     out = tmp_path / "schema.json"
-    result = runner.invoke(app, ["features", "schema", "--config", str(CONFIG), "--out", str(out)])
+    model_features = ROOT / "configs" / "features" / "window_v1_rdlag5.yaml"
+    result = runner.invoke(
+        app, ["features", "schema", "--config", str(model_features), "--out", str(out)]
+    )
     assert result.exit_code == 0, result.output
     assert "56 features" in result.output
     assert out.read_text(encoding="utf-8") == (
         ROOT / "manifests" / "feature-schema.json"
     ).read_text(encoding="utf-8")
-    again = runner.invoke(app, ["features", "schema", "--config", str(CONFIG), "--out", str(out)])
+    again = runner.invoke(
+        app, ["features", "schema", "--config", str(model_features), "--out", str(out)]
+    )
     assert "(unchanged)" in again.output
     tiny = tmp_path / "tiny.yaml"
     tiny.write_text("groups: [rd_value]\nwindow_length: 2\n", encoding="utf-8")

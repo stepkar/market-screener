@@ -2,10 +2,10 @@ task: direction_state
 timeframe: 1m
 features:
   name: window_v1
-  version: v1
+  version: v2
   window_length: 48
   groups: [returns, volatility, trend, position, candle, volume, rd_value]
-  rd_lag_bars: 0
+  rd_lag_bars: 5
   include_time: false
 split:
   train_frac: 0.60

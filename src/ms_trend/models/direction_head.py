@@ -157,9 +157,8 @@ class DirectionHead:
         raw, calibrated = self.scores(flat)
         shape = (n, k, len(CLASS_CODES))
         t2 = time.perf_counter()
-        output = self.postprocessor.apply(calibrated.reshape(shape))
-        output = dataclasses.replace(
-            output, model_proba=np.ascontiguousarray(raw.reshape(shape)[:, -1])
+        output = self._finish(
+            self.postprocessor.apply(calibrated.reshape(shape)), raw.reshape(shape)[:, -1]
         )
         if timings is not None:
             timings["features"] = (t1 - t0) * 1000.0
@@ -177,6 +176,16 @@ class DirectionHead:
         index, complete = position_index(symbols, timestamps_ms, self.postprocessor.k)
         rows = np.flatnonzero(complete)
         raw, calibrated = self.scores(np.ascontiguousarray(x))
-        output = self.postprocessor.apply(calibrated[index[rows]])
-        output = dataclasses.replace(output, model_proba=np.ascontiguousarray(raw[rows]))
+        output = self._finish(self.postprocessor.apply(calibrated[index[rows]]), raw[rows])
         return MatrixPrediction(rows=rows, complete=complete, output=output)
+
+    def _finish(self, output: PostprocessOutput, raw_end: Array) -> PostprocessOutput:
+        """Attach the model output at the window end and the reported probabilities."""
+        served = self.calibrator.output(output.proba)
+        chosen = np.searchsorted(np.asarray(CLASS_CODES), output.labels)
+        return dataclasses.replace(
+            output,
+            model_proba=np.ascontiguousarray(raw_end),
+            served_proba=served,
+            served_confidence=served[np.arange(served.shape[0]), chosen],
+        )

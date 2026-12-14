@@ -62,7 +62,7 @@ No keys or tokens are needed for part 1. Optional service settings (`MS_SOURCE_T
 
 | Target | What it does |
 | --- | --- |
-| `make reproduce-part1` | Data manifest, audit, clean, labels, features, split check, train, evaluate, activate, infer on fixtures (split must be frozen); `FIXTURES=1` runs the same chain on fixtures in `build/` |
+| `make reproduce-part1` | Data manifest, audit, clean, labels, features, split check, train, evaluate, activate, infer on fixtures (split must be frozen); `FIXTURES=1` runs the same chain on fixtures in a fresh `build/reproduce-part1` |
 | `make check` | lint + typecheck + unit and integration tests |
 | `make check-all` | lint + typecheck + every test |
 | `make e2e` | Docker contour: fixture source, service, mock receiver |
@@ -83,6 +83,14 @@ No keys or tokens are needed for part 1. Optional service settings (`MS_SOURCE_T
 | `make install` / `make format` / `make lint` / `make typecheck` / `make test` / `make clean` | Development |
 
 `make reproduce-part2` ... `make reproduce-part5` are stubs (parts 2-5 are not implemented).
+
+One window through the active model (the fixture window ends at 03:28 UTC; without `--now` the wall clock makes it `STALE`):
+
+```bash
+uv run ms-trend infer --window fixtures/windows/ready.json --now 2026-01-01T03:29:00Z
+```
+
+The result carries the label, the probabilities and `confidence` (the probability of the chosen class). The label is the post-processed decision tuned for macro-F1; the probabilities are calibrated to the class shares (`prior_shift` calibration), so a `BUY_HOLD` label can come with `P(BUY_HOLD)` below `P(NEUTRAL)`: compare it with the share of the class (about 15%), not with 0.5.
 
 Research commands (run by hand, see the reports for what they produced): `uv run ms-trend train`, `uv run ms-trend evaluate`, `uv run ms-trend research ablation`, `uv run ms-trend research error-analysis`.
 

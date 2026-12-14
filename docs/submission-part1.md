@@ -22,7 +22,7 @@
 
 | Отчёт | Содержание |
 | --- | --- |
-| [reports/data-audit.md](../reports/data-audit.md) | аудит данных; текст аналитика (в том числе сброс `rd_value` в 00:00 UTC и опережение) — **ждёт S1.3** |
+| [reports/data-audit.md](../reports/data-audit.md) | аудит данных, текст аналитика: сброс `rd_value` в 00:00 UTC, опережение rd над доходностями |
 | [reports/label-parameters.md](../reports/label-parameters.md), [reports/label-sensitivity.md](../reports/label-sensitivity.md) | выбор параметров разметки по train |
 | [reports/evaluation.md](../reports/evaluation.md) | финальная оценка на test: модель против majority и rule-based |
 | [reports/error-analysis.md](../reports/error-analysis.md) | анализ ошибок, объяснение результата, ограничения |
@@ -54,13 +54,13 @@ Test открывался дважды (журнал `reports/test-access-log.js
 | Пункт | Статус | Где |
 | --- | --- | --- |
 | Манифест данных (5698 файлов, сверен с SHA заказчика: `make data-verify-shipped` — 5698 OK), `universe-v1.json` | выполнено | `manifests/dataset-manifest.json`, `manifests/universe-v1.json` |
-| `data-audit.md` с текстом аналитика (сброс и опережение `rd_value`) | **ждёт S1.3** | [data-audit.md](../reports/data-audit.md) |
+| `data-audit.md` с текстом аналитика (сброс и опережение `rd_value`), независимая сверка | выполнено | [data-audit.md](../reports/data-audit.md), `notebooks/audit_crosscheck.py` |
 | `label-definition.json`, генератор меток с тестами, `signal_barrier` исключён (отравляющий тест) | выполнено | `manifests/label-definition.json`, `src/ms_trend/labels/`, `tests/unit/labels/`, `tests/unit/data/test_clean.py` |
 | `split-manifest.json` до обучения, purge не меньше горизонта, журнал test | выполнено | `manifests/split-manifest.json`, `reports/test-access-log.json` |
 | `feature-schema.json`, тесты каузальности и паритета | выполнено | `manifests/feature-schema.json`, `tests/unit/features/test_feature_causality.py`, `tests/unit/features/test_feature_parity.py` |
 | `evaluation.md`: против majority и rule-based, по классам, confusion matrix, длительности, ложные переключения, задержка, по периодам, ограничения | выполнено | [evaluation.md](../reports/evaluation.md) |
 | Артефакт, `model-manifest.json`, SHA256SUMS, реестр, откат | выполнено | `artifacts/` (вне git), [RUNBOOK](../deployment/RUNBOOK.md) |
 | Сервис: окно `[64][6]` → класс и уверенность; `NO_SIGNAL` для warmup, stale, invalid, gap; идемпотентность | выполнено | `src/ms_trend/service/`, [integration.md](../reports/integration.md) |
-| e2e: окно → mock-receiver, формат, привязка к концу окна, без дублей | выполнено | `tests/e2e/`, [integration.md](../reports/integration.md) |
+| e2e: окно → mock-receiver, формат, привязка к концу окна, без дублей; in-process также на обученной LightGBM | выполнено | `tests/e2e/`, [integration.md](../reports/integration.md) |
 | `make reproduce-part1` в чистом CPU-окружении, протокол clean-room | **ждёт S4.8** | `deployment/Dockerfile.train`, `src/ms_trend/reproduce.py` |
 | README, `model-card.md`, `integration.md`, RUNBOOK | выполнено | [README.md](../README.md), [model-card.md](../reports/model-card.md), [integration.md](../reports/integration.md), [RUNBOOK](../deployment/RUNBOOK.md) |

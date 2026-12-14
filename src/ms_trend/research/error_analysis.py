@@ -322,7 +322,7 @@ def score_val(request: ErrorAnalysisRequest) -> ValScores:
         ts=ts,
         groups=groups,
         predictions=predictions,
-        head_proba=np.asarray(out.proba, dtype=np.float64),
+        head_proba=np.asarray(out.reported()[0], dtype=np.float64),
         abstained=np.asarray(out.abstained, dtype=bool),
         context=context,
         rows_in_part=int(cut.parts["val"].mask.sum()),

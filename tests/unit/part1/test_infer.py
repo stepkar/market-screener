@@ -21,7 +21,15 @@ from ms_trend.models.registry import Registry
 from ms_trend.service.contract import MsResult
 from ms_trend.workflow import load_task
 
-from .conftest import CONFIG, LABELER, NOW_OF_READY, READY, SPLIT_CONFIG, in_repo
+from .conftest import (
+    CONFIG,
+    FEATURES_VERSION,
+    LABELER,
+    NOW_OF_READY,
+    READY,
+    SPLIT_CONFIG,
+    in_repo,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -95,7 +103,7 @@ def test_infer_matches_the_offline_row(part1: Part1, tmp_path: Path) -> None:
     window = json.loads(READY.read_text(encoding="utf-8"))["items"][0]
     end = int(window["windowEndTimestamp"])
     features = pd.read_parquet(
-        part1.work / "data/features/1m/v1/BTCUSDT.parquet", columns=["timestamp"]
+        part1.work / f"data/features/1m/{FEATURES_VERSION}/BTCUSDT.parquet", columns=["timestamp"]
     )
     stored = pd.DatetimeIndex(features["timestamp"]).as_unit("ms").asi8
     stored = stored[stored <= end]
@@ -124,12 +132,11 @@ def test_infer_matches_the_offline_row(part1: Part1, tmp_path: Path) -> None:
     assert offline.rows.tolist() == [k - 1]
     names = ("SELL_HOLD", "NEUTRAL", "BUY_HOLD")
     online = [result.prediction.probabilities[name] for name in names]
-    assert online == pytest.approx(offline.output.proba[0].tolist(), abs=1e-5)
+    served, confidence = offline.output.reported()
+    assert online == pytest.approx(served[0].tolist(), abs=1e-5)
     assert result.prediction.code == int(offline.output.labels[0])
     assert result.prediction.abstained is bool(offline.output.abstained[0])
-    assert result.prediction.confidence == pytest.approx(
-        float(offline.output.confidence[0]), abs=1e-5
-    )
+    assert result.prediction.confidence == pytest.approx(float(confidence[0]), abs=1e-5)
 
 
 def test_off_grid_window_end_is_no_signal(part1: Part1, tmp_path: Path) -> None:

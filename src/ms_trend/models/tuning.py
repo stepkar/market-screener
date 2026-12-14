@@ -13,6 +13,11 @@ nearly the same example):
   The returned parameters are picked on ``tune_a`` + ``tune_b`` together; their score on those
   rows is optimistic and is labelled so.
 
+With ``method="prior_shift"`` the decision calibrator is the temperature map, and once the
+post-processing is chosen, the map of the reported probabilities (``fit_output_map``) is fitted
+on ``calib`` as well, on the smoothed distributions of the chosen ``k``; its log-loss on the tune
+rows is reported as the held-out check.
+
 Between two pieces, rows of the earlier piece whose label becomes known after the cut are purged
 (``label_available_ts > cut``, the rule of ``data/splits.py``), and rows of the later piece within
 the split embargo (64 minutes) after the cut are dropped. The test part is never read: only val
@@ -39,7 +44,14 @@ import pandas as pd
 from ms_trend.core.errors import DataValidationError, LeakageError
 from ms_trend.data.sampling import MINUTE_MS
 from ms_trend.evaluation.direction_metrics import classification_report, false_switches
-from ms_trend.models.calibration import fit_calibrator, log_loss_of
+from ms_trend.models.calibration import (
+    HEAD_METHODS,
+    PriorShiftCalibrator,
+    TemperatureCalibrator,
+    fit_calibrator,
+    fit_output_map,
+    log_loss_of,
+)
 from ms_trend.models.direction_head import max_positions
 from ms_trend.models.postprocess import Postprocessor, contiguous_groups, position_index
 
@@ -272,7 +284,45 @@ def _need_rows(
     return np.flatnonzero((ts >= lo) & (ts <= hi))
 
 
-def fit_head(  # noqa: PLR0913  # explicit tuning knobs; one linear procedure
+def _fit_output(  # noqa: PLR0913  # the pieces of one fit, all explicit
+    matrix: DirectionMatrix,
+    calib: npt.NDArray[np.intp],
+    model: Model,
+    *,
+    decision: Calibrator,
+    processor: Postprocessor,
+    symbols: npt.NDArray[Any],
+    tune_proba: npt.NDArray[np.float64],
+    tune_labels: npt.NDArray[np.int8],
+) -> tuple[PriorShiftCalibrator, dict[str, JsonValue]]:
+    """``prior_shift`` calibrator: ``decision``'s temperature plus the output map fitted on
+    the smoothed ``calib`` distributions of ``processor``; the report adds the log-loss of the
+    smoothed ``tune_proba`` before and after the map."""
+    rows = _by_symbol_and_time(matrix, calib)
+    pool = _need_rows(matrix, rows, processor.k)
+    index, complete = position_index(symbols[pool], matrix.timestamps[pool], processor.k)
+    local = np.searchsorted(pool, rows)
+    usable = complete[local]
+    neighbours = index[local[usable]]
+    needed = np.unique(neighbours)
+    proba = np.zeros((pool.size, 3), dtype=np.float64)
+    proba[needed] = decision.apply(
+        np.asarray(
+            model.predict_proba(np.ascontiguousarray(matrix.X[pool[needed]])), dtype=np.float64
+        )
+    )
+    smoothed = processor.apply(proba[neighbours]).proba
+    t_out, bias, report = fit_output_map(smoothed, matrix.labels[rows[usable]])
+    temperature = decision.temperature if isinstance(decision, TemperatureCalibrator) else 1.0
+    calibrator = PriorShiftCalibrator(temperature, t_out, bias)
+    return calibrator, {
+        **report.to_json(),
+        "log_loss_tune_before": log_loss_of(tune_proba, tune_labels),
+        "log_loss_tune_after": log_loss_of(calibrator.output(tune_proba), tune_labels),
+    }
+
+
+def fit_head(  # noqa: PLR0913, PLR0915  # explicit tuning knobs; one linear procedure
     matrix: DirectionMatrix,
     split: SplitResult,
     model: Model,
@@ -299,9 +349,14 @@ def fit_head(  # noqa: PLR0913  # explicit tuning knobs; one linear procedure
     if horizon < 1 or max_false_ratio < 0.0 or (max_false_per_1000 or 0.0) < 0.0:
         msg = "horizon must be >= 1 and the false-switch caps >= 0"
         raise DataValidationError(msg)
+    if method not in HEAD_METHODS:
+        msg = f"unknown calibration method {method!r}; supported: {list(HEAD_METHODS)}"
+        raise DataValidationError(msg)
     parts = split_val(matrix, split, calib_frac=calib_frac)
     calibrator, calib_report = fit_calibrator(
-        model.predict_proba(matrix.X[parts.calib]), matrix.labels[parts.calib], method
+        model.predict_proba(matrix.X[parts.calib]),
+        matrix.labels[parts.calib],
+        "temperature" if method == "prior_shift" else method,
     )
     k_cap = max_positions(config)
     grid = _candidates(ks, taus, n_confirms, smoothing, k_cap)
@@ -357,6 +412,18 @@ def fit_head(  # noqa: PLR0913  # explicit tuning knobs; one linear procedure
             }
         )
     final, met_final = _select(tables["all"], caps["all"])
+    output_map: dict[str, JsonValue] | None = None
+    if method == "prior_shift":
+        calibrator, output_map = _fit_output(
+            matrix,
+            parts.calib,
+            model,
+            decision=calibrator,
+            processor=final.processor(),
+            symbols=symbols,
+            tune_proba=final.processor().apply(stacked[:, k_max - final.k :]).proba,
+            tune_labels=y,
+        )
     tune_raw = np.asarray(model.predict_proba(matrix.X[tune]), dtype=np.float64)
     tune_cal = calibrator.apply(tune_raw)
     before_tune = log_loss_of(tune_raw, matrix.labels[tune])
@@ -383,6 +450,7 @@ def fit_head(  # noqa: PLR0913  # explicit tuning knobs; one linear procedure
             "log_loss_tune_after": after_tune,
             "improved_on_tune": after_tune < before_tune,
             "note_tune": tune_note,
+            **({} if output_map is None else {"method": "prior_shift", "output_map": output_map}),
         },
         "postprocess": {
             "params": final.as_json(),

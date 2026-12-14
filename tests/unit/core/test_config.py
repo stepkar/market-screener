@@ -761,7 +761,8 @@ def test_repo_yaml_specifics() -> None:
     assert direction.model.params["seed"] == 42
     assert direction.labeler == dlab
     assert turn.labeler == tlab
-    assert direction.features == turn.features == feats
+    assert turn.features == feats
+    assert direction.features == feats.model_copy(update={"version": "v2", "rd_lag_bars": 5})
     assert direction.split == turn.split == split
     assert direction.postprocess == turn.postprocess == post
 
