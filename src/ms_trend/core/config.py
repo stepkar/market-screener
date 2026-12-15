@@ -154,9 +154,6 @@ class FeatureSetConfig(FrozenModel):
 
     @model_validator(mode="after")
     def _consistent(self) -> Self:
-        if "rd_value" not in self.groups:
-            msg = "'rd_value' group is mandatory"
-            raise ValueError(msg)
         if self.include_time != ("time" in self.groups):
             msg = "include_time must be true exactly when the 'time' group is present"
             raise ValueError(msg)
@@ -223,6 +220,8 @@ class ModelSpec(FrozenModel):
     kind: Annotated[str, Field(min_length=1)]
     name: str | None = None
     params: dict[str, JsonValue] = Field(default_factory=dict)
+    train_stride: Annotated[int, Field(ge=1)] = 1
+    """Keep every ``train_stride``-th minute (absolute minute grid) of the train part only."""
 
 
 class TaskConfig(FrozenModel):

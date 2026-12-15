@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from pathlib import Path
+from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 import pytest
@@ -18,10 +19,12 @@ from ms_trend.labels.store import build_direction_dataset
 
 if TYPE_CHECKING:
     from ms_trend.data.split_manifest import SplitManifest
+    from ms_trend.evaluate import EvaluateRequest
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE = ROOT / "fixtures" / "raw" / "sample_minutes.csv"
 LABELER = ROOT / "configs" / "labels" / "direction_state" / "1m.yaml"
+MODEL_CONFIG = ROOT / "configs" / "models" / "direction_1m.yaml"
 SPLIT_FIXTURES = ROOT / "configs" / "split.fixtures.yaml"
 
 runner = CliRunner()
@@ -170,7 +173,9 @@ def test_freeze_applies_the_universe(ws: Workspace, tmp_path: Path) -> None:
 
 def test_labels_built_with_other_parameters_are_refused(ws: Workspace, tmp_path: Path) -> None:
     other = tmp_path / "labeler.yaml"
-    other.write_text(LABELER.read_text(encoding="utf-8").replace("horizon: 10", "horizon: 11"))
+    other.write_text(
+        LABELER.read_text(encoding="utf-8").replace("min_duration: 3", "min_duration: 4")
+    )
     result = runner.invoke(
         app,
         [
@@ -207,6 +212,39 @@ def test_tampered_labels_are_refused(ws: Workspace) -> None:
     assert not ws.out.exists()
 
 
+# ------------------------------------------------------------------ freeze --check
+
+
+def test_check_accepts_the_frozen_manifest_and_writes_nothing(ws: Workspace) -> None:
+    assert freeze(ws, "--no-universe").exit_code == 0
+    frozen = ws.out.read_bytes()
+    result = freeze(ws, "--no-universe", "--check")
+    assert result.exit_code == 0, result.output
+    assert "OK" in result.output
+    assert ws.out.read_bytes() == frozen
+
+
+def test_check_without_a_manifest_fails(ws: Workspace) -> None:
+    result = freeze(ws, "--no-universe", "--check")
+    assert result.exit_code == 1
+    assert not ws.out.exists()
+
+
+def test_check_names_what_differs(ws: Workspace, tmp_path: Path) -> None:
+    assert freeze(ws, "--no-universe").exit_code == 0
+    other = tmp_path / "other.yaml"
+    text = SPLIT_FIXTURES.read_text(encoding="utf-8")
+    other.write_text(
+        text.replace("train_frac: 0.60", "train_frac: 0.50").replace(
+            "val_frac: 0.15", "val_frac: 0.25"
+        ),
+        encoding="utf-8",
+    )
+    result = freeze(ws, "--no-universe", "--check", config=other)
+    assert result.exit_code == 1
+    assert "boundaries" in result.output or "configs" in result.output
+
+
 # ------------------------------------------------------------------ evaluate --final
 
 
@@ -219,6 +257,8 @@ def test_evaluate_final_without_a_manifest_fails_and_writes_no_journal(tmp_path:
             "--final",
             "--model",
             "m1",
+            *["--config", str(MODEL_CONFIG), "--labeler-config", str(LABELER)],
+            *["--split-config", str(SPLIT_FIXTURES)],
             "--split-manifest",
             str(tmp_path / "none.json"),
             "--log",
@@ -240,39 +280,39 @@ def test_evaluate_final_journals_only_a_successful_run(
         "--final",
         "--model",
         "m1",
+        *["--config", str(MODEL_CONFIG), "--labeler-config", str(LABELER)],
+        *["--split-config", str(SPLIT_FIXTURES)],
         "--split-manifest",
         str(ws.out),
         "--log",
         str(log),
     ]
-    stub = runner.invoke(app, args)  # the real evaluator is S3.4: refuses, journals nothing
-    assert stub.exit_code == 1
-    assert "S3.4" in stub.output
-    assert not log.exists()
-
     seen: list[tuple[str, str]] = []
 
-    def fake(manifest: SplitManifest, model: str) -> None:
-        seen.append((manifest.boundaries.test_start.iso, model))
+    def fake(manifest: SplitManifest, request: EvaluateRequest) -> SimpleNamespace:
+        seen.append((manifest.boundaries.test_start.iso, request.model))
+        return SimpleNamespace(
+            run_id="r1", written=(), report={"comparison": [{"name": "model", "macro_f1": 0.5}]}
+        )
 
-    monkeypatch.setattr("ms_trend.cli.evaluate_final", fake)
+    monkeypatch.setattr("ms_trend.part1_cli.evaluate_final", fake)
     ok = runner.invoke(app, args)
     assert ok.exit_code == 0, ok.output
     assert seen == [(read_split_manifest(ws.out).boundaries.test_start.iso, "m1")]
     entries = json.loads(log.read_text(encoding="utf-8"))["entries"]
     assert [e["model"] for e in entries] == ["m1"]
 
-    def failing(manifest: SplitManifest, model: str) -> None:
+    def failing(manifest: SplitManifest, request: EvaluateRequest) -> None:
         raise ValueError("model rejected")
 
-    monkeypatch.setattr("ms_trend.cli.evaluate_final", failing)
+    monkeypatch.setattr("ms_trend.part1_cli.evaluate_final", failing)
     bad = runner.invoke(app, args)
     assert bad.exit_code == 1
     assert len(json.loads(log.read_text(encoding="utf-8"))["entries"]) == 1
 
 
-def test_evaluate_requires_final_and_model(tmp_path: Path) -> None:
-    assert runner.invoke(app, ["evaluate", "--model", "m"]).exit_code == 1
-    result = runner.invoke(app, ["evaluate", "--final", "--log", str(tmp_path / "l.json")])
-    assert result.exit_code == 1
-    assert "--model is required" in result.output
+def test_evaluate_requires_a_model(tmp_path: Path) -> None:
+    for extra in ([], ["--final", "--log", str(tmp_path / "l.json")]):
+        result = runner.invoke(app, ["evaluate", *extra])
+        assert result.exit_code == 1
+        assert "--model is required" in result.output

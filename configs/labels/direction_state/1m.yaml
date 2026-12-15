@@ -1,9 +1,9 @@
 kind: direction_state
-horizon: 10
+horizon: 15
 vol_window: 60
 k: 0.5
 delta_min_bps: 5.0
-rho: 0.7
+rho: 0.6
 alpha: 0.5
 min_duration: 3
-label_version: v1
+label_version: v2

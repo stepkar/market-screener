@@ -2,7 +2,9 @@
 
 Each line is one JSON object with ``ts``, ``level``, ``event`` and, when present on the record,
 ``symbol``, ``timeframe``, ``window_end_ts``, ``processing_id``, ``status``, ``reason``,
-``latency_ms``, ``model_version``. Secret strings passed to the formatter are redacted.
+``latency_ms``, ``model_version`` and the stage times ``validate_ms``, ``features_ms``,
+``predict_ms``, ``postprocess_ms``, ``other_ms`` (they add up to ``latency_ms``) and
+``publish_ms`` (after it). Secret strings passed to the formatter are redacted.
 """
 
 from __future__ import annotations
@@ -26,6 +28,12 @@ _EXTRA_KEYS: Final = (
     "reason",
     "latency_ms",
     "model_version",
+    "validate_ms",
+    "features_ms",
+    "predict_ms",
+    "postprocess_ms",
+    "other_ms",
+    "publish_ms",
 )
 _REDACTED: Final = "***"
 

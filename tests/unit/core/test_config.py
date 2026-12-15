@@ -186,7 +186,6 @@ def test_feature_set_defaults() -> None:
         ({"groups": []}, None),
         ({"groups": ["rd_value", "rd_value"]}, "unique"),
         ({"groups": ["rd_value", "nope"]}, "unknown"),
-        ({"groups": ["returns"]}, "mandatory"),
         ({"groups": ["rd_value", "time"]}, "include_time"),
         ({"groups": ["rd_value"], "include_time": True}, "include_time"),
         ({"rd_lag_bars": -1}, None),
@@ -747,8 +746,8 @@ def test_repo_yaml_specifics() -> None:
     assert (feats.rd_lag_bars, feats.include_time) == (0, False)
 
     dlab = load_config(CONFIGS / "labels/direction_state/1m.yaml", DirectionStateLabelerConfig)
-    assert (dlab.horizon, dlab.vol_window, dlab.k, dlab.delta_min_bps) == (10, 60, 0.5, 5.0)
-    assert (dlab.rho, dlab.alpha, dlab.min_duration, dlab.label_version) == (0.7, 0.5, 3, "v1")
+    assert (dlab.horizon, dlab.vol_window, dlab.k, dlab.delta_min_bps) == (15, 60, 0.5, 5.0)
+    assert (dlab.rho, dlab.alpha, dlab.min_duration, dlab.label_version) == (0.6, 0.5, 3, "v2")
     tlab = load_config(CONFIGS / "labels/turn/1m.yaml", TurnLabelerConfig)
     assert (tlab.k_before, tlab.k_after, tlab.min_gap, tlab.significance_k) == (3, 3, 4, 0.65)
     assert (tlab.base, tlab.base_window, tlab.price_basis) == ("atr", 14, "close")
@@ -762,7 +761,8 @@ def test_repo_yaml_specifics() -> None:
     assert direction.model.params["seed"] == 42
     assert direction.labeler == dlab
     assert turn.labeler == tlab
-    assert direction.features == turn.features == feats
+    assert turn.features == feats
+    assert direction.features == feats.model_copy(update={"version": "v2", "rd_lag_bars": 5})
     assert direction.split == turn.split == split
     assert direction.postprocess == turn.postprocess == post
 

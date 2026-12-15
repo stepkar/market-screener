@@ -38,6 +38,16 @@ Decisions where the plan was ambiguous (all fail-closed):
   drops the cache.
 * The default feature builder, :class:`FlattenWindowFeatures`, reports the feature schema of the
   dummy artifact (``make_dummy_artifact`` default), so its hash matches that artifact.
+* **Real direction models (S3.4).** Without an explicit ``features`` builder the pipeline accepts
+  either the dummy artifact (flatten schema hash) or a trained direction artifact whose
+  ``feature-schema.json`` describes a ``window_v1`` feature set: the feature config is rebuilt from
+  that file and :meth:`DirectionHead.from_artifact` checks that this code produces the very same
+  schema hash (other maths or parameters: ``MODEL_INCOMPATIBLE``). Such artifacts go through
+  ``DirectionHead.predict_windows(window, window_end_ts)``: calibrated, smoothed over the ``k``
+  last positions of the window and confirmed. An abstention (confidence below ``tau_conf``) is
+  an ``OK`` result with ``abstained=true`` and the NEUTRAL label (the contract has no reason
+  code for it); an unconfirmed switch is NEUTRAL with ``raw_label`` showing the unconfirmed side.
+  A window end that is not on the minute grid cannot be featurized: ``NO_SIGNAL`` with ``GAP``.
 """
 
 from __future__ import annotations
@@ -55,10 +65,13 @@ from typing import TYPE_CHECKING, Any, Final
 
 import numpy as np
 
+from ms_trend.core.config import FeatureSetConfig
 from ms_trend.core.domain import ModelResult, Prediction
+from ms_trend.core.errors import ModelIncompatibleError
 from ms_trend.core.types import (
     DS_COLUMNS,
     LOOKBACK_STEPS,
+    DirectionState,
     ModelVersion,
     ReasonCode,
     ResultStatus,
@@ -66,7 +79,12 @@ from ms_trend.core.types import (
     Task,
     Timeframe,
 )
-from ms_trend.models.artifact import canonical_json_sha256, reason_for_model_error
+from ms_trend.models.artifact import (
+    FEATURE_SCHEMA_NAME,
+    canonical_json_sha256,
+    reason_for_model_error,
+)
+from ms_trend.models.direction_head import DirectionHead
 from ms_trend.models.registry import format_key, load_active
 from ms_trend.service.clock import ms_to_datetime
 from ms_trend.service.contract import MsResult, build_ms_result
@@ -94,6 +112,8 @@ _log = logging.getLogger(__name__)
 NO_MODEL_VERSION: Final = "none"
 FLATTEN_SCHEMA: Final[Mapping[str, object]] = {"version": "dummy-0", "features": []}
 _TIMEFRAME: Final = Timeframe.M1
+_STEP_MS: Final = 60_000
+_DIRECTION_CODES: Final = tuple(sorted(int(c) for c in DirectionState))
 _CLOSE: Final = DS_COLUMNS.index("close")
 _PROBA_TOL: Final = 1e-6
 _MIN_NDIM: Final = 2
@@ -149,6 +169,23 @@ class FlattenWindowFeatures:
 
 
 @dataclass(frozen=True, slots=True)
+class StageTimes:
+    """Wall time in milliseconds of the stages of one freshly computed ``OK`` result.
+
+    ``validate_ms`` is the validation of the whole envelope. ``other_ms`` is the rest of
+    ``MsResult.latency_ms`` (idempotency lookup, result building, durable store), so the five
+    stages add up to ``latency_ms``; ``publish_ms`` happens after the result and is measured by
+    the caller (the service app), it is not part of ``latency_ms``.
+    """
+
+    validate_ms: float
+    features_ms: float
+    predict_ms: float
+    postprocess_ms: float
+    other_ms: float
+
+
+@dataclass(frozen=True, slots=True)
 class ItemOutcome:
     """Outcome for one task of one envelope item.
 
@@ -165,6 +202,7 @@ class ItemOutcome:
     duplicate: bool
     publish: bool
     processing_id: str | None
+    stages: StageTimes | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -179,6 +217,7 @@ class PipelineOutcome:
 class _Resolved:
     artifact: LoadedArtifact | None
     reason: ReasonCode | None
+    head: DirectionHead | None = None
 
 
 class _GuardedClock:
@@ -200,6 +239,40 @@ class _GuardedClock:
             raise
         self._local.now = utc
         return utc
+
+
+def _feature_config(schema: Mapping[str, Any]) -> FeatureSetConfig:
+    """The ``window_v1`` feature config a stored ``feature-schema.json`` describes."""
+    if schema["feature_set"] != "window_v1":
+        msg = f"unsupported feature set {schema['feature_set']!r}"
+        raise ValueError(msg)
+    return FeatureSetConfig(
+        name=str(schema["feature_set"]),
+        version=str(schema["version"]),
+        window_length=int(schema["lookback"]),
+        groups=tuple(str(g) for g in schema["groups"]),
+        rd_lag_bars=int(schema["rd_lag_bars"]),
+        include_time=bool(schema["include_time"]),
+    )
+
+
+def _direction_head(artifact: LoadedArtifact) -> DirectionHead:
+    """The head of a trained artifact; ``ModelIncompatibleError`` when this code cannot serve it.
+
+    The feature config comes from the artifact's own schema file and the head then demands that
+    the schema this code builds from it hashes to ``manifest.feature_schema.hash``.
+    """
+    try:
+        document = json.loads((artifact.path / FEATURE_SCHEMA_NAME).read_text(encoding="utf-8"))
+        return DirectionHead.from_artifact(artifact, _feature_config(document))
+    except ModelIncompatibleError:
+        raise
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        msg = (
+            "feature schema hash mismatch: artifact="
+            f"{artifact.manifest.feature_schema.hash[:12]} is not a feature set this code serves"
+        )
+        raise ModelIncompatibleError(msg) from exc
 
 
 def _trace(exc: BaseException) -> str:
@@ -276,6 +349,7 @@ class Pipeline:
         self._state = state
         self._tasks = tasks
         self._allowed = frozenset(allowed_symbols)
+        self._auto_features = features is None
         self._features: WindowFeatureBuilder = features or FlattenWindowFeatures(lookback_steps)
         self._local = threading.local()
         self._lock = threading.RLock()
@@ -306,6 +380,7 @@ class Pipeline:
         """Process one envelope; never raises."""
         self._local.fault = None
         self._local.now = None
+        self._local.validate_ms = 0.0
         try:
             return self._process(raw)
         except Exception as exc:
@@ -316,6 +391,7 @@ class Pipeline:
     def _process(self, raw: bytes | str | Mapping[str, Any]) -> PipelineOutcome:
         started = time.monotonic()
         verdict = self._validator.validate_envelope(raw)
+        self._local.validate_ms = self._latency_ms(started)
         if self._local.fault == "clock":
             self._bump()
             _log.warning("pipeline.hook_failure component=clock")
@@ -395,11 +471,17 @@ class Pipeline:
     def _load(self, task: Task) -> _Resolved:
         key = format_key(task, _TIMEFRAME)
         try:
-            artifact = load_active(
-                self._artifacts_dir,
-                key,
-                expected_feature_schema_hash=self._features.schema_hash(),
-            )
+            head: DirectionHead | None = None
+            if self._auto_features:
+                artifact = load_active(self._artifacts_dir, key)
+                if artifact.manifest.feature_schema.hash != self._features.schema_hash():
+                    head = _direction_head(artifact)
+            else:
+                artifact = load_active(
+                    self._artifacts_dir,
+                    key,
+                    expected_feature_schema_hash=self._features.schema_hash(),
+                )
             if (
                 artifact.manifest.task is not task
                 or artifact.model.task is not task
@@ -411,12 +493,21 @@ class Pipeline:
             reason = reason_for_model_error(exc)
             _log.warning("pipeline.model_load key=%s outcome=%s exc=%s", key, reason, exc)
             return _Resolved(None, reason)
-        return _Resolved(artifact, None)
+        return _Resolved(artifact, None, head)
 
     # --- results ----------------------------------------------------------------------------
 
     def _latency_ms(self, started: float) -> float:
         return max(0.0, (time.monotonic() - started) * 1000.0)
+
+    def _stages(self, timings: Mapping[str, float], latency_ms: float | None) -> StageTimes:
+        validate = float(getattr(self._local, "validate_ms", 0.0))
+        features = timings.get("features", 0.0)
+        predict = timings.get("predict", 0.0)
+        postprocess = timings.get("postprocess", 0.0)
+        total = 0.0 if latency_ms is None else latency_ms
+        other = max(0.0, total - validate - features - predict - postprocess)
+        return StageTimes(validate, features, predict, postprocess, other)
 
     def _no_signal(  # noqa: PLR0913 # explicit result parameters
         self,
@@ -477,7 +568,7 @@ class Pipeline:
             pid,
         )
 
-    def _run_task(
+    def _run_task(  # noqa: PLR0911 # one fail-closed return per failure kind
         self, verdict: WindowVerdict, task: Task, generated_at: dt.datetime, started: float
     ) -> ItemOutcome:
         resolved = self._resolve(task)
@@ -498,8 +589,23 @@ class Pipeline:
             return self._state_fault(verdict, task, generated_at, started, exc, version=version)
         if stored is not None:
             return self._from_stored(stored, verdict, task, generated_at, started)
+        if resolved.head is not None and key.window_end_ts_ms % _STEP_MS != 0:
+            return self._no_signal(
+                verdict,
+                task,
+                ReasonCode.GAP,
+                generated_at,
+                started,
+                model_version=version,
+                schema_hash=schema_hash,
+            )
+        timings: dict[str, float] = {}
         try:
-            prediction = self._predict(artifact, task, window.array)
+            prediction = (
+                self._predict_head(resolved.head, task, window.array, key.window_end_ts_ms, timings)
+                if resolved.head is not None
+                else self._predict(artifact, task, window.array, timings)
+            )
             pid = processing_id(ikey)
             result = build_ms_result(
                 ModelResult(
@@ -537,7 +643,17 @@ class Pipeline:
                 model_version=version,
                 schema_hash=schema_hash,
             )
-        outcome = ItemOutcome(verdict.item_index, task, key.symbol, result, None, False, True, pid)
+        outcome = ItemOutcome(
+            verdict.item_index,
+            task,
+            key.symbol,
+            result,
+            None,
+            False,
+            True,
+            pid,
+            self._stages(timings, result.latency_ms),
+        )
         return self._commit(
             outcome,
             verdict,
@@ -687,8 +803,13 @@ class Pipeline:
     # --- model ------------------------------------------------------------------------------
 
     def _predict(
-        self, artifact: LoadedArtifact, task: Task, window: npt.NDArray[np.float64]
+        self,
+        artifact: LoadedArtifact,
+        task: Task,
+        window: npt.NDArray[np.float64],
+        timings: dict[str, float],
     ) -> Prediction:
+        t0 = time.perf_counter()
         features = self._features.build(window.reshape(1, *window.shape))
         if (
             not isinstance(features, np.ndarray)
@@ -701,8 +822,11 @@ class Pipeline:
             raise ValueError(msg)
         model = artifact.model
         codes = tuple(model.classes_)
+        t1 = time.perf_counter()
         raw = model.predict_proba(np.ascontiguousarray(features, dtype=np.float32))
         proba = np.asarray(raw, dtype=np.float64)
+        timings["features"] = (t1 - t0) * 1000.0
+        timings["predict"] = (time.perf_counter() - t1) * 1000.0
         if proba.shape != (1, len(codes)):
             msg = "predict_proba returned a wrong shape"
             raise ValueError(msg)
@@ -727,6 +851,41 @@ class Pipeline:
             confidence=float(row[best]),
             abstained=False,
             raw_label=label,
+        )
+
+    def _predict_head(
+        self,
+        head: DirectionHead,
+        task: Task,
+        window: npt.NDArray[np.float64],
+        window_end_ts_ms: int,
+        timings: dict[str, float],
+    ) -> Prediction:
+        """Calibrated, smoothed and confirmed decision of a trained direction model."""
+        out = head.predict_windows(
+            np.ascontiguousarray(window[None]),
+            np.array([window_end_ts_ms], dtype=np.int64),
+            timings=timings,
+        )
+        reported, confidence = out.reported()
+        row = np.asarray(reported[0], dtype=np.float64)
+        if (
+            row.shape != (len(_DIRECTION_CODES),)
+            or not bool(np.isfinite(row).all())
+            or bool((row < 0.0).any())
+            or bool((row > 1.0).any())
+            or not math.isclose(float(row.sum()), 1.0, rel_tol=0.0, abs_tol=_PROBA_TOL)
+        ):
+            msg = "direction head returned invalid probabilities"
+            raise ValueError(msg)
+        names = [task.classes(code).name for code in _DIRECTION_CODES]
+        return Prediction(
+            task=task,
+            label=task.classes(int(out.labels[0])),
+            probabilities={name: float(p) for name, p in zip(names, row, strict=True)},
+            confidence=float(np.clip(confidence[0], 0.0, 1.0)),
+            abstained=bool(out.abstained[0]),
+            raw_label=task.classes(int(out.raw_labels[0])),
         )
 
     def _safe(self, symbol: str | None) -> str:

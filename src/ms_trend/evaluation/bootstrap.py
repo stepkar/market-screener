@@ -190,3 +190,122 @@ def paired_difference_ci(  # noqa: PLR0913
         seed=seed,
         groups=groups,
     )
+
+
+# ------------------------------------------------------------------ panel (calendar blocks)
+
+PANEL_BLOCK_MINUTES = 60
+_MS_PER_MINUTE = 60_000
+
+
+def _panel_blocks(timestamps_ms: np.ndarray, block_minutes: int) -> tuple[np.ndarray, np.ndarray]:
+    """Row order grouped by calendar block, and each block's ``(start, length)`` in that order."""
+    ts = np.asarray(timestamps_ms, dtype=np.int64)
+    if ts.ndim != 1 or len(ts) == 0:
+        raise ValueError("timestamps must be a non-empty 1-D array")
+    if block_minutes < 1:
+        raise ValueError("block_minutes must be >= 1")
+    block = ts // (block_minutes * _MS_PER_MINUTE)
+    order = np.argsort(block, kind="stable")
+    _, first, counts = np.unique(block[order], return_index=True, return_counts=True)
+    return order, np.stack([first, counts])
+
+
+def _draw_panel(rng: np.random.Generator, order: np.ndarray, spans: np.ndarray) -> np.ndarray:
+    """Rows of ``n_blocks`` calendar blocks drawn with replacement; every symbol of a block."""
+    n_blocks = spans.shape[1]
+    pick = rng.integers(0, n_blocks, size=n_blocks)
+    starts, lens = spans[0][pick], spans[1][pick]
+    offsets = np.cumsum(lens) - lens
+    return order[np.repeat(starts - offsets, lens) + np.arange(int(lens.sum()))]
+
+
+def _run_panel(  # noqa: PLR0913
+    stat: Callable[[np.ndarray], float],
+    timestamps_ms: np.ndarray,
+    *,
+    block_minutes: int,
+    n_boot: int,
+    alpha: float,
+    seed: int,
+) -> BootstrapCI:
+    if n_boot < 1:
+        raise ValueError("n_boot must be >= 1")
+    if not 0.0 < alpha < 1.0:
+        raise ValueError("alpha must be in (0, 1)")
+    order, spans = _panel_blocks(timestamps_ms, block_minutes)
+    rng = np.random.default_rng(seed)
+    point = float(stat(np.arange(len(timestamps_ms))))
+    reps = [float(stat(_draw_panel(rng, order, spans))) for _ in range(n_boot)]
+    valid = [v for v in reps if math.isfinite(v)]
+    low: float | None = None
+    high: float | None = None
+    if valid:
+        low, high = (
+            float(v)
+            for v in np.percentile(valid, [100 * alpha / 2, 100 * (1 - alpha / 2)], method="linear")
+        )
+    return BootstrapCI(
+        point=point if math.isfinite(point) else None,
+        low=low,
+        high=high,
+        n_boot=n_boot,
+        n_invalid=n_boot - len(valid),
+        block_len=block_minutes,
+        seed=seed,
+        alpha=alpha,
+    )
+
+
+def panel_bootstrap_ci(  # noqa: PLR0913
+    metric_fn: Callable[..., float],
+    arrays: Sequence[np.ndarray],
+    *,
+    timestamps_ms: np.ndarray,
+    block_minutes: int = PANEL_BLOCK_MINUTES,
+    n_boot: int = 500,
+    alpha: float = 0.05,
+    seed: int,
+) -> BootstrapCI:
+    """Percentile CI of ``metric_fn(*arrays)`` resampling calendar blocks of all symbols together.
+
+    Instruments move together (common market), so rows of one calendar block (``timestamp //
+    block_minutes``) are never split: a block enters a replicate with every symbol it holds, and
+    ``n_blocks`` blocks are drawn with replacement. ``block_len`` of the result is in minutes.
+    For pointwise metrics (macro-F1, accuracy); switches and delays need adjacency that a
+    resample breaks. ``block_minutes`` must be at least the label horizon.
+    """
+    arrs = _check_arrays([*arrays, timestamps_ms])[:-1]
+
+    def stat(idx: np.ndarray) -> float:
+        return float(metric_fn(*[a[idx] for a in arrs]))
+
+    return _run_panel(
+        stat,
+        np.asarray(timestamps_ms),
+        block_minutes=block_minutes,
+        n_boot=n_boot,
+        alpha=alpha,
+        seed=seed,
+    )
+
+
+def panel_paired_difference_ci(  # noqa: PLR0913
+    metric_fn: Callable[[np.ndarray, np.ndarray], float],
+    y_true: np.ndarray,
+    pred_a: np.ndarray,
+    pred_b: np.ndarray,
+    *,
+    timestamps_ms: np.ndarray,
+    block_minutes: int = PANEL_BLOCK_MINUTES,
+    n_boot: int = 500,
+    alpha: float = 0.05,
+    seed: int,
+) -> BootstrapCI:
+    """CI of ``metric(y, a) - metric(y, b)`` on shared panel resamples (calendar blocks)."""
+    yt, pa, pb, ts = _check_arrays([y_true, pred_a, pred_b, timestamps_ms])
+
+    def stat(idx: np.ndarray) -> float:
+        return float(metric_fn(yt[idx], pa[idx])) - float(metric_fn(yt[idx], pb[idx]))
+
+    return _run_panel(stat, ts, block_minutes=block_minutes, n_boot=n_boot, alpha=alpha, seed=seed)

@@ -15,7 +15,7 @@ from ms_trend.features.window import check_config
 
 features_app = typer.Typer(no_args_is_help=True, add_completion=False, help="Window features.")
 
-_DEFAULT_CONFIG = Path("configs/features/window_v1.yaml")
+_DEFAULT_CONFIG = Path("configs/features/window_v1_rdlag5.yaml")
 _DEFAULT_CLEAN_DIR = Path("data/interim/clean/v1")
 _DEFAULT_CLEAN_MANIFEST = Path("manifests/derived/clean-v1.json")
 _DEFAULT_OUT = Path("data/features")

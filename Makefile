@@ -1,4 +1,4 @@
-.PHONY: help install install-train install-research format lint typecheck test test-all check check-all serve docker-build docker-up docker-down serve-fixture clean reproduce-part1 reproduce-part2 reproduce-part3 reproduce-part4 reproduce-part5 e2e contracts export-requirements fixtures-raw fixtures-windows data-manifest data-audit data-clean data-universe data-verify-shipped labels-build features-build
+.PHONY: help model-card install install-train install-research format lint typecheck test test-all check check-all serve docker-build docker-up docker-down serve-fixture clean reproduce-part1 reproduce-part2 reproduce-part3 reproduce-part4 reproduce-part5 e2e perf contracts export-requirements fixtures-raw fixtures-windows data-manifest data-audit data-clean data-universe data-verify-shipped labels-build label-sensitivity features-build
 
 .DEFAULT_GOAL := help
 
@@ -50,8 +50,9 @@ docker-up: ## Build and start docker compose
 docker-down: ## Stop docker compose
 	docker compose -f deployment/docker-compose.yml down
 
-reproduce-part1: ## Reproduce part 1 (stub)
-	@echo "reproduce-part1: not implemented yet (see temp/plan.md)"; exit 1
+reproduce-part1: ## Reproduce part 1 from RAW_DIR (split must be frozen); FIXTURES=1 runs on fixtures in a fresh build/reproduce-part1
+	$(if $(FIXTURES),rm -rf build/reproduce-part1)
+	uv run ms-trend reproduce part1 --raw-dir $(RAW_DIR) $(if $(FIXTURES),--fixtures)
 
 reproduce-part2: ## Reproduce part 2 (stub)
 	@echo "reproduce-part2: not implemented yet (see temp/plan.md)"; exit 1
@@ -67,6 +68,9 @@ reproduce-part5: ## Reproduce part 5 (stub)
 
 e2e: ## Run the docker e2e contour (fixture-source -> mock-receiver)
 	uv run pytest -m e2e --no-cov tests/e2e
+
+perf: ## Latency p95 test on the active artifact (MS_PERF_REPORT=file.json writes numbers)
+	uv run pytest -m perf --no-cov tests/perf
 
 contracts: ## Export JSON schemas to contracts/
 	uv run ms-trend contracts export
@@ -95,8 +99,14 @@ data-verify-shipped: ## Check RAW_DIR against the customer's SHA-256 list (SUMS=
 labels-build: ## Build data/labels/direction_state/1m/<version> and its manifests from data/interim/clean/v1
 	uv run ms-trend labels build --task direction_state --tf 1m
 
+label-sensitivity: ## Train-only label parameter grid -> reports/label-sensitivity.md (needs data-clean, data-universe)
+	uv run ms-trend research label-sensitivity
+
 features-build: ## Build data/features/1m/<version> and its manifests from data/interim/clean/v1
 	uv run ms-trend features build --tf 1m
+
+model-card: ## Rebuild reports/model-card.md from the saved final evaluation.json (no evaluation, no test access, no writes to runs/)
+	uv run python -m ms_trend.reports
 
 export-requirements: ## Export requirements.txt and requirements-train.txt
 	uv export --frozen --no-hashes --no-dev --no-emit-project -o requirements.txt

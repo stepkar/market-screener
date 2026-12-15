@@ -1,0 +1,818 @@
+{
+  "boundaries": {
+    "data_end": {
+      "iso": "2026-10-27T23:45:00.000Z",
+      "ms": 1793144700000
+    },
+    "data_start": {
+      "iso": "2026-10-01T01:03:00.000Z",
+      "ms": 1790816580000
+    },
+    "mode": "dates",
+    "test_start": {
+      "iso": "2026-10-22T00:00:00.000Z",
+      "ms": 1792627200000
+    },
+    "train_end": {
+      "iso": "2026-10-16T00:00:00.000Z",
+      "ms": 1792108800000
+    },
+    "val_end": {
+      "iso": "2026-10-22T00:00:00.000Z",
+      "ms": 1792627200000
+    }
+  },
+  "code_version": "81de92c6603892d73a695eea680e3f89e2cb69f6",
+  "configs": {
+    "labeler": "6e564598b4c7a72e423e7667aaec736e3513a513b9c5c283b28bc767365eecdd",
+    "split": "ef21b8ae83b845cfa5ff18f8726522adc4febf2d085ca5d392c96df76c5a883a"
+  },
+  "embargo": {
+    "bars": 64,
+    "ms": 3840000,
+    "rule": "timestamp in [interval_start, interval_start + embargo_bars minutes)"
+  },
+  "examples": {
+    "defined": 5300350,
+    "in_split": 5288507,
+    "label_undefined": 19157,
+    "sampled": 5319507
+  },
+  "fold_unit": "day",
+  "folds": [
+    {
+      "index": 0,
+      "train": {
+        "counts": {
+          "classes": {
+            "BUY_HOLD": 151470,
+            "NEUTRAL": 715988,
+            "SELL_HOLD": 154643
+          },
+          "embargoed": 0,
+          "examples": 1022101,
+          "purged": 2482
+        },
+        "embargo_until": null,
+        "interval": {
+          "end": {
+            "iso": "2026-10-06T00:00:00.000Z",
+            "ms": 1791244800000
+          },
+          "start": null
+        }
+      },
+      "val": {
+        "counts": {
+          "classes": {
+            "BUY_HOLD": 93413,
+            "NEUTRAL": 412781,
+            "SELL_HOLD": 100815
+          },
+          "embargoed": 9344,
+          "examples": 607009,
+          "purged": 2482
+        },
+        "embargo_until": {
+          "iso": "2026-10-06T01:04:00.000Z",
+          "ms": 1791248640000
+        },
+        "interval": {
+          "end": {
+            "iso": "2026-10-09T00:00:00.000Z",
+            "ms": 1791504000000
+          },
+          "start": {
+            "iso": "2026-10-06T00:00:00.000Z",
+            "ms": 1791244800000
+          }
+        }
+      }
+    },
+    {
+      "index": 1,
+      "train": {
+        "counts": {
+          "classes": {
+            "BUY_HOLD": 246211,
+            "NEUTRAL": 1136620,
+            "SELL_HOLD": 258105
+          },
+          "embargoed": 0,
+          "examples": 1640936,
+          "purged": 2482
+        },
+        "embargo_until": null,
+        "interval": {
+          "end": {
+            "iso": "2026-10-09T00:00:00.000Z",
+            "ms": 1791504000000
+          },
+          "start": null
+        }
+      },
+      "val": {
+        "counts": {
+          "classes": {
+            "BUY_HOLD": 98317,
+            "NEUTRAL": 424053,
+            "SELL_HOLD": 96524
+          },
+          "embargoed": 9344,
+          "examples": 618894,
+          "purged": 2482
+        },
+        "embargo_until": {
+          "iso": "2026-10-09T01:04:00.000Z",
+          "ms": 1791507840000
+        },
+        "interval": {
+          "end": {
+            "iso": "2026-10-12T00:00:00.000Z",
+            "ms": 1791763200000
+          },
+          "start": {
+            "iso": "2026-10-09T00:00:00.000Z",
+            "ms": 1791504000000
+          }
+        }
+      }
+    },
+    {
+      "index": 2,
+      "train": {
+        "counts": {
+          "classes": {
+            "BUY_HOLD": 345892,
+            "NEUTRAL": 1568977,
+            "SELL_HOLD": 356787
+          },
+          "embargoed": 0,
+          "examples": 2271656,
+          "purged": 2482
+        },
+        "embargo_until": null,
+        "interval": {
+          "end": {
+            "iso": "2026-10-12T00:00:00.000Z",
+            "ms": 1791763200000
+          },
+          "start": null
+        }
+      },
+      "val": {
+        "counts": {
+          "classes": {
+            "BUY_HOLD": 88866,
+            "NEUTRAL": 413086,
+            "SELL_HOLD": 107840
+          },
+          "embargoed": 9344,
+          "examples": 609792,
+          "purged": 2482
+        },
+        "embargo_until": {
+          "iso": "2026-10-12T01:04:00.000Z",
+          "ms": 1791767040000
+        },
+        "interval": {
+          "end": {
+            "iso": "2026-10-15T00:00:00.000Z",
+            "ms": 1792022400000
+          },
+          "start": {
+            "iso": "2026-10-12T00:00:00.000Z",
+            "ms": 1791763200000
+          }
+        }
+      }
+    },
+    {
+      "index": 3,
+      "train": {
+        "counts": {
+          "classes": {
+            "BUY_HOLD": 435965,
+            "NEUTRAL": 1990503,
+            "SELL_HOLD": 466806
+          },
+          "embargoed": 0,
+          "examples": 2893274,
+          "purged": 2482
+        },
+        "embargo_until": null,
+        "interval": {
+          "end": {
+            "iso": "2026-10-15T00:00:00.000Z",
+            "ms": 1792022400000
+          },
+          "start": null
+        }
+      },
+      "val": {
+        "counts": {
+          "classes": {
+            "BUY_HOLD": 89210,
+            "NEUTRAL": 407260,
+            "SELL_HOLD": 99635
+          },
+          "embargoed": 9344,
+          "examples": 596105,
+          "purged": 2431
+        },
+        "embargo_until": {
+          "iso": "2026-10-15T01:04:00.000Z",
+          "ms": 1792026240000
+        },
+        "interval": {
+          "end": {
+            "iso": "2026-10-19T00:00:00.000Z",
+            "ms": 1792368000000
+          },
+          "start": {
+            "iso": "2026-10-15T00:00:00.000Z",
+            "ms": 1792022400000
+          }
+        }
+      }
+    },
+    {
+      "index": 4,
+      "train": {
+        "counts": {
+          "classes": {
+            "BUY_HOLD": 526425,
+            "NEUTRAL": 2405783,
+            "SELL_HOLD": 568997
+          },
+          "embargoed": 0,
+          "examples": 3501205,
+          "purged": 2431
+        },
+        "embargo_until": null,
+        "interval": {
+          "end": {
+            "iso": "2026-10-19T00:00:00.000Z",
+            "ms": 1792368000000
+          },
+          "start": null
+        }
+      },
+      "val": {
+        "counts": {
+          "classes": {
+            "BUY_HOLD": 94383,
+            "NEUTRAL": 404079,
+            "SELL_HOLD": 92562
+          },
+          "embargoed": 9152,
+          "examples": 591024,
+          "purged": 2431
+        },
+        "embargo_until": {
+          "iso": "2026-10-19T01:04:00.000Z",
+          "ms": 1792371840000
+        },
+        "interval": {
+          "end": {
+            "iso": "2026-10-22T00:00:00.000Z",
+            "ms": 1792627200000
+          },
+          "start": {
+            "iso": "2026-10-19T00:00:00.000Z",
+            "ms": 1792368000000
+          }
+        }
+      }
+    }
+  ],
+  "frozen_at": "2026-12-13T12:14:04.565Z",
+  "inputs": {
+    "clean_manifest": "2285ae1c8e48dee53fc9af700e193530110cb915a6a0068981a40f8996e17b90",
+    "labels_manifest": "66e0f556778e4a2756235313fece8e00babcd4b6d05de24c67680af5beea570b",
+    "universe": "bbfd2099745536548a4252c1d1de4e47242519e50cce1732c5d6459f47b8a3cf"
+  },
+  "manifest_version": 1,
+  "n_folds": 5,
+  "parts": {
+    "test": {
+      "counts": {
+        "classes": {
+          "BUY_HOLD": 170796,
+          "NEUTRAL": 820704,
+          "SELL_HOLD": 193455
+        },
+        "embargoed": 9152,
+        "examples": 1184955,
+        "purged": 0,
+        "symbols": {
+          "0G": 8323,
+          "1000PEPE": 8242,
+          "2Z": 8240,
+          "4": 8321,
+          "4STOCK": 8401,
+          "ACE": 8242,
+          "ACT": 8242,
+          "AGI": 8161,
+          "AIOZ": 8322,
+          "AKE": 8321,
+          "ALLO": 8244,
+          "APR": 8241,
+          "AR": 8242,
+          "ARB": 8321,
+          "ARK": 8244,
+          "ARX": 8321,
+          "ATH": 8323,
+          "AVA": 8242,
+          "B3": 8241,
+          "BABY": 8244,
+          "BANK": 8243,
+          "BASED": 8243,
+          "BEAM": 8243,
+          "BEAT": 8245,
+          "BICO": 8244,
+          "BILL": 8320,
+          "BLESS": 8242,
+          "BR": 8240,
+          "BROCCOLI": 8242,
+          "BSB": 8244,
+          "BTW": 8323,
+          "CAP": 8323,
+          "CASHCAT": 8323,
+          "CELO": 8242,
+          "CLO": 8243,
+          "COAI": 8242,
+          "COTI": 8244,
+          "CROSS": 8244,
+          "CT": 8244,
+          "CVC": 8242,
+          "DEXE": 8243,
+          "DRIFT": 8241,
+          "DYDX": 8244,
+          "EDGE": 8322,
+          "ENJ": 8321,
+          "EPIC": 8324,
+          "ERA": 8244,
+          "ESP": 8323,
+          "ESPORTS": 8244,
+          "EUL": 8244,
+          "EVAA": 8242,
+          "F": 8324,
+          "FF": 8238,
+          "FIGHT": 8322,
+          "FLOCK": 8322,
+          "FOGO": 8244,
+          "FOLKS": 8402,
+          "GENIUS": 8243,
+          "GRASS": 8322,
+          "GWEI": 8244,
+          "H": 8320,
+          "HBAR": 8321,
+          "HEI": 8323,
+          "HEMI": 8244,
+          "HNT": 8320,
+          "HOME": 8243,
+          "ID": 8244,
+          "INIT": 8324,
+          "IOTA": 8322,
+          "KAITO": 8240,
+          "KERNEL": 8323,
+          "LA": 8166,
+          "LAB": 8242,
+          "LIT": 8320,
+          "LONGXIA": 8322,
+          "LSK": 8319,
+          "LYN": 8321,
+          "MAGMA": 8323,
+          "MANTA": 8323,
+          "MARSCOIN": 8322,
+          "MEGA": 8323,
+          "MET": 8321,
+          "MIRA": 8324,
+          "MON": 8320,
+          "MOVE": 8244,
+          "MOVR": 8322,
+          "MUBARAK": 8242,
+          "MYX": 8242,
+          "NEAR": 8243,
+          "NIGHT": 8323,
+          "NIL": 8322,
+          "NMR": 8322,
+          "NOM": 8322,
+          "OPG": 8323,
+          "OPN": 8323,
+          "PHA": 8321,
+          "PIEVERSE": 8243,
+          "PIPPIN": 8244,
+          "PONS": 8322,
+          "PORTAL": 8323,
+          "POWER": 8243,
+          "PTB": 6969,
+          "PUMPFUN": 8245,
+          "Q": 2620,
+          "RARE": 8322,
+          "RAVE": 8163,
+          "RAYDIUM": 8241,
+          "RESOLV": 8323,
+          "REZ": 8245,
+          "ROBO": 8242,
+          "S": 8241,
+          "SAFE": 8242,
+          "SAGA": 8242,
+          "SAND": 8243,
+          "SENT": 8243,
+          "SIREN": 8323,
+          "SKL": 8323,
+          "SKYAI1": 8243,
+          "SLX": 8321,
+          "SNXX": 8244,
+          "SOON": 8320,
+          "SOSO": 8242,
+          "SOXS": 8322,
+          "SUPER": 8322,
+          "T": 8321,
+          "TLM": 8159,
+          "TMX": 8243,
+          "TNSR": 8243,
+          "TRIA": 8161,
+          "UAI": 8243,
+          "UNI": 8319,
+          "US": 8323,
+          "USELESS": 8322,
+          "VELVET": 8321,
+          "WLD": 8243,
+          "WLFI": 8241,
+          "XAI": 8161,
+          "XLM": 8244,
+          "ZAMA": 8320,
+          "ZBCN": 8321,
+          "ZEC": 8402,
+          "ZEREBRO": 8242,
+          "ZETA": 8239,
+          "ZKC": 8245
+        }
+      },
+      "embargo_until": {
+        "iso": "2026-10-22T01:04:00.000Z",
+        "ms": 1792631040000
+      },
+      "interval": {
+        "end": null,
+        "start": {
+          "iso": "2026-10-22T00:00:00.000Z",
+          "ms": 1792627200000
+        }
+      }
+    },
+    "train": {
+      "counts": {
+        "classes": {
+          "BUY_HOLD": 468167,
+          "NEUTRAL": 2133372,
+          "SELL_HOLD": 498630
+        },
+        "embargoed": 0,
+        "examples": 3100169,
+        "purged": 260,
+        "symbols": {
+          "0G": 21440,
+          "1000PEPE": 21361,
+          "2Z": 21440,
+          "4": 21359,
+          "4STOCK": 21359,
+          "ACE": 21360,
+          "ACT": 21360,
+          "AGI": 21280,
+          "AIOZ": 21359,
+          "AKE": 21281,
+          "ALLO": 21361,
+          "APR": 21359,
+          "AR": 21361,
+          "ARB": 21282,
+          "ARK": 21282,
+          "ARX": 21440,
+          "ATH": 17004,
+          "AVA": 21280,
+          "B3": 21440,
+          "BABY": 21361,
+          "BANK": 21361,
+          "BASED": 21282,
+          "BEAM": 16789,
+          "BEAT": 21361,
+          "BICO": 21361,
+          "BILL": 21361,
+          "BLESS": 21361,
+          "BR": 21280,
+          "BROCCOLI": 21440,
+          "BSB": 21361,
+          "BTW": 21359,
+          "CAP": 21282,
+          "CASHCAT": 21281,
+          "CELO": 21438,
+          "CLO": 21361,
+          "COAI": 21358,
+          "COTI": 21280,
+          "CROSS": 21280,
+          "CT": 19920,
+          "CVC": 21280,
+          "DEXE": 21360,
+          "DRIFT": 21361,
+          "DYDX": 21361,
+          "EDGE": 21361,
+          "ENJ": 19578,
+          "EPIC": 21359,
+          "ERA": 21281,
+          "ESP": 21360,
+          "ESPORTS": 21361,
+          "EUL": 21282,
+          "EVAA": 21361,
+          "F": 21361,
+          "FF": 21282,
+          "FIGHT": 21361,
+          "FLOCK": 21282,
+          "FOGO": 21361,
+          "FOLKS": 21359,
+          "GENIUS": 21361,
+          "GRASS": 21440,
+          "GWEI": 21359,
+          "H": 21361,
+          "HBAR": 21440,
+          "HEI": 21361,
+          "HEMI": 21361,
+          "HNT": 21280,
+          "HOME": 21361,
+          "ID": 21360,
+          "INIT": 21439,
+          "IOTA": 21278,
+          "KAITO": 21280,
+          "KERNEL": 21282,
+          "LA": 21361,
+          "LAB": 21360,
+          "LIT": 21440,
+          "LONGXIA": 21361,
+          "LSK": 21282,
+          "LYN": 21438,
+          "MAGMA": 21361,
+          "MANTA": 21361,
+          "MARSCOIN": 21440,
+          "MEGA": 21361,
+          "MET": 21440,
+          "MIRA": 21361,
+          "MON": 21440,
+          "MOVE": 21360,
+          "MOVR": 21360,
+          "MUBARAK": 21280,
+          "MYX": 21282,
+          "NEAR": 21359,
+          "NIGHT": 21361,
+          "NIL": 21361,
+          "NMR": 21439,
+          "NOM": 21440,
+          "OPG": 21359,
+          "OPN": 21361,
+          "PHA": 21361,
+          "PIEVERSE": 21280,
+          "PIPPIN": 21361,
+          "PONS": 21282,
+          "PORTAL": 21361,
+          "POWER": 21361,
+          "PTB": 21282,
+          "PUFFER": 21361,
+          "PUMPFUN": 21361,
+          "Q": 21360,
+          "RARE": 21440,
+          "RAVE": 21361,
+          "RAYDIUM": 21281,
+          "RESOLV": 21361,
+          "REZ": 21282,
+          "ROBO": 21361,
+          "S": 21282,
+          "SAFE": 21361,
+          "SAGA": 21359,
+          "SAND": 19664,
+          "SENT": 21282,
+          "SIREN": 21361,
+          "SKL": 21361,
+          "SKYAI1": 21359,
+          "SLX": 21359,
+          "SNXX": 21359,
+          "SOON": 21282,
+          "SOSO": 21282,
+          "SOXS": 21359,
+          "SPORTFUN": 21361,
+          "SUPER": 18186,
+          "T": 21361,
+          "TLM": 21359,
+          "TMX": 21358,
+          "TNSR": 21359,
+          "TRIA": 21361,
+          "UAI": 21361,
+          "UNI": 21280,
+          "US": 21361,
+          "USELESS": 21282,
+          "VELVET": 21361,
+          "WLD": 21361,
+          "WLFI": 21361,
+          "XAI": 21440,
+          "XLM": 21360,
+          "ZAMA": 21280,
+          "ZBCN": 21440,
+          "ZEC": 21361,
+          "ZEREBRO": 21361,
+          "ZETA": 21280,
+          "ZKC": 21282
+        }
+      },
+      "embargo_until": null,
+      "interval": {
+        "end": {
+          "iso": "2026-10-16T00:00:00.000Z",
+          "ms": 1792108800000
+        },
+        "start": null
+      }
+    },
+    "val": {
+      "counts": {
+        "classes": {
+          "BUY_HOLD": 154668,
+          "NEUTRAL": 684541,
+          "SELL_HOLD": 164174
+        },
+        "embargoed": 0,
+        "examples": 1003383,
+        "purged": 2431,
+        "symbols": {
+          "0G": 7039,
+          "1000PEPE": 7039,
+          "2Z": 7039,
+          "4": 7038,
+          "4STOCK": 7039,
+          "ACE": 7039,
+          "ACT": 7037,
+          "AGI": 7039,
+          "AIOZ": 7039,
+          "AKE": 7039,
+          "ALLO": 7039,
+          "APR": 7039,
+          "AR": 7039,
+          "ARB": 7039,
+          "ARK": 7039,
+          "ARX": 7039,
+          "ATH": 7039,
+          "AVA": 4453,
+          "B3": 7037,
+          "BABY": 7039,
+          "BANK": 7039,
+          "BASED": 7039,
+          "BEAM": 7039,
+          "BEAT": 7039,
+          "BICO": 7039,
+          "BILL": 7039,
+          "BLESS": 6960,
+          "BR": 7038,
+          "BROCCOLI": 7039,
+          "BSB": 7039,
+          "BTW": 7039,
+          "CAP": 7039,
+          "CASHCAT": 7039,
+          "CELO": 7039,
+          "CLO": 7039,
+          "COAI": 7039,
+          "COTI": 7039,
+          "CROSS": 7039,
+          "CT": 7039,
+          "CVC": 7039,
+          "DEXE": 7039,
+          "DRIFT": 7039,
+          "DYDX": 7039,
+          "EDGE": 7039,
+          "ENJ": 7039,
+          "EPIC": 3255,
+          "ERA": 7039,
+          "ESP": 7039,
+          "ESPORTS": 7039,
+          "EUL": 7039,
+          "EVAA": 7037,
+          "F": 7039,
+          "FF": 7039,
+          "FIGHT": 7039,
+          "FLOCK": 7038,
+          "FOGO": 7039,
+          "FOLKS": 7039,
+          "GENIUS": 6960,
+          "GRASS": 7039,
+          "GWEI": 7039,
+          "H": 7039,
+          "HBAR": 7039,
+          "HEI": 7039,
+          "HEMI": 7039,
+          "HNT": 7039,
+          "HOME": 7039,
+          "ID": 7039,
+          "INIT": 7039,
+          "IOTA": 7039,
+          "KAITO": 7039,
+          "KERNEL": 7038,
+          "LA": 7039,
+          "LAB": 7039,
+          "LIT": 7039,
+          "LONGXIA": 6960,
+          "LSK": 7039,
+          "LYN": 7039,
+          "MAGMA": 7039,
+          "MANTA": 7039,
+          "MARSCOIN": 7039,
+          "MEGA": 7039,
+          "MET": 7039,
+          "MIRA": 7039,
+          "MON": 7039,
+          "MOVE": 7039,
+          "MOVR": 7039,
+          "MUBARAK": 7039,
+          "MYX": 7039,
+          "NEAR": 7039,
+          "NIGHT": 7038,
+          "NIL": 7039,
+          "NMR": 7039,
+          "NOM": 7039,
+          "OPG": 7039,
+          "OPN": 7039,
+          "PHA": 7039,
+          "PIEVERSE": 7039,
+          "PIPPIN": 7039,
+          "PONS": 7039,
+          "PORTAL": 7039,
+          "POWER": 7039,
+          "PTB": 7039,
+          "PUMPFUN": 7039,
+          "Q": 3746,
+          "RARE": 7039,
+          "RAVE": 7039,
+          "RAYDIUM": 7039,
+          "RESOLV": 7038,
+          "REZ": 7039,
+          "ROBO": 7039,
+          "S": 7039,
+          "SAFE": 7039,
+          "SAGA": 7039,
+          "SAND": 7039,
+          "SENT": 7039,
+          "SIREN": 7038,
+          "SKL": 7039,
+          "SKYAI1": 6960,
+          "SLX": 7039,
+          "SNXX": 7039,
+          "SOON": 7039,
+          "SOSO": 7039,
+          "SOXS": 6960,
+          "SUPER": 6960,
+          "T": 7039,
+          "TLM": 7039,
+          "TMX": 7037,
+          "TNSR": 7039,
+          "TRIA": 7039,
+          "UAI": 7039,
+          "UNI": 7039,
+          "US": 7039,
+          "USELESS": 7039,
+          "VELVET": 7039,
+          "WLD": 7039,
+          "WLFI": 7039,
+          "XAI": 7037,
+          "XLM": 7039,
+          "ZAMA": 7039,
+          "ZBCN": 7039,
+          "ZEC": 7039,
+          "ZEREBRO": 7039,
+          "ZETA": 7039,
+          "ZKC": 6960
+        }
+      },
+      "embargo_until": {
+        "iso": "2026-10-16T01:04:00.000Z",
+        "ms": 1792112640000
+      },
+      "interval": {
+        "end": {
+          "iso": "2026-10-22T00:00:00.000Z",
+          "ms": 1792627200000
+        },
+        "start": {
+          "iso": "2026-10-16T00:00:00.000Z",
+          "ms": 1792108800000
+        }
+      }
+    }
+  },
+  "purge": {
+    "bars": 17,
+    "labeler_bars": 17,
+    "margin_ms": 0,
+    "rule": "label_available_ts + margin > interval_end  (strict: == end is kept)"
+  },
+  "supersedes": null,
+  "task": "direction_state",
+  "timeframe": "1m",
+  "universe_symbols": 146
+}

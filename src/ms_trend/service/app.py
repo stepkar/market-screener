@@ -457,11 +457,28 @@ def _record_item(ctx: _Ctx, item: ItemOutcome) -> None:
     ctx.metrics.inc_window(status, reason)
     if item.duplicate:
         ctx.metrics.inc_duplicate()
+    publish_ms: float | None = None
     if item.publish and result is not None:
         ctx.metrics.inc_published()
         if ctx.publish_hook is not None:
+            hook_started = time.perf_counter()
             _invoke_hook(ctx, ctx.publish_hook, result, item.processing_id)
-    _log_item(ctx, item)
+            publish_ms = (time.perf_counter() - hook_started) * 1000.0
+    _observe_stages(ctx, item, publish_ms)
+    _log_item(ctx, item, publish_ms)
+
+
+def _observe_stages(ctx: _Ctx, item: ItemOutcome, publish_ms: float | None) -> None:
+    stages = item.stages
+    if stages is None:
+        return
+    ctx.metrics.observe_stage("validate", stages.validate_ms)
+    ctx.metrics.observe_stage("features", stages.features_ms)
+    ctx.metrics.observe_stage("predict", stages.predict_ms)
+    ctx.metrics.observe_stage("postprocess", stages.postprocess_ms)
+    ctx.metrics.observe_stage("other", stages.other_ms)
+    if publish_ms is not None:
+        ctx.metrics.observe_stage("publish", publish_ms)
 
 
 def _invoke_hook(
@@ -492,7 +509,7 @@ def _note_latency(ctx: _Ctx, latency_ms: float) -> None:
     )
 
 
-def _log_item(ctx: _Ctx, item: ItemOutcome) -> None:
+def _log_item(ctx: _Ctx, item: ItemOutcome, publish_ms: float | None = None) -> None:
     result = item.result
     model_version: str | None = None
     timeframe: str | None = None
@@ -518,8 +535,25 @@ def _log_item(ctx: _Ctx, item: ItemOutcome) -> None:
             "reason": None if item.reason is None else item.reason.value,
             "latency_ms": latency,
             "model_version": model_version,
+            **_stage_fields(item, publish_ms),
         },
     )
+
+
+def _stage_fields(item: ItemOutcome, publish_ms: float | None) -> dict[str, float]:
+    fields: dict[str, float] = {}
+    stages = item.stages
+    if stages is not None:
+        fields.update(
+            validate_ms=stages.validate_ms,
+            features_ms=stages.features_ms,
+            predict_ms=stages.predict_ms,
+            postprocess_ms=stages.postprocess_ms,
+            other_ms=stages.other_ms,
+        )
+    if publish_ms is not None:
+        fields["publish_ms"] = publish_ms
+    return fields
 
 
 def _log_rejected(reason: str) -> None:
