@@ -255,7 +255,8 @@ def _confusion_section(report: dict[str, Any]) -> str:
         norm = [[_NAMES[i], *[_f(v, 3) for v in cls["confusion_normalized"][i]]] for i in range(3)]
         per = [
             [n, _f(c["precision"]), _f(c["recall"]), _f(c["f1"]), str(c["support"])]
-            for n, c in cls["per_class"].items()
+            for n in _NAMES
+            if (c := cls["per_class"].get(n)) is not None
         ]
         parts.append(
             f"### {_LABEL[name]}\n\n"
