@@ -1,0 +1,589 @@
+{
+  "builder_version": 1,
+  "constants": {
+    "day_ms": 86400000,
+    "eps_sigma": 1e-06,
+    "eps_sse": 1e-16,
+    "eps_value": 1e-09,
+    "eps_variance": 1e-24,
+    "step_ms": 60000,
+    "t_clip": 50.0,
+    "z_clip": 100.0
+  },
+  "dtype": "float32",
+  "feature_set": "window_v1",
+  "features": [
+    {
+      "depends_on_columns": [
+        "close"
+      ],
+      "description": "log return over 1 bars / (window sigma of 1-bar log returns * sqrt(1))",
+      "dtype": "float32",
+      "group": "returns",
+      "lookback": 48,
+      "name": "ret_z_1",
+      "uses_end_timestamp": false
+    },
+    {
+      "depends_on_columns": [
+        "close"
+      ],
+      "description": "log return over 2 bars / (window sigma of 1-bar log returns * sqrt(2))",
+      "dtype": "float32",
+      "group": "returns",
+      "lookback": 48,
+      "name": "ret_z_2",
+      "uses_end_timestamp": false
+    },
+    {
+      "depends_on_columns": [
+        "close"
+      ],
+      "description": "log return over 3 bars / (window sigma of 1-bar log returns * sqrt(3))",
+      "dtype": "float32",
+      "group": "returns",
+      "lookback": 48,
+      "name": "ret_z_3",
+      "uses_end_timestamp": false
+    },
+    {
+      "depends_on_columns": [
+        "close"
+      ],
+      "description": "log return over 5 bars / (window sigma of 1-bar log returns * sqrt(5))",
+      "dtype": "float32",
+      "group": "returns",
+      "lookback": 48,
+      "name": "ret_z_5",
+      "uses_end_timestamp": false
+    },
+    {
+      "depends_on_columns": [
+        "close"
+      ],
+      "description": "log return over 10 bars / (window sigma of 1-bar log returns * sqrt(10))",
+      "dtype": "float32",
+      "group": "returns",
+      "lookback": 48,
+      "name": "ret_z_10",
+      "uses_end_timestamp": false
+    },
+    {
+      "depends_on_columns": [
+        "close"
+      ],
+      "description": "log return over 20 bars / (window sigma of 1-bar log returns * sqrt(20))",
+      "dtype": "float32",
+      "group": "returns",
+      "lookback": 48,
+      "name": "ret_z_20",
+      "uses_end_timestamp": false
+    },
+    {
+      "depends_on_columns": [
+        "close"
+      ],
+      "description": "log return over 47 bars / (window sigma of 1-bar log returns * sqrt(47))",
+      "dtype": "float32",
+      "group": "returns",
+      "lookback": 48,
+      "name": "ret_z_47",
+      "uses_end_timestamp": false
+    },
+    {
+      "depends_on_columns": [
+        "close"
+      ],
+      "description": "std of the last 10 1-bar log returns, bps",
+      "dtype": "float32",
+      "group": "volatility",
+      "lookback": 11,
+      "name": "vol_std_10_bps",
+      "uses_end_timestamp": false
+    },
+    {
+      "depends_on_columns": [
+        "close"
+      ],
+      "description": "std of the last 20 1-bar log returns, bps",
+      "dtype": "float32",
+      "group": "volatility",
+      "lookback": 21,
+      "name": "vol_std_20_bps",
+      "uses_end_timestamp": false
+    },
+    {
+      "depends_on_columns": [
+        "close"
+      ],
+      "description": "std of the last 47 1-bar log returns, bps",
+      "dtype": "float32",
+      "group": "volatility",
+      "lookback": 48,
+      "name": "vol_std_47_bps",
+      "uses_end_timestamp": false
+    },
+    {
+      "depends_on_columns": [
+        "close"
+      ],
+      "description": "std of the last 10 returns / max(std of the last 47, eps)",
+      "dtype": "float32",
+      "group": "volatility",
+      "lookback": 48,
+      "name": "vol_ratio_10_47",
+      "uses_end_timestamp": false
+    },
+    {
+      "depends_on_columns": [
+        "high",
+        "low"
+      ],
+      "description": "Parkinson volatility from high/low over the window, bps",
+      "dtype": "float32",
+      "group": "volatility",
+      "lookback": 48,
+      "name": "parkinson_bps",
+      "uses_end_timestamp": false
+    },
+    {
+      "depends_on_columns": [
+        "high",
+        "low",
+        "close"
+      ],
+      "description": "mean true range of the last 14 bars / last close, bps",
+      "dtype": "float32",
+      "group": "volatility",
+      "lookback": 15,
+      "name": "atr_14_bps",
+      "uses_end_timestamp": false
+    },
+    {
+      "depends_on_columns": [
+        "close"
+      ],
+      "description": "OLS slope of log close over the last 10 bars / window sigma",
+      "dtype": "float32",
+      "group": "trend",
+      "lookback": 48,
+      "name": "trend_slope_z_10",
+      "uses_end_timestamp": false
+    },
+    {
+      "depends_on_columns": [
+        "close"
+      ],
+      "description": "t-statistic of the OLS slope of log close over 10 bars, clipped to +-50",
+      "dtype": "float32",
+      "group": "trend",
+      "lookback": 10,
+      "name": "trend_tstat_10",
+      "uses_end_timestamp": false
+    },
+    {
+      "depends_on_columns": [
+        "close"
+      ],
+      "description": "R^2 of the OLS fit of log close over 10 bars (0 for a flat window)",
+      "dtype": "float32",
+      "group": "trend",
+      "lookback": 10,
+      "name": "trend_r2_10",
+      "uses_end_timestamp": false
+    },
+    {
+      "depends_on_columns": [
+        "close"
+      ],
+      "description": "OLS slope of log close over the last 20 bars / window sigma",
+      "dtype": "float32",
+      "group": "trend",
+      "lookback": 48,
+      "name": "trend_slope_z_20",
+      "uses_end_timestamp": false
+    },
+    {
+      "depends_on_columns": [
+        "close"
+      ],
+      "description": "t-statistic of the OLS slope of log close over 20 bars, clipped to +-50",
+      "dtype": "float32",
+      "group": "trend",
+      "lookback": 20,
+      "name": "trend_tstat_20",
+      "uses_end_timestamp": false
+    },
+    {
+      "depends_on_columns": [
+        "close"
+      ],
+      "description": "R^2 of the OLS fit of log close over 20 bars (0 for a flat window)",
+      "dtype": "float32",
+      "group": "trend",
+      "lookback": 20,
+      "name": "trend_r2_20",
+      "uses_end_timestamp": false
+    },
+    {
+      "depends_on_columns": [
+        "close"
+      ],
+      "description": "OLS slope of log close over the last 48 bars / window sigma",
+      "dtype": "float32",
+      "group": "trend",
+      "lookback": 48,
+      "name": "trend_slope_z_48",
+      "uses_end_timestamp": false
+    },
+    {
+      "depends_on_columns": [
+        "close"
+      ],
+      "description": "t-statistic of the OLS slope of log close over 48 bars, clipped to +-50",
+      "dtype": "float32",
+      "group": "trend",
+      "lookback": 48,
+      "name": "trend_tstat_48",
+      "uses_end_timestamp": false
+    },
+    {
+      "depends_on_columns": [
+        "close"
+      ],
+      "description": "R^2 of the OLS fit of log close over 48 bars (0 for a flat window)",
+      "dtype": "float32",
+      "group": "trend",
+      "lookback": 48,
+      "name": "trend_r2_48",
+      "uses_end_timestamp": false
+    },
+    {
+      "depends_on_columns": [
+        "close"
+      ],
+      "description": "efficiency ratio |net move| / sum |step| over the last 10 returns",
+      "dtype": "float32",
+      "group": "trend",
+      "lookback": 11,
+      "name": "trend_er_10",
+      "uses_end_timestamp": false
+    },
+    {
+      "depends_on_columns": [
+        "close"
+      ],
+      "description": "efficiency ratio |net move| / sum |step| over the last 20 returns",
+      "dtype": "float32",
+      "group": "trend",
+      "lookback": 21,
+      "name": "trend_er_20",
+      "uses_end_timestamp": false
+    },
+    {
+      "depends_on_columns": [
+        "close"
+      ],
+      "description": "efficiency ratio |net move| / sum |step| over the last 47 returns",
+      "dtype": "float32",
+      "group": "trend",
+      "lookback": 48,
+      "name": "trend_er_47",
+      "uses_end_timestamp": false
+    },
+    {
+      "depends_on_columns": [
+        "close"
+      ],
+      "description": "(EMA5 - EMA20) of log close, EMA seeded with the first window row, / window sigma",
+      "dtype": "float32",
+      "group": "trend",
+      "lookback": 48,
+      "name": "trend_ema_diff_5_20_z",
+      "uses_end_timestamp": false
+    },
+    {
+      "depends_on_columns": [
+        "close"
+      ],
+      "description": "share of the last 10 returns that are positive",
+      "dtype": "float32",
+      "group": "trend",
+      "lookback": 11,
+      "name": "trend_up_share_10",
+      "uses_end_timestamp": false
+    },
+    {
+      "depends_on_columns": [
+        "close"
+      ],
+      "description": "share of the last 47 returns that are positive",
+      "dtype": "float32",
+      "group": "trend",
+      "lookback": 48,
+      "name": "trend_up_share_47",
+      "uses_end_timestamp": false
+    },
+    {
+      "depends_on_columns": [
+        "high",
+        "low",
+        "close"
+      ],
+      "description": "stochastic %K over the last 14 bars (0.5 when the range is 0)",
+      "dtype": "float32",
+      "group": "position",
+      "lookback": 14,
+      "name": "stoch_k_14",
+      "uses_end_timestamp": false
+    },
+    {
+      "depends_on_columns": [
+        "high",
+        "low",
+        "close"
+      ],
+      "description": "stochastic %K over the last 48 bars (0.5 when the range is 0)",
+      "dtype": "float32",
+      "group": "position",
+      "lookback": 48,
+      "name": "stoch_k_48",
+      "uses_end_timestamp": false
+    },
+    {
+      "depends_on_columns": [
+        "high",
+        "close"
+      ],
+      "description": "log(window max high / last close) / window sigma, capped at 100",
+      "dtype": "float32",
+      "group": "position",
+      "lookback": 48,
+      "name": "dist_high_z",
+      "uses_end_timestamp": false
+    },
+    {
+      "depends_on_columns": [
+        "low",
+        "close"
+      ],
+      "description": "log(last close / window min low) / window sigma, capped at 100",
+      "dtype": "float32",
+      "group": "position",
+      "lookback": 48,
+      "name": "dist_low_z",
+      "uses_end_timestamp": false
+    },
+    {
+      "depends_on_columns": [
+        "close"
+      ],
+      "description": "(max log close - last log close) / window sigma",
+      "dtype": "float32",
+      "group": "position",
+      "lookback": 48,
+      "name": "drawdown_z",
+      "uses_end_timestamp": false
+    },
+    {
+      "depends_on_columns": [
+        "open",
+        "high",
+        "low",
+        "close"
+      ],
+      "description": "signed body (close - open) / (high - low), last bar",
+      "dtype": "float32",
+      "group": "candle",
+      "lookback": 1,
+      "name": "candle_body_last",
+      "uses_end_timestamp": false
+    },
+    {
+      "depends_on_columns": [
+        "open",
+        "high",
+        "low",
+        "close"
+      ],
+      "description": "signed body (close - open) / (high - low), mean of 5 bars",
+      "dtype": "float32",
+      "group": "candle",
+      "lookback": 5,
+      "name": "candle_body_mean5",
+      "uses_end_timestamp": false
+    },
+    {
+      "depends_on_columns": [
+        "open",
+        "high",
+        "low",
+        "close"
+      ],
+      "description": "upper wick (high - max(open, close)) / (high - low), last bar",
+      "dtype": "float32",
+      "group": "candle",
+      "lookback": 1,
+      "name": "candle_upper_wick_last",
+      "uses_end_timestamp": false
+    },
+    {
+      "depends_on_columns": [
+        "open",
+        "high",
+        "low",
+        "close"
+      ],
+      "description": "upper wick (high - max(open, close)) / (high - low), mean of 5 bars",
+      "dtype": "float32",
+      "group": "candle",
+      "lookback": 5,
+      "name": "candle_upper_wick_mean5",
+      "uses_end_timestamp": false
+    },
+    {
+      "depends_on_columns": [
+        "open",
+        "high",
+        "low",
+        "close"
+      ],
+      "description": "lower wick (min(open, close) - low) / (high - low), last bar",
+      "dtype": "float32",
+      "group": "candle",
+      "lookback": 1,
+      "name": "candle_lower_wick_last",
+      "uses_end_timestamp": false
+    },
+    {
+      "depends_on_columns": [
+        "open",
+        "high",
+        "low",
+        "close"
+      ],
+      "description": "lower wick (min(open, close) - low) / (high - low), mean of 5 bars",
+      "dtype": "float32",
+      "group": "candle",
+      "lookback": 5,
+      "name": "candle_lower_wick_mean5",
+      "uses_end_timestamp": false
+    },
+    {
+      "depends_on_columns": [
+        "volume"
+      ],
+      "description": "z-score of the last log1p(volume) within the window",
+      "dtype": "float32",
+      "group": "volume",
+      "lookback": 48,
+      "name": "volume_z_last",
+      "uses_end_timestamp": false
+    },
+    {
+      "depends_on_columns": [
+        "volume"
+      ],
+      "description": "OLS slope of log1p(volume) over the window / its std",
+      "dtype": "float32",
+      "group": "volume",
+      "lookback": 48,
+      "name": "volume_slope_z",
+      "uses_end_timestamp": false
+    },
+    {
+      "depends_on_columns": [
+        "close",
+        "volume"
+      ],
+      "description": "sum(sign(return) * volume) / sum(volume) over the last 10 bars (0 without volume)",
+      "dtype": "float32",
+      "group": "volume",
+      "lookback": 11,
+      "name": "signed_volume_10",
+      "uses_end_timestamp": false
+    },
+    {
+      "depends_on_columns": [
+        "close",
+        "volume"
+      ],
+      "description": "sum(sign(return) * volume) / sum(volume) over the last 47 bars (0 without volume)",
+      "dtype": "float32",
+      "group": "volume",
+      "lookback": 48,
+      "name": "signed_volume_47",
+      "uses_end_timestamp": false
+    },
+    {
+      "depends_on_columns": [
+        "close",
+        "volume"
+      ],
+      "description": "correlation of log1p(volume) and |1-bar log return| (0 for a constant series)",
+      "dtype": "float32",
+      "group": "volume",
+      "lookback": 48,
+      "name": "volume_absret_corr",
+      "uses_end_timestamp": false
+    },
+    {
+      "depends_on_columns": [
+        "volume"
+      ],
+      "description": "share of window bars with volume == 0",
+      "dtype": "float32",
+      "group": "volume",
+      "lookback": 48,
+      "name": "zero_volume_share",
+      "uses_end_timestamp": false
+    },
+    {
+      "depends_on_columns": [
+        "close"
+      ],
+      "description": "share of window returns equal to 0 (close unchanged)",
+      "dtype": "float32",
+      "group": "volume",
+      "lookback": 48,
+      "name": "flat_close_share",
+      "uses_end_timestamp": false
+    }
+  ],
+  "forbidden_inputs": [
+    "rating",
+    "signal_barrier"
+  ],
+  "groups": [
+    "returns",
+    "volatility",
+    "trend",
+    "position",
+    "candle",
+    "volume"
+  ],
+  "include_time": false,
+  "input_columns": [
+    "rd_value",
+    "open",
+    "high",
+    "low",
+    "close",
+    "volume"
+  ],
+  "lookback": 48,
+  "math_fingerprint": "eaf59ff7492ed178a1b2588b4fac478d9cce99ac90a8719e5cbca7c01b480299",
+  "min_window_rows": 53,
+  "n_features": 46,
+  "rd_lag_bars": 5,
+  "rd_midnight_mask": {
+    "day_ms": 86400000,
+    "masked_row": "ts % day_ms == 0",
+    "step_ms": 60000
+  },
+  "schema_hash": "ba75d190d0262379026db3b061bd30abd4802265598dbe8884e6caeda6d9e633",
+  "schema_version": 1,
+  "timeframe": "1m",
+  "version": "v2-nord",
+  "window_size": 64
+}

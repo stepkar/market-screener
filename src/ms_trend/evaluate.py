@@ -66,6 +66,7 @@ if TYPE_CHECKING:
     import numpy.typing as npt
     import pandas as pd
 
+    from ms_trend.core.config import TaskConfig
     from ms_trend.data.split_manifest import SplitManifest
     from ms_trend.models.dataset import DirectionMatrix
 
@@ -84,6 +85,24 @@ _N_ABLATION_KEYS: Final = 1
 _ECE_NOTE: Final = 0.05
 """Above this expected calibration error the limitations warn about the probabilities."""
 ABLATION_NAME: Final = "ablation.json"
+_MS_PER_MINUTE: Final = 60_000
+_RD_BOUNDARY_MS: Final = 4 * 3_600_000
+"""rd_value jumps at 00:00 UTC (reset) and at the other 4 h UTC boundaries (customer, Dec 15)."""
+RD_BOUNDARY_SEGMENTS: Final = ("midnight", "other_4h", "inside")
+PREDICTIONS_NAME: Final = "{part}_predictions.parquet"
+
+
+@dataclass(frozen=True)
+class CompareModel:
+    """Another model scored on the rows of the main one (e.g. the same learner without rd).
+
+    ``config`` is its task config (its own feature set); labels, split and universe are the main
+    run's, and its labeler must be the same.
+    """
+
+    name: str
+    model: str
+    config: Path
 
 
 @dataclass(frozen=True)
@@ -105,6 +124,7 @@ class EvaluateRequest:
     seed: int = 20_261_210
     ablation: Path | None = None
     now: dt.datetime | None = None
+    compare: tuple[CompareModel, ...] = ()
 
 
 @dataclass(frozen=True, eq=False)
@@ -275,6 +295,24 @@ def _segment_context(
     }
 
 
+def rd_boundary_segment(
+    ts: npt.NDArray[np.int64], *, window_length: int, rd_lag_bars: int
+) -> npt.NDArray[np.str_]:
+    """Per window end ``ts``: does its rd lookback hold a UTC 00:00 or other 4 h boundary step?
+
+    The rd features read the bars ``t - lag - (L - 1) .. t - lag`` of the window (``L`` =
+    ``window_length``, ``lag`` = ``rd_lag_bars``, bar times are open times). A boundary bar ``b``
+    (its rd step ``b - 1 -> b``) is inside when ``first < b <= last``. ``L`` is below 4 h, so at
+    most one boundary falls in the span. Returns ``midnight`` / ``other_4h`` / ``inside``.
+    """
+    last = np.asarray(ts, dtype=np.int64) - rd_lag_bars * _MS_PER_MINUTE
+    first = last - (window_length - 1) * _MS_PER_MINUTE
+    boundary = last // _RD_BOUNDARY_MS * _RD_BOUNDARY_MS
+    crosses = boundary > first
+    midnight = crosses & (boundary % _MS_PER_DAY == 0)
+    return np.where(midnight, "midnight", np.where(crosses, "other_4h", "inside")).astype(str)
+
+
 # ------------------------------------------------------------------ report
 
 
@@ -404,6 +442,142 @@ def _outside_universe(  # noqa: PLR0913  # explicit inputs of one scoring pass
     }
 
 
+def _compare_paths(paths: DataPaths, task: TaskConfig) -> DataPaths:
+    """The main run's paths with the feature manifest of ``task``'s feature version."""
+    manifest = None
+    if paths.features_manifest is not None:
+        manifest = paths.features_manifest.with_name(f"features-1m-{task.features.version}.json")
+        if not manifest.is_file():
+            msg = f"no feature manifest {manifest} for the compared feature set"
+            raise ConfigError(msg)
+    return dataclasses.replace(paths, features_manifest=manifest)
+
+
+def _ci(
+    request: EvaluateRequest,
+    y: npt.NDArray[Any],
+    labels: npt.NDArray[Any],
+    ts: npt.NDArray[np.int64],
+) -> dict[str, Any]:
+    return panel_bootstrap_ci(
+        macro_f1,
+        [y, labels],
+        timestamps_ms=ts,
+        block_minutes=PANEL_BLOCK_MINUTES,
+        n_boot=request.n_boot,
+        seed=request.seed,
+    ).to_dict()
+
+
+def _compare_models(  # noqa: PLR0913, PLR0917  # explicit inputs of one scoring pass
+    request: EvaluateRequest,
+    prepared: Prepared,
+    matrix: DirectionMatrix,
+    rows: npt.NDArray[np.intp],
+    ev: npt.NDArray[np.intp],
+    model_labels: npt.NDArray[np.int8],
+    boundary: npt.NDArray[np.str_],
+    *,
+    frozen: SplitManifest | None,
+) -> tuple[list[dict[str, Any]], dict[str, npt.NDArray[Any]]]:
+    """Each ``request.compare`` model on the rows both it and the main model score.
+
+    Same examples (labels, split, universe) as the main model; only the features and the model
+    differ. Returns the report entries and, per name, its labels on the main scored rows (-128
+    where it scores nothing). The paired difference is main model minus compared model.
+    """
+    entries: list[dict[str, Any]] = []
+    labels_on_ev: dict[str, npt.NDArray[Any]] = {}
+    symbols_all = np.asarray(matrix.keys["symbol"].astype(str).to_numpy())
+    for item in request.compare:
+        task, _, labeler = load_task(
+            item.config,
+            split_config=request.split_config,
+            labeler_config=request.labeler_config,
+        )
+        if config_hash(labeler) != config_hash(prepared.labeler):
+            msg = f"compared model {item.name}: its labeler differs from the main run's"
+            raise ConfigError(msg)
+        artifact = load_artifact(_resolve_model(item.model, request.artifacts_dir))
+        if request.final:
+            if frozen is None:
+                msg = "the final evaluation needs the validated split manifest"
+                raise SplitError(msg)
+            _check_final(artifact, frozen)
+        other = dataclasses.replace(prepared, task=task, paths=_compare_paths(prepared.paths, task))
+        other_matrix = load_matrix(other, rows)
+        if not (
+            np.array_equal(other_matrix.timestamps, matrix.timestamps)
+            and np.array_equal(other_matrix.labels, matrix.labels)
+        ):
+            msg = f"compared model {item.name}: its rows differ from the main run's"
+            raise DataValidationError(msg)
+        head = DirectionHead.from_artifact(artifact, task.features)
+        pred = head.predict_matrix(other_matrix.X, symbols_all, other_matrix.timestamps)
+        common, at_main, at_other = np.intersect1d(
+            ev, pred.rows, assume_unique=True, return_indices=True
+        )
+        if common.size == 0:
+            msg = f"compared model {item.name}: no rows scored by both models"
+            raise DataValidationError(msg)
+        theirs = np.asarray(pred.output.labels, dtype=np.int8)
+        on_ev = np.full(ev.size, -128, dtype=np.int16)
+        on_ev[at_main] = theirs[at_other]
+        labels_on_ev[item.name] = on_ev
+        y = matrix.labels[common]
+        sym, ts = symbols_all[common], matrix.timestamps[common]
+        ours, cmp = model_labels[at_main], theirs[at_other]
+        report = _strip_delays(
+            evaluate_direction(
+                y,
+                cmp,
+                proba=np.asarray(pred.output.reported()[0], dtype=np.float64)[at_other],
+                abstained=np.asarray(pred.output.abstained, dtype=bool)[at_other],
+                groups=contiguous_groups(sym, ts),
+                horizon=prepared.labeler.horizon,
+            ).to_dict()
+        )
+
+        diff = panel_paired_difference_ci(
+            macro_f1,
+            y,
+            ours,
+            cmp,
+            timestamps_ms=ts,
+            block_minutes=PANEL_BLOCK_MINUTES,
+            n_boot=request.n_boot,
+            seed=request.seed,
+        ).to_dict()
+        diff["verdict"] = _verdict(diff, item.name)
+        seg = boundary[at_main]
+        entries.append(
+            {
+                "name": item.name,
+                "version": artifact.manifest.version,
+                "config": str(item.config),
+                "feature_schema_hash": artifact.manifest.feature_schema.hash,
+                "feature_groups": list(task.features.groups),
+                "rows": int(common.size),
+                "macro_f1": macro_f1(y, cmp),
+                "ci": _ci(request, y, cmp, ts),
+                "model_macro_f1_same_rows": macro_f1(y, ours),
+                "model_ci_same_rows": _ci(request, y, ours, ts),
+                "model_minus_compared": diff,
+                "classification": report["classification"],
+                "false_per_1000": report["false_switches"]["false_per_1000_bars"],
+                "rd_boundary": {
+                    "model": by_segment(
+                        seg, macro_f1, y, ours, min_size=_MIN_SEGMENT_ROWS
+                    ).to_dict(),
+                    item.name: by_segment(
+                        seg, macro_f1, y, cmp, min_size=_MIN_SEGMENT_ROWS
+                    ).to_dict(),
+                },
+            }
+        )
+    return entries, labels_on_ev
+
+
 def _reading_notes(
     reports: dict[str, dict[str, Any]],
     *,
@@ -474,7 +648,21 @@ def _limitations(  # noqa: PLR0913, PLR0917  # one fact per argument
         "All candidates are scored on the same remaining rows.",
         "Confidence intervals resample 60-minute calendar blocks of all instruments together; "
         "they cover sampling variability within the period, not a change of market regime.",
+        "`label_available_ts` = timestamp + (H + m) minutes, the nominal close of the last bar "
+        "that confirms a label: an assumption about when a label is known (it sets the purge), "
+        "not a measured delivery time.",
     ]
+    if rd_lag is not None:
+        notes += [
+            "rd_value of the archive is not the rd_value of the live API: the organisers compared "
+            "2 snapshots of 32 windows (2048 minute keys) and rd differed in all 2048, while "
+            "OHLCV differed only on the last candle of 23 windows (Dec 15, 2026). rd can be "
+            "recomputed after the fact and has no final moment. Metrics computed on archive rd "
+            "are therefore not proof of online quality; the same learner without rd (section 4, "
+            "compared models) is the floor if the live rd carries no usable signal.",
+            "rd_value v2 is announced by the organisers: it changes the input, hence the feature "
+            "schema hash, and the model must be retrained on it.",
+        ]
     if part == "val":
         notes.append(
             "DEVELOPMENT estimate: val was used for early stopping, calibration and "
@@ -664,8 +852,13 @@ def run_evaluation(  # noqa: PLR0915  # one linear pipeline; sections are separa
         train_end_ms=prepared.split.boundaries.train_end_ms,
         vol_window=labeler.vol_window,
     )
+    context["rd_boundary"] = rd_boundary_segment(
+        ts,
+        window_length=task.features.window_length,
+        rd_lag_bars=task.features.rd_lag_bars,
+    )
     periods: dict[str, Any] = {}
-    for level in ("day", "liquidity", "sigma"):
+    for level in ("day", "liquidity", "sigma", "rd_boundary"):
         periods[level] = {
             name: by_segment(
                 context[level], macro_f1, y, labels, min_size=_MIN_SEGMENT_ROWS
@@ -680,6 +873,16 @@ def run_evaluation(  # noqa: PLR0915  # one linear pipeline; sections are separa
         for name in ("model", "rule_based")
     }
 
+    compared, compared_labels = _compare_models(
+        request,
+        prepared,
+        matrix,
+        rows,
+        ev,
+        model_labels,
+        context["rd_boundary"],
+        frozen=frozen,
+    )
     outside = _outside_universe(
         request, prepared, head, baseline_artifacts, rule, n_boot=request.n_boot
     )
@@ -775,14 +978,38 @@ def run_evaluation(  # noqa: PLR0915  # one linear pipeline; sections are separa
             significance=significance,
         ),
         "reference_rules": {} if rd_rule is None else {"rule_rd": rd_rule.params()},
+        "compared": compared,
     }
-    return _write(request, report, prepared)
+    reported = np.asarray(out.reported()[0], dtype=np.float32)
+    predictions_frame = {
+        "symbol": symbols,
+        "timestamp_ms": ts,
+        "label": y.astype(np.int8),
+        "model": model_labels,
+        "model_raw": predictions["model_raw"][0],
+        "p_sell": reported[:, 0],
+        "p_neutral": reported[:, 1],
+        "p_buy": reported[:, 2],
+        "rd_boundary": context["rd_boundary"],
+        **compared_labels,
+    }
+    return _write(request, report, prepared, predictions_frame)
 
 
 def _write(
-    request: EvaluateRequest, report: dict[str, Any], prepared: Prepared
+    request: EvaluateRequest,
+    report: dict[str, Any],
+    prepared: Prepared,
+    predictions: dict[str, npt.NDArray[Any]],
 ) -> EvaluationOutcome:
-    """Write the run record and the reports; called after every number is computed."""
+    """Write the run record, the scored-row predictions and the reports (after every number).
+
+    ``<run>/<part>_predictions.parquet``: one row per scored row (symbol, bar open time in ms, true
+    label, model / raw / compared labels with -128 = not scored, reported probabilities, rd
+    boundary segment), the input of the paper-trading emulation.
+    """
+    import pandas as pd  # noqa: PLC0415  # only this writer needs it at run time
+
     root = request.reports_dir if request.final else request.reports_dir / "dev"
     texts: dict[str, str] = {}
 
@@ -804,6 +1031,7 @@ def _write(
             "inputs": {
                 "model": report["model"]["version"],
                 "baselines": report["baselines"],
+                "compared": {c["name"]: c["version"] for c in report["compared"]},
                 "split_manifest_sha256": report["split"]["manifest_sha256"],
             },
             "part": request.part,
@@ -817,6 +1045,8 @@ def _write(
         files=files,
         now=request.now,
     )
+    table = run_dir / PREDICTIONS_NAME.format(part=request.part)
+    pd.DataFrame(predictions).to_parquet(table, index=False)
     written: list[Path] = []
     for path, name in (
         (root / "evaluation.md", "evaluation.md"),

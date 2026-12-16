@@ -1,0 +1,6 @@
+name: window_v1
+version: v2-nord
+window_length: 48
+groups: [returns, volatility, trend, position, candle, volume]
+rd_lag_bars: 5
+include_time: false
