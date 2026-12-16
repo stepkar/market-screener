@@ -28,13 +28,14 @@ from pydantic import BaseModel, ConfigDict, JsonValue
 from ms_trend import __version__
 from ms_trend.core.config import ServiceSettings
 from ms_trend.core.errors import MarketScreenerError
-from ms_trend.core.types import ReasonCode, Task, Timeframe
+from ms_trend.core.types import ALL_SYMBOLS, ReasonCode, Task, Timeframe
 from ms_trend.service.clock import SystemClock
 from ms_trend.service.contract import MsResult
 from ms_trend.service.logging_json import install_service_logging, redact_secrets
 from ms_trend.service.metrics import ServiceMetrics
 from ms_trend.service.pipeline import ItemOutcome, Pipeline, PipelineOutcome
 from ms_trend.service.state import StateStore
+from ms_trend.service.validator import is_log_safe_symbol
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable
@@ -289,6 +290,7 @@ def build_pipeline(settings: ServiceSettings, store: StateStore, clock: Clock) -
         clock=clock,
         allowed_symbols=settings.allowed_symbols,
         max_staleness_s=settings.max_staleness_s,
+        clock_skew_s=settings.clock_skew_s,
         tasks=_model_tasks(settings),
     )
 
@@ -576,7 +578,7 @@ def _log_rejected(reason: str) -> None:
 def _safe_symbol(symbol: str | None, allowed: tuple[str, ...]) -> str | None:
     if symbol is None:
         return None
-    if symbol in allowed:
+    if symbol in allowed or (ALL_SYMBOLS in allowed and is_log_safe_symbol(symbol)):
         return symbol[:_SYMBOL_MAX]
     return "<unlisted>"
 

@@ -21,6 +21,8 @@ from ms_trend.core.types import DS_COLUMNS
 from ms_trend.features.window import build_window_features
 from ms_trend.models.artifact import canonical_json_sha256, load_artifact
 from ms_trend.models.export import write_direction_artifact
+from ms_trend.models.gbm import LgbmDirection
+from ms_trend.models.linear import LogRegDirection
 from ms_trend.models.training import train_direction
 from ms_trend.service.clock import FixedClock, ms_to_datetime
 from ms_trend.service.validator import WindowValidator
@@ -31,8 +33,6 @@ if TYPE_CHECKING:
     from ms_trend.core.config import FeatureSetConfig
     from ms_trend.data.splits import SplitResult
     from ms_trend.models.dataset import DirectionMatrix
-    from ms_trend.models.gbm import LgbmDirection
-    from ms_trend.models.linear import LogRegDirection
 
 L = 64
 MINUTE = 60_000
@@ -65,6 +65,7 @@ def online_window(frame: pd.DataFrame, end_row: int) -> tuple[Array, Array]:
     end_ts = int(frame["timestamp"].iloc[end_row])
     generated = ms_to_datetime(end_ts + MINUTE).isoformat().replace("+00:00", "Z")
     envelope = {
+        "contractVersion": "model-window-64x6-v1",
         "timeframe": "1m",
         "lookbackSteps": L,
         "featureColumns": list(DS_COLUMNS),
@@ -74,7 +75,8 @@ def online_window(frame: pd.DataFrame, end_row: int) -> tuple[Array, Array]:
                 "symbol": symbol,
                 "state": "READY",
                 "reason": None,
-                "pointCount": L,
+                "pointsCollected": L,
+                "expectedPoints": L,
                 "windowStartTimestamp": int(frame["timestamp"].iloc[first]),
                 "windowEndTimestamp": end_ts,
                 "features": frame.iloc[first : end_row + 1][list(DS_COLUMNS)].to_numpy().tolist(),
@@ -83,7 +85,7 @@ def online_window(frame: pd.DataFrame, end_row: int) -> tuple[Array, Array]:
     }
     validator = WindowValidator(
         allowed_symbols=[symbol],
-        max_staleness_s=120,
+        max_staleness_s=900,
         clock=FixedClock(ms_to_datetime(end_ts + MINUTE)),
     )
     verdict = validator.validate_envelope(json.dumps(envelope)).verdicts[0]
@@ -112,6 +114,7 @@ def written(
     out: dict[str, Written] = {}
     for kind, spec in SPECS.items():
         model = train_direction(direction_matrix, direction_split, spec).model
+        assert isinstance(model, LgbmDirection | LogRegDirection)
         path = write_direction_artifact(
             tmp_path_factory.mktemp(f"parity-{kind}"),
             model,

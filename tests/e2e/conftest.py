@@ -26,6 +26,7 @@ ROOT = Path(__file__).resolve().parents[2]
 STREAM = ROOT / "fixtures" / "streams" / "contour.jsonl"
 GOLDEN = ROOT / "fixtures" / "expected" / "contour_results.jsonl"
 SCHEMA = ROOT / "contracts" / "ms-result.v1.schema.json"
+MIFI_SCHEMA = ROOT / "contracts" / "mifi-signal.v0.schema.json"
 RECEIVER_PY = ROOT / "deployment" / "mock_receiver" / "receiver.py"
 ARTIFACT_CREATED_AT = dt.datetime(2026, 12, 7, 12, 0, tzinfo=dt.UTC)
 KEY = "direction_state/1m"
@@ -57,6 +58,8 @@ class ReceiverLike(Protocol):
 
     def received(self) -> dict[str, Any]: ...
 
+    def health(self) -> dict[str, Any]: ...
+
 
 def load_receiver_module() -> Any:
     """Import ``deployment/mock_receiver/receiver.py`` (it is not part of the package)."""
@@ -73,9 +76,11 @@ def load_receiver_module() -> Any:
 
 
 def make_receiver(journal: Path | None = None, *, token: str | None = None) -> ReceiverLike:
-    """Receiver over the committed ``ms-result.v1`` JSON Schema."""
+    """Receiver over the committed ``ms-result.v1`` and ``mifi-signal.v0`` JSON Schemas."""
     module = load_receiver_module()
-    receiver: ReceiverLike = module.Receiver.from_schema_file(SCHEMA, journal, token=token)
+    receiver: ReceiverLike = module.Receiver.from_schema_file(
+        [SCHEMA, MIFI_SCHEMA], journal, token=token
+    )
     return receiver
 
 
@@ -186,7 +191,7 @@ def prepared(tmp_path: Path) -> Prepared:
             "artifacts_dir": artifacts,
             "state_db": tmp_path / "state" / "ms.sqlite",
             "allowed_symbols": ("BTCUSDT", "ETHUSDT"),
-            "max_staleness_s": 120.0,
+            "max_staleness_s": 900.0,
             "publisher": "http",
             "publisher_url": URL,
             "retry_max_attempts": 3,

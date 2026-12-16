@@ -1,0 +1,2393 @@
+{
+  "generated_at": "2026-12-16T20:35:11+00:00",
+  "grid_size": 8,
+  "n_boot": 200,
+  "part": "val",
+  "reference": "lightgbm",
+  "reproduction": {
+    "ablation_difference": -0.09684878672883301,
+    "ablation_reference_macro_f1": 0.49634205182786206,
+    "best_iteration": 661,
+    "checked": true,
+    "reproduced": true,
+    "shipped_model": "ds-1m-20261214-b4f13d2e",
+    "shipped_model_sha256": "e7de36d647134ae3bc136d55e6c5789c7fb590ec718efa55d904a52ee3dc5189",
+    "zoo_macro_f1": 0.39949326509902905,
+    "zoo_model_sha256": "e7de36d647134ae3bc136d55e6c5789c7fb590ec718efa55d904a52ee3dc5189"
+  },
+  "rows": [
+    {
+      "best_iteration": 723,
+      "calibration": {
+        "method": "prior_shift",
+        "output_bias": [
+          -1.3489134746385993,
+          0.0,
+          -1.5138302231977998
+        ],
+        "output_temperature": 0.8011261568175443,
+        "temperature": 1.2550090457849887
+      },
+      "ci_high": 0.4081263898168506,
+      "ci_low": 0.39184610311127877,
+      "constraint_met": true,
+      "deterministic": true,
+      "ece": 0.0053268992108396135,
+      "false_per_1000": 84.36719369362632,
+      "features": "v2",
+      "final_dir": "008031f57f610905-263e056b",
+      "kind": "lightgbm",
+      "latency_p95_ms": 0.947,
+      "loader_ok": true,
+      "log_loss": 0.823598437112719,
+      "macro_f1": 0.4001456574719067,
+      "minus_reference": null,
+      "missed_share": 0.26356258836745367,
+      "model_bytes": 7740730,
+      "model_sha256": "3121c0fc0b0d9de7b1206181b99ea5abe23ac1a80d3bd89c3a0ce0e76344f312",
+      "n_features": 56,
+      "name": "lightgbm",
+      "onset_delay_median": 1.0,
+      "paired_against": "lightgbm",
+      "params": {
+        "deterministic": true,
+        "early_stopping_rounds": 50,
+        "force_col_wise": true,
+        "lambda_l2": 10.0,
+        "learning_rate": 0.05,
+        "n_estimators": 2000,
+        "num_leaves": 31,
+        "num_threads": 4,
+        "objective": "multiclass",
+        "seed": 42
+      },
+      "per_class_f1": {
+        "BUY_HOLD": 0.26255789939519103,
+        "NEUTRAL": 0.6630773773275019,
+        "SELL_HOLD": 0.27480169569302715
+      },
+      "postprocess": {
+        "k": 3,
+        "n_confirm": 2,
+        "smoothing": "ema",
+        "tau_conf": 0.4
+      },
+      "rows_scored": 1002795,
+      "runtime_dependency_mb": 5.0,
+      "safe_serialization": "yes",
+      "search": {
+        "chosen": 6,
+        "configs": [
+          {
+            "best_iteration": 661,
+            "config": 0,
+            "constraint_met": true,
+            "false_per_1000": 89.32733011233601,
+            "head": {
+              "calibration": {
+                "method": "prior_shift",
+                "output_bias": [
+                  -1.3460151618188438,
+                  0.0,
+                  -1.512753321699534
+                ],
+                "output_temperature": 0.8073471353229803,
+                "temperature": 1.2215572337254479
+              },
+              "postprocess": {
+                "k": 3,
+                "n_confirm": 1,
+                "smoothing": "ema",
+                "tau_conf": 0.4
+              }
+            },
+            "macro_f1": 0.39949326509902905,
+            "model_sha256": "e7de36d647134ae3bc136d55e6c5789c7fb590ec718efa55d904a52ee3dc5189",
+            "params": {
+              "deterministic": true,
+              "early_stopping_rounds": 50,
+              "force_col_wise": true,
+              "learning_rate": 0.05,
+              "n_estimators": 2000,
+              "num_leaves": 31,
+              "num_threads": 4,
+              "objective": "multiclass",
+              "seed": 42
+            },
+            "rows_scored": 1002795,
+            "train_seconds": 87.9
+          },
+          {
+            "best_iteration": 952,
+            "config": 1,
+            "constraint_met": true,
+            "false_per_1000": 88.26529849071844,
+            "head": {
+              "calibration": {
+                "method": "prior_shift",
+                "output_bias": [
+                  -1.3583933315015377,
+                  0.0,
+                  -1.5280196954948904
+                ],
+                "output_temperature": 0.7612859282129516,
+                "temperature": 1.2303950669459662
+              },
+              "postprocess": {
+                "k": 3,
+                "n_confirm": 1,
+                "smoothing": "ema",
+                "tau_conf": 0.4
+              }
+            },
+            "macro_f1": 0.39961827445748027,
+            "model_sha256": "08041e148b9fe9c3478ecd2c3a088efac9465d7dfd8cfe7a1beae58062dae662",
+            "params": {
+              "deterministic": true,
+              "early_stopping_rounds": 50,
+              "force_col_wise": true,
+              "learning_rate": 0.05,
+              "n_estimators": 2000,
+              "num_leaves": 15,
+              "num_threads": 4,
+              "objective": "multiclass",
+              "seed": 42
+            },
+            "rows_scored": 1002795,
+            "train_seconds": 96.2
+          },
+          {
+            "best_iteration": 467,
+            "config": 2,
+            "constraint_met": true,
+            "false_per_1000": 84.68829621208721,
+            "head": {
+              "calibration": {
+                "method": "prior_shift",
+                "output_bias": [
+                  -1.3371181847491609,
+                  0.0,
+                  -1.5014226288897479
+                ],
+                "output_temperature": 0.841547946371727,
+                "temperature": 1.20758519366019
+              },
+              "postprocess": {
+                "k": 3,
+                "n_confirm": 2,
+                "smoothing": "ema",
+                "tau_conf": 0.4
+              }
+            },
+            "macro_f1": 0.39932899126777865,
+            "model_sha256": "691574101c863f400c55031d209fcb801ac9e8f8690c88ca6df147e74a6cdfff",
+            "params": {
+              "deterministic": true,
+              "early_stopping_rounds": 50,
+              "force_col_wise": true,
+              "learning_rate": 0.05,
+              "n_estimators": 2000,
+              "num_leaves": 63,
+              "num_threads": 4,
+              "objective": "multiclass",
+              "seed": 42
+            },
+            "rows_scored": 1002795,
+            "train_seconds": 81.4
+          },
+          {
+            "best_iteration": 648,
+            "config": 3,
+            "constraint_met": true,
+            "false_per_1000": 88.47870202783221,
+            "head": {
+              "calibration": {
+                "method": "prior_shift",
+                "output_bias": [
+                  -1.3502818341732583,
+                  0.0,
+                  -1.5141738865634857
+                ],
+                "output_temperature": 0.7982264638614115,
+                "temperature": 1.2369155441503727
+              },
+              "postprocess": {
+                "k": 3,
+                "n_confirm": 1,
+                "smoothing": "ema",
+                "tau_conf": 0.4
+              }
+            },
+            "macro_f1": 0.39974973836935046,
+            "model_sha256": "af4553d31526488c984256e00b87844a873435d973d2bd46248e55dbf9dff364",
+            "params": {
+              "deterministic": true,
+              "early_stopping_rounds": 50,
+              "force_col_wise": true,
+              "learning_rate": 0.05,
+              "min_data_in_leaf": 200,
+              "n_estimators": 2000,
+              "num_leaves": 31,
+              "num_threads": 4,
+              "objective": "multiclass",
+              "seed": 42
+            },
+            "rows_scored": 1002795,
+            "train_seconds": 87.6
+          },
+          {
+            "best_iteration": 583,
+            "config": 4,
+            "constraint_met": true,
+            "false_per_1000": 86.3167446985675,
+            "head": {
+              "calibration": {
+                "method": "prior_shift",
+                "output_bias": [
+                  -1.3573945780372547,
+                  0.0,
+                  -1.5208637340556428
+                ],
+                "output_temperature": 0.7765904871889813,
+                "temperature": 1.2708355095997135
+              },
+              "postprocess": {
+                "k": 3,
+                "n_confirm": 1,
+                "smoothing": "ema",
+                "tau_conf": 0.4
+              }
+            },
+            "macro_f1": 0.40003534809547325,
+            "model_sha256": "3bde81b598bfbffc4d53be12ec17667dc48b2b3ff3fc704875e77f54609f06b4",
+            "params": {
+              "deterministic": true,
+              "early_stopping_rounds": 50,
+              "force_col_wise": true,
+              "learning_rate": 0.05,
+              "min_data_in_leaf": 1000,
+              "n_estimators": 2000,
+              "num_leaves": 31,
+              "num_threads": 4,
+              "objective": "multiclass",
+              "seed": 42
+            },
+            "rows_scored": 1002795,
+            "train_seconds": 88.1
+          },
+          {
+            "best_iteration": 814,
+            "config": 5,
+            "constraint_met": true,
+            "false_per_1000": 84.22359505183013,
+            "head": {
+              "calibration": {
+                "method": "prior_shift",
+                "output_bias": [
+                  -1.3446032036429887,
+                  0.0,
+                  -1.5099650478212265
+                ],
+                "output_temperature": 0.8141311796676206,
+                "temperature": 1.2240679669353516
+              },
+              "postprocess": {
+                "k": 3,
+                "n_confirm": 2,
+                "smoothing": "ema",
+                "tau_conf": 0.4
+              }
+            },
+            "macro_f1": 0.40006888090162956,
+            "model_sha256": "2d36d7941336483dab2b4e87c75bc8afc683eae5ced1af255ef6aca8bf6da800",
+            "params": {
+              "deterministic": true,
+              "early_stopping_rounds": 50,
+              "feature_fraction": 0.7,
+              "force_col_wise": true,
+              "learning_rate": 0.05,
+              "n_estimators": 2000,
+              "num_leaves": 31,
+              "num_threads": 4,
+              "objective": "multiclass",
+              "seed": 42
+            },
+            "rows_scored": 1002795,
+            "train_seconds": 90.0
+          },
+          {
+            "best_iteration": 723,
+            "config": 6,
+            "constraint_met": true,
+            "false_per_1000": 84.36719369362632,
+            "head": {
+              "calibration": {
+                "method": "prior_shift",
+                "output_bias": [
+                  -1.3489134746385993,
+                  0.0,
+                  -1.5138302231977998
+                ],
+                "output_temperature": 0.8011261568175443,
+                "temperature": 1.2550090457849887
+              },
+              "postprocess": {
+                "k": 3,
+                "n_confirm": 2,
+                "smoothing": "ema",
+                "tau_conf": 0.4
+              }
+            },
+            "macro_f1": 0.4001456574719067,
+            "model_sha256": "3121c0fc0b0d9de7b1206181b99ea5abe23ac1a80d3bd89c3a0ce0e76344f312",
+            "params": {
+              "deterministic": true,
+              "early_stopping_rounds": 50,
+              "force_col_wise": true,
+              "lambda_l2": 10.0,
+              "learning_rate": 0.05,
+              "n_estimators": 2000,
+              "num_leaves": 31,
+              "num_threads": 4,
+              "objective": "multiclass",
+              "seed": 42
+            },
+            "rows_scored": 1002795,
+            "train_seconds": 95.3
+          },
+          {
+            "best_iteration": 870,
+            "config": 7,
+            "constraint_met": true,
+            "false_per_1000": 86.48028759616871,
+            "head": {
+              "calibration": {
+                "method": "prior_shift",
+                "output_bias": [
+                  -1.3633968509103362,
+                  0.0,
+                  -1.533448752435717
+                ],
+                "output_temperature": 0.7457755986976139,
+                "temperature": 1.2604612343263686
+              },
+              "postprocess": {
+                "k": 3,
+                "n_confirm": 1,
+                "smoothing": "ema",
+                "tau_conf": 0.4
+              }
+            },
+            "macro_f1": 0.40003787625762927,
+            "model_sha256": "e7f9d1ad443613cba3d79ed495c26db11b7a2ea4c0ae4380668951c89e5f5a17",
+            "params": {
+              "deterministic": true,
+              "early_stopping_rounds": 50,
+              "force_col_wise": true,
+              "lambda_l2": 10.0,
+              "learning_rate": 0.05,
+              "min_data_in_leaf": 500,
+              "n_estimators": 2000,
+              "num_leaves": 15,
+              "num_threads": 4,
+              "objective": "multiclass",
+              "seed": 42
+            },
+            "rows_scored": 1002795,
+            "train_seconds": 94.0
+          }
+        ]
+      },
+      "state_duration_median_min": 4.0,
+      "task_hash": "008031f57f610905",
+      "train_seconds": 95.2
+    },
+    {
+      "best_iteration": 1637,
+      "calibration": {
+        "method": "prior_shift",
+        "output_bias": [
+          -1.366711635687962,
+          0.0,
+          -1.52878884973099
+        ],
+        "output_temperature": 0.743809225707735,
+        "temperature": 1.28436056666217
+      },
+      "ci_high": 0.40795830368585134,
+      "ci_low": 0.39175255334293524,
+      "constraint_met": true,
+      "deterministic": true,
+      "ece": 0.005740557334070111,
+      "false_per_1000": 86.03553069171666,
+      "features": "v2",
+      "final_dir": "ac3b4b2b72b0766e-bf6c1887",
+      "kind": "xgboost",
+      "latency_p95_ms": 1.228,
+      "loader_ok": true,
+      "log_loss": 0.8229595812576012,
+      "macro_f1": 0.40049939062294576,
+      "minus_reference": {
+        "high": 0.0017483612434317107,
+        "low": -0.0014482476544912665,
+        "point": 0.00035373315103903735,
+        "rows": 1002795,
+        "verdict": "not distinguishable from lightgbm"
+      },
+      "missed_share": 0.2581782262594178,
+      "model_bytes": 10841618,
+      "model_sha256": "0ff70492cae1d4284299d5f79b7bb82ec224979f1ac0332cbf482d62efe34159",
+      "n_features": 56,
+      "name": "xgboost",
+      "onset_delay_median": 1.0,
+      "paired_against": "lightgbm",
+      "params": {
+        "early_stopping_rounds": 50,
+        "learning_rate": 0.05,
+        "max_depth": 4,
+        "n_estimators": 2000,
+        "num_threads": 4,
+        "seed": 42
+      },
+      "per_class_f1": {
+        "BUY_HOLD": 0.26681448418168785,
+        "NEUTRAL": 0.6557234831231371,
+        "SELL_HOLD": 0.2789602045640122
+      },
+      "postprocess": {
+        "k": 3,
+        "n_confirm": 1,
+        "smoothing": "ema",
+        "tau_conf": 0.4
+      },
+      "rows_scored": 1002795,
+      "runtime_dependency_mb": 8.7,
+      "safe_serialization": "yes",
+      "search": {
+        "chosen": 1,
+        "configs": [
+          {
+            "best_iteration": 741,
+            "config": 0,
+            "constraint_met": true,
+            "false_per_1000": 88.17255770122507,
+            "head": {
+              "calibration": {
+                "method": "prior_shift",
+                "output_bias": [
+                  -1.3446185551959724,
+                  0.0,
+                  -1.506851532653284
+                ],
+                "output_temperature": 0.8163190136551355,
+                "temperature": 1.2280290154945797
+              },
+              "postprocess": {
+                "k": 3,
+                "n_confirm": 1,
+                "smoothing": "ema",
+                "tau_conf": 0.4
+              }
+            },
+            "macro_f1": 0.39924830396966393,
+            "model_sha256": "bb1935fcd7616051e174e2f09624da027b1a47e0c25a8c3198402cbac65b9a85",
+            "params": {
+              "early_stopping_rounds": 50,
+              "learning_rate": 0.05,
+              "max_depth": 6,
+              "n_estimators": 2000,
+              "num_threads": 4,
+              "seed": 42
+            },
+            "rows_scored": 1002795,
+            "train_seconds": 55.8
+          },
+          {
+            "best_iteration": 1637,
+            "config": 1,
+            "constraint_met": true,
+            "false_per_1000": 86.03553069171666,
+            "head": {
+              "calibration": {
+                "method": "prior_shift",
+                "output_bias": [
+                  -1.366711635687962,
+                  0.0,
+                  -1.52878884973099
+                ],
+                "output_temperature": 0.743809225707735,
+                "temperature": 1.28436056666217
+              },
+              "postprocess": {
+                "k": 3,
+                "n_confirm": 1,
+                "smoothing": "ema",
+                "tau_conf": 0.4
+              }
+            },
+            "macro_f1": 0.40049939062294576,
+            "model_sha256": "0ff70492cae1d4284299d5f79b7bb82ec224979f1ac0332cbf482d62efe34159",
+            "params": {
+              "early_stopping_rounds": 50,
+              "learning_rate": 0.05,
+              "max_depth": 4,
+              "n_estimators": 2000,
+              "num_threads": 4,
+              "seed": 42
+            },
+            "rows_scored": 1002795,
+            "train_seconds": 90.5
+          },
+          {
+            "best_iteration": 324,
+            "config": 2,
+            "constraint_met": true,
+            "false_per_1000": 90.71445310357551,
+            "head": {
+              "calibration": {
+                "method": "prior_shift",
+                "output_bias": [
+                  -1.3282892723111142,
+                  0.0,
+                  -1.4884045310921694
+                ],
+                "output_temperature": 0.8774700669027962,
+                "temperature": 1.1228673701653284
+              },
+              "postprocess": {
+                "k": 3,
+                "n_confirm": 1,
+                "smoothing": "ema",
+                "tau_conf": 0.4
+              }
+            },
+            "macro_f1": 0.39818362990763484,
+            "model_sha256": "5cfd750e312199d78d0fd627fd66617730289b1b4cdb64dd710eceb317de22c8",
+            "params": {
+              "early_stopping_rounds": 50,
+              "learning_rate": 0.05,
+              "max_depth": 8,
+              "n_estimators": 2000,
+              "num_threads": 4,
+              "seed": 42
+            },
+            "rows_scored": 1002795,
+            "train_seconds": 36.2
+          },
+          {
+            "best_iteration": 752,
+            "config": 3,
+            "constraint_met": true,
+            "false_per_1000": 86.7545211134878,
+            "head": {
+              "calibration": {
+                "method": "prior_shift",
+                "output_bias": [
+                  -1.3495256110317537,
+                  0.0,
+                  -1.5120003385039193
+                ],
+                "output_temperature": 0.7993309890629654,
+                "temperature": 1.2462122264921494
+              },
+              "postprocess": {
+                "k": 3,
+                "n_confirm": 1,
+                "smoothing": "ema",
+                "tau_conf": 0.4
+              }
+            },
+            "macro_f1": 0.39987778665382795,
+            "model_sha256": "5105d58b410fd82e2b9476bc1c5bd058702793d8788d1041670e207193cef743",
+            "params": {
+              "early_stopping_rounds": 50,
+              "learning_rate": 0.05,
+              "max_depth": 6,
+              "min_child_weight": 50.0,
+              "n_estimators": 2000,
+              "num_threads": 4,
+              "seed": 42
+            },
+            "rows_scored": 1002795,
+            "train_seconds": 55.1
+          },
+          {
+            "best_iteration": 746,
+            "config": 4,
+            "constraint_met": true,
+            "false_per_1000": 87.4665310457272,
+            "head": {
+              "calibration": {
+                "method": "prior_shift",
+                "output_bias": [
+                  -1.3450031753838032,
+                  0.0,
+                  -1.5085887018438
+                ],
+                "output_temperature": 0.8135093365778039,
+                "temperature": 1.2113540801647102
+              },
+              "postprocess": {
+                "k": 3,
+                "n_confirm": 1,
+                "smoothing": "ema",
+                "tau_conf": 0.4
+              }
+            },
+            "macro_f1": 0.399092253968085,
+            "model_sha256": "5a7e141c9e4046023008394a022bc90df111d4f8c30cf13c8bf9aed62609ae07",
+            "params": {
+              "colsample_bytree": 0.7,
+              "early_stopping_rounds": 50,
+              "learning_rate": 0.05,
+              "max_depth": 6,
+              "n_estimators": 2000,
+              "num_threads": 4,
+              "seed": 42
+            },
+            "rows_scored": 1002795,
+            "train_seconds": 58.5
+          },
+          {
+            "best_iteration": 664,
+            "config": 5,
+            "constraint_met": true,
+            "false_per_1000": 87.25213029582318,
+            "head": {
+              "calibration": {
+                "method": "prior_shift",
+                "output_bias": [
+                  -1.3527410815754906,
+                  0.0,
+                  -1.5162339592667824
+                ],
+                "output_temperature": 0.7877355430264252,
+                "temperature": 1.2294017240160684
+              },
+              "postprocess": {
+                "k": 3,
+                "n_confirm": 1,
+                "smoothing": "ema",
+                "tau_conf": 0.4
+              }
+            },
+            "macro_f1": 0.3995491528671155,
+            "model_sha256": "9051b81168648bdcb6ae40a594a0efecfb0a208fbfa6a5653397c464256ff70d",
+            "params": {
+              "early_stopping_rounds": 50,
+              "learning_rate": 0.05,
+              "max_depth": 6,
+              "n_estimators": 2000,
+              "num_threads": 4,
+              "reg_lambda": 10.0,
+              "seed": 42
+            },
+            "rows_scored": 1002795,
+            "train_seconds": 50.0
+          },
+          {
+            "best_iteration": 1598,
+            "config": 6,
+            "constraint_met": true,
+            "false_per_1000": 85.24972701299866,
+            "head": {
+              "calibration": {
+                "method": "prior_shift",
+                "output_bias": [
+                  -1.3673134430533358,
+                  0.0,
+                  -1.531034644183107
+                ],
+                "output_temperature": 0.7396241740829921,
+                "temperature": 1.2941432831397952
+              },
+              "postprocess": {
+                "k": 3,
+                "n_confirm": 1,
+                "smoothing": "ema",
+                "tau_conf": 0.4
+              }
+            },
+            "macro_f1": 0.4004428537884144,
+            "model_sha256": "e7c0e2918710025897a2dbadeace46dbd2499ebf6b918fd49931ff294a099c9b",
+            "params": {
+              "early_stopping_rounds": 50,
+              "learning_rate": 0.05,
+              "max_depth": 4,
+              "min_child_weight": 100.0,
+              "n_estimators": 2000,
+              "num_threads": 4,
+              "reg_lambda": 10.0,
+              "seed": 42
+            },
+            "rows_scored": 1002795,
+            "train_seconds": 91.1
+          },
+          {
+            "best_iteration": 672,
+            "config": 7,
+            "constraint_met": true,
+            "false_per_1000": 84.60752197607687,
+            "head": {
+              "calibration": {
+                "method": "prior_shift",
+                "output_bias": [
+                  -1.3479934924384913,
+                  0.0,
+                  -1.5107035808916804
+                ],
+                "output_temperature": 0.8041963176157155,
+                "temperature": 1.2140325377585777
+              },
+              "postprocess": {
+                "k": 3,
+                "n_confirm": 2,
+                "smoothing": "ema",
+                "tau_conf": 0.4
+              }
+            },
+            "macro_f1": 0.3992453202127824,
+            "model_sha256": "413bc8da84bf28469f4c9f82a6192ff3ca2e0ea57507b19747d1fed94c14a560",
+            "params": {
+              "early_stopping_rounds": 50,
+              "gamma": 0.1,
+              "learning_rate": 0.05,
+              "max_depth": 6,
+              "n_estimators": 2000,
+              "num_threads": 4,
+              "seed": 42
+            },
+            "rows_scored": 1002795,
+            "train_seconds": 51.4
+          }
+        ]
+      },
+      "state_duration_median_min": 4.0,
+      "task_hash": "ac3b4b2b72b0766e",
+      "train_seconds": 89.5
+    },
+    {
+      "best_iteration": 1040,
+      "calibration": {
+        "method": "prior_shift",
+        "output_bias": [
+          -1.3870121527078778,
+          0.0,
+          -1.5347569462402175
+        ],
+        "output_temperature": 0.69918891790049,
+        "temperature": 1.291456165395713
+      },
+      "ci_high": 0.40569499707136475,
+      "ci_low": 0.3909211572505375,
+      "constraint_met": true,
+      "deterministic": true,
+      "ece": 0.0009592521994144954,
+      "false_per_1000": 77.77761157564606,
+      "features": "v2",
+      "final_dir": "4d893776e1383cdc-41dada04",
+      "kind": "catboost",
+      "latency_p95_ms": 1.087,
+      "loader_ok": true,
+      "log_loss": 0.8239549546846777,
+      "macro_f1": 0.39858636032831707,
+      "minus_reference": {
+        "high": 0.001605043629364639,
+        "low": -0.004962206506079485,
+        "point": -0.0015592971435896552,
+        "rows": 1002795,
+        "verdict": "not distinguishable from lightgbm"
+      },
+      "missed_share": 0.2907942902519804,
+      "model_bytes": 2281184,
+      "model_sha256": "5c4b16f65e8e37b8330f6a502a97785b4cc76bd2f76d3fbff278c31048132519",
+      "n_features": 56,
+      "name": "catboost",
+      "onset_delay_median": 1.0,
+      "paired_against": "lightgbm",
+      "params": {
+        "border_count": 64,
+        "depth": 6,
+        "early_stopping_rounds": 50,
+        "l2_leaf_reg": 3.0,
+        "learning_rate": 0.05,
+        "n_estimators": 2000,
+        "num_threads": 4,
+        "seed": 42
+      },
+      "per_class_f1": {
+        "BUY_HOLD": 0.2517528729534659,
+        "NEUTRAL": 0.670269041303524,
+        "SELL_HOLD": 0.2737371667279613
+      },
+      "postprocess": {
+        "k": 3,
+        "n_confirm": 1,
+        "smoothing": "ema",
+        "tau_conf": 0.4
+      },
+      "rows_scored": 1002795,
+      "runtime_dependency_mb": 94.5,
+      "safe_serialization": "binary (not pre-checkable)",
+      "search": {
+        "chosen": 7,
+        "configs": [
+          {
+            "best_iteration": 1080,
+            "config": 0,
+            "constraint_met": true,
+            "false_per_1000": 77.70880389311873,
+            "head": {
+              "calibration": {
+                "method": "prior_shift",
+                "output_bias": [
+                  -1.3834100602743347,
+                  0.0,
+                  -1.5326644992986018
+                ],
+                "output_temperature": 0.7084447489142954,
+                "temperature": 1.2822085461532056
+              },
+              "postprocess": {
+                "k": 3,
+                "n_confirm": 1,
+                "smoothing": "ema",
+                "tau_conf": 0.4
+              }
+            },
+            "macro_f1": 0.3970598316339247,
+            "model_sha256": "33289180bb99215b00fc7956829f3ea4359aa68cc747bb965cc90d114e703331",
+            "params": {
+              "depth": 6,
+              "early_stopping_rounds": 50,
+              "l2_leaf_reg": 3.0,
+              "learning_rate": 0.05,
+              "n_estimators": 2000,
+              "num_threads": 4,
+              "seed": 42
+            },
+            "rows_scored": 1002795,
+            "train_seconds": 137.2
+          },
+          {
+            "best_iteration": 1474,
+            "config": 1,
+            "constraint_met": true,
+            "false_per_1000": 76.21298470774187,
+            "head": {
+              "calibration": {
+                "method": "prior_shift",
+                "output_bias": [
+                  -1.3875824424062277,
+                  0.0,
+                  -1.5415459549418713
+                ],
+                "output_temperature": 0.6824405351451248,
+                "temperature": 1.2863465029392984
+              },
+              "postprocess": {
+                "k": 3,
+                "n_confirm": 1,
+                "smoothing": "ema",
+                "tau_conf": 0.4
+              }
+            },
+            "macro_f1": 0.39647075801090353,
+            "model_sha256": "3957c186a2e1ae545ef372bd44e85f46cfe743997befe07cf8b26ed27d8e2885",
+            "params": {
+              "depth": 4,
+              "early_stopping_rounds": 50,
+              "l2_leaf_reg": 3.0,
+              "learning_rate": 0.05,
+              "n_estimators": 2000,
+              "num_threads": 4,
+              "seed": 42
+            },
+            "rows_scored": 1002795,
+            "train_seconds": 146.4
+          },
+          {
+            "best_iteration": 1132,
+            "config": 2,
+            "constraint_met": true,
+            "false_per_1000": 80.45811955584142,
+            "head": {
+              "calibration": {
+                "method": "prior_shift",
+                "output_bias": [
+                  -1.3696618042797888,
+                  0.0,
+                  -1.5120446032957016
+                ],
+                "output_temperature": 0.7678039227583149,
+                "temperature": 1.278048640395668
+              },
+              "postprocess": {
+                "k": 3,
+                "n_confirm": 1,
+                "smoothing": "ema",
+                "tau_conf": 0.4
+              }
+            },
+            "macro_f1": 0.39841272581421877,
+            "model_sha256": "bc5527f1f250c779456388a376ef7e488958462ddee1871fc083528abbdbd29f",
+            "params": {
+              "depth": 8,
+              "early_stopping_rounds": 50,
+              "l2_leaf_reg": 3.0,
+              "learning_rate": 0.05,
+              "n_estimators": 2000,
+              "num_threads": 4,
+              "seed": 42
+            },
+            "rows_scored": 1002795,
+            "train_seconds": 406.7
+          },
+          {
+            "best_iteration": 1066,
+            "config": 3,
+            "constraint_met": true,
+            "false_per_1000": 77.2510832223934,
+            "head": {
+              "calibration": {
+                "method": "prior_shift",
+                "output_bias": [
+                  -1.3834410241814818,
+                  0.0,
+                  -1.5331167679968465
+                ],
+                "output_temperature": 0.7069312483244302,
+                "temperature": 1.2872696261414305
+              },
+              "postprocess": {
+                "k": 3,
+                "n_confirm": 1,
+                "smoothing": "ema",
+                "tau_conf": 0.4
+              }
+            },
+            "macro_f1": 0.3970532882272429,
+            "model_sha256": "cc9976fd42bff65c4235f0e34f375c88d9955badbc04b150a5a3c34e1d8a20a4",
+            "params": {
+              "depth": 6,
+              "early_stopping_rounds": 50,
+              "l2_leaf_reg": 10.0,
+              "learning_rate": 0.05,
+              "n_estimators": 2000,
+              "num_threads": 4,
+              "seed": 42
+            },
+            "rows_scored": 1002795,
+            "train_seconds": 135.5
+          },
+          {
+            "best_iteration": 1080,
+            "config": 4,
+            "constraint_met": true,
+            "false_per_1000": 76.78039878539482,
+            "head": {
+              "calibration": {
+                "method": "prior_shift",
+                "output_bias": [
+                  -1.3840796551233872,
+                  0.0,
+                  -1.5349836874833025
+                ],
+                "output_temperature": 0.7025998173379623,
+                "temperature": 1.297192370263411
+              },
+              "postprocess": {
+                "k": 3,
+                "n_confirm": 1,
+                "smoothing": "ema",
+                "tau_conf": 0.4
+              }
+            },
+            "macro_f1": 0.3974935847625865,
+            "model_sha256": "8b4c7019861dbe77b1b10fa9d97affd8b3758b7d54a546d5727912e0a4f948d5",
+            "params": {
+              "depth": 6,
+              "early_stopping_rounds": 50,
+              "l2_leaf_reg": 30.0,
+              "learning_rate": 0.05,
+              "n_estimators": 2000,
+              "num_threads": 4,
+              "seed": 42
+            },
+            "rows_scored": 1002795,
+            "train_seconds": 135.4
+          },
+          {
+            "best_iteration": 645,
+            "config": 5,
+            "constraint_met": true,
+            "false_per_1000": 77.83046385352938,
+            "head": {
+              "calibration": {
+                "method": "prior_shift",
+                "output_bias": [
+                  -1.3893150070899456,
+                  0.0,
+                  -1.5455354527160168
+                ],
+                "output_temperature": 0.6678314335654874,
+                "temperature": 1.2333052386948946
+              },
+              "postprocess": {
+                "k": 3,
+                "n_confirm": 1,
+                "smoothing": "ema",
+                "tau_conf": 0.4
+              }
+            },
+            "macro_f1": 0.39582746622611725,
+            "model_sha256": "2be034dd3bd4a47091a1623dfc226e929f8586d7abf31afc20ff7d5cbbaf81f0",
+            "params": {
+              "depth": 6,
+              "early_stopping_rounds": 50,
+              "l2_leaf_reg": 3.0,
+              "learning_rate": 0.05,
+              "n_estimators": 2000,
+              "num_threads": 4,
+              "rsm": 0.7,
+              "seed": 42
+            },
+            "rows_scored": 1002795,
+            "train_seconds": 94.7
+          },
+          {
+            "best_iteration": 708,
+            "config": 6,
+            "constraint_met": true,
+            "false_per_1000": 78.90944809258123,
+            "head": {
+              "calibration": {
+                "method": "prior_shift",
+                "output_bias": [
+                  -1.3925383344451376,
+                  0.0,
+                  -1.5528077969037661
+                ],
+                "output_temperature": 0.6436841527691728,
+                "temperature": 1.1685779559372906
+              },
+              "postprocess": {
+                "k": 3,
+                "n_confirm": 1,
+                "smoothing": "ema",
+                "tau_conf": 0.4
+              }
+            },
+            "macro_f1": 0.39509207156527,
+            "model_sha256": "7e2b6a6f4a3e2a596cbf264a1ab30d66be16c4ef828eec735e9bb3d1c537f138",
+            "params": {
+              "depth": 4,
+              "early_stopping_rounds": 50,
+              "l2_leaf_reg": 10.0,
+              "learning_rate": 0.05,
+              "n_estimators": 2000,
+              "num_threads": 4,
+              "seed": 42
+            },
+            "rows_scored": 1002795,
+            "train_seconds": 74.8
+          },
+          {
+            "best_iteration": 1040,
+            "config": 7,
+            "constraint_met": true,
+            "false_per_1000": 77.77761157564606,
+            "head": {
+              "calibration": {
+                "method": "prior_shift",
+                "output_bias": [
+                  -1.3870121527078778,
+                  0.0,
+                  -1.5347569462402175
+                ],
+                "output_temperature": 0.69918891790049,
+                "temperature": 1.291456165395713
+              },
+              "postprocess": {
+                "k": 3,
+                "n_confirm": 1,
+                "smoothing": "ema",
+                "tau_conf": 0.4
+              }
+            },
+            "macro_f1": 0.39858636032831707,
+            "model_sha256": "5c4b16f65e8e37b8330f6a502a97785b4cc76bd2f76d3fbff278c31048132519",
+            "params": {
+              "border_count": 64,
+              "depth": 6,
+              "early_stopping_rounds": 50,
+              "l2_leaf_reg": 3.0,
+              "learning_rate": 0.05,
+              "n_estimators": 2000,
+              "num_threads": 4,
+              "seed": 42
+            },
+            "rows_scored": 1002795,
+            "train_seconds": 141.2
+          }
+        ]
+      },
+      "state_duration_median_min": 4.0,
+      "task_hash": "4d893776e1383cdc",
+      "train_seconds": 140.2
+    },
+    {
+      "best_iteration": 243,
+      "calibration": {
+        "method": "prior_shift",
+        "output_bias": [
+          -1.3519467568495918,
+          0.0,
+          -1.5145753497667591
+        ],
+        "output_temperature": 0.7905169562703759,
+        "temperature": 1.3179156014527997
+      },
+      "ci_high": 0.4094984412943782,
+      "ci_low": 0.39194722683789357,
+      "constraint_met": true,
+      "deterministic": true,
+      "ece": 0.0062515120676821904,
+      "false_per_1000": 87.90430746064749,
+      "features": "v2",
+      "final_dir": "9a5909bb5982bc17-65f6f6eb",
+      "kind": "hgb",
+      "latency_p95_ms": 3.476,
+      "loader_ok": null,
+      "log_loss": 0.8233236983542802,
+      "macro_f1": 0.40063530112284435,
+      "minus_reference": {
+        "high": 0.0016786977438849027,
+        "low": -0.0006007085111095406,
+        "point": 0.0004896436509377322,
+        "rows": 1002795,
+        "verdict": "not distinguishable from lightgbm"
+      },
+      "missed_share": 0.2563769828203986,
+      "model_bytes": null,
+      "model_sha256": "14795e7692324035b621d6f37ecb0f7a2481bcc6f76f8555a858873b98cc71c1",
+      "n_features": 56,
+      "name": "hgb",
+      "onset_delay_median": 0.0,
+      "paired_against": "lightgbm",
+      "params": {
+        "learning_rate": 0.1,
+        "max_leaf_nodes": 31,
+        "min_samples_leaf": 1000,
+        "n_estimators": 500,
+        "num_threads": 4,
+        "seed": 42
+      },
+      "per_class_f1": {
+        "BUY_HOLD": 0.26653830679924134,
+        "NEUTRAL": 0.6535407670142422,
+        "SELL_HOLD": 0.2818268295550496
+      },
+      "postprocess": {
+        "k": 3,
+        "n_confirm": 1,
+        "smoothing": "ema",
+        "tau_conf": 0.4
+      },
+      "rows_scored": 1002795,
+      "runtime_dependency_mb": null,
+      "safe_serialization": "no",
+      "search": {
+        "chosen": 4,
+        "configs": [
+          {
+            "best_iteration": 161,
+            "config": 0,
+            "constraint_met": true,
+            "false_per_1000": 86.67474409026771,
+            "head": {
+              "calibration": {
+                "method": "prior_shift",
+                "output_bias": [
+                  -1.3543562157263431,
+                  0.0,
+                  -1.5228218367328221
+                ],
+                "output_temperature": 0.7755959340746269,
+                "temperature": 1.2728945798532725
+              },
+              "postprocess": {
+                "k": 3,
+                "n_confirm": 1,
+                "smoothing": "ema",
+                "tau_conf": 0.4
+              }
+            },
+            "macro_f1": 0.3990029172715032,
+            "model_sha256": "5cbdaf6602d57e88a68e1171667d454687f5c460c458cdbcd9bd3c9a5fcfbc78",
+            "params": {
+              "learning_rate": 0.1,
+              "max_leaf_nodes": 31,
+              "min_samples_leaf": 20,
+              "n_estimators": 500,
+              "num_threads": 4,
+              "seed": 42
+            },
+            "rows_scored": 1002795,
+            "train_seconds": 92.2
+          },
+          {
+            "best_iteration": 336,
+            "config": 1,
+            "constraint_met": true,
+            "false_per_1000": 88.71304703354126,
+            "head": {
+              "calibration": {
+                "method": "prior_shift",
+                "output_bias": [
+                  -1.3524358514783354,
+                  0.0,
+                  -1.526009136635958
+                ],
+                "output_temperature": 0.7683552952858749,
+                "temperature": 1.2539069030536978
+              },
+              "postprocess": {
+                "k": 3,
+                "n_confirm": 1,
+                "smoothing": "ema",
+                "tau_conf": 0.4
+              }
+            },
+            "macro_f1": 0.3997239028242237,
+            "model_sha256": "07e4b78482d24d6d2e2921cd13e0a602aa63f9c8709e125236c794372bbad203",
+            "params": {
+              "learning_rate": 0.1,
+              "max_leaf_nodes": 15,
+              "min_samples_leaf": 20,
+              "n_estimators": 500,
+              "num_threads": 4,
+              "seed": 42
+            },
+            "rows_scored": 1002795,
+            "train_seconds": 101.8
+          },
+          {
+            "best_iteration": 124,
+            "config": 2,
+            "constraint_met": true,
+            "false_per_1000": 88.9922666148116,
+            "head": {
+              "calibration": {
+                "method": "prior_shift",
+                "output_bias": [
+                  -1.341503481414546,
+                  0.0,
+                  -1.5061271867889572
+                ],
+                "output_temperature": 0.822233758964754,
+                "temperature": 1.2603873192570694
+              },
+              "postprocess": {
+                "k": 3,
+                "n_confirm": 1,
+                "smoothing": "ema",
+                "tau_conf": 0.4
+              }
+            },
+            "macro_f1": 0.39944046538935174,
+            "model_sha256": "bee80ac7a1ce0d0b534cc281f38629ab134af27564c83ee411462ff90e6860db",
+            "params": {
+              "learning_rate": 0.1,
+              "max_leaf_nodes": 63,
+              "min_samples_leaf": 20,
+              "n_estimators": 500,
+              "num_threads": 4,
+              "seed": 42
+            },
+            "rows_scored": 1002795,
+            "train_seconds": 92.9
+          },
+          {
+            "best_iteration": 209,
+            "config": 3,
+            "constraint_met": true,
+            "false_per_1000": 88.36900862090457,
+            "head": {
+              "calibration": {
+                "method": "prior_shift",
+                "output_bias": [
+                  -1.3488527344531613,
+                  0.0,
+                  -1.5140826144268866
+                ],
+                "output_temperature": 0.7995529283863703,
+                "temperature": 1.2643830314474398
+              },
+              "postprocess": {
+                "k": 3,
+                "n_confirm": 1,
+                "smoothing": "ema",
+                "tau_conf": 0.4
+              }
+            },
+            "macro_f1": 0.4002941205387052,
+            "model_sha256": "d0b46e64aa7ee3f09ae43f15b6af3280b48cc2abc4556b1b4ec521a4d6baf266",
+            "params": {
+              "learning_rate": 0.1,
+              "max_leaf_nodes": 31,
+              "min_samples_leaf": 200,
+              "n_estimators": 500,
+              "num_threads": 4,
+              "seed": 42
+            },
+            "rows_scored": 1002795,
+            "train_seconds": 94.3
+          },
+          {
+            "best_iteration": 243,
+            "config": 4,
+            "constraint_met": true,
+            "false_per_1000": 87.90430746064749,
+            "head": {
+              "calibration": {
+                "method": "prior_shift",
+                "output_bias": [
+                  -1.3519467568495918,
+                  0.0,
+                  -1.5145753497667591
+                ],
+                "output_temperature": 0.7905169562703759,
+                "temperature": 1.3179156014527997
+              },
+              "postprocess": {
+                "k": 3,
+                "n_confirm": 1,
+                "smoothing": "ema",
+                "tau_conf": 0.4
+              }
+            },
+            "macro_f1": 0.40063530112284435,
+            "model_sha256": "14795e7692324035b621d6f37ecb0f7a2481bcc6f76f8555a858873b98cc71c1",
+            "params": {
+              "learning_rate": 0.1,
+              "max_leaf_nodes": 31,
+              "min_samples_leaf": 1000,
+              "n_estimators": 500,
+              "num_threads": 4,
+              "seed": 42
+            },
+            "rows_scored": 1002795,
+            "train_seconds": 105.3
+          },
+          {
+            "best_iteration": 211,
+            "config": 5,
+            "constraint_met": true,
+            "false_per_1000": 87.16238114470056,
+            "head": {
+              "calibration": {
+                "method": "prior_shift",
+                "output_bias": [
+                  -1.3510911932902323,
+                  0.0,
+                  -1.5180395226691252
+                ],
+                "output_temperature": 0.7894925585373811,
+                "temperature": 1.2929681493101508
+              },
+              "postprocess": {
+                "k": 3,
+                "n_confirm": 1,
+                "smoothing": "ema",
+                "tau_conf": 0.4
+              }
+            },
+            "macro_f1": 0.40007536469797045,
+            "model_sha256": "91bfa33d13e442f4d3105f915032eec18388af0c6979653474b6bfdf2aa1e2a2",
+            "params": {
+              "l2_regularization": 10.0,
+              "learning_rate": 0.1,
+              "max_leaf_nodes": 31,
+              "min_samples_leaf": 200,
+              "n_estimators": 500,
+              "num_threads": 4,
+              "seed": 42
+            },
+            "rows_scored": 1002795,
+            "train_seconds": 96.6
+          },
+          {
+            "best_iteration": 287,
+            "config": 6,
+            "constraint_met": true,
+            "false_per_1000": 87.6749485188897,
+            "head": {
+              "calibration": {
+                "method": "prior_shift",
+                "output_bias": [
+                  -1.360971924500054,
+                  0.0,
+                  -1.529727133296302
+                ],
+                "output_temperature": 0.7527065417768819,
+                "temperature": 1.2695938807764382
+              },
+              "postprocess": {
+                "k": 3,
+                "n_confirm": 1,
+                "smoothing": "ema",
+                "tau_conf": 0.4
+              }
+            },
+            "macro_f1": 0.39952190513870317,
+            "model_sha256": "adc294bb793e53dd552b01eb744f9930644c3aefb6418dc1809dedfe69f7493c",
+            "params": {
+              "l2_regularization": 10.0,
+              "learning_rate": 0.1,
+              "max_leaf_nodes": 15,
+              "min_samples_leaf": 500,
+              "n_estimators": 500,
+              "num_threads": 4,
+              "seed": 42
+            },
+            "rows_scored": 1002795,
+            "train_seconds": 99.1
+          },
+          {
+            "best_iteration": 394,
+            "config": 7,
+            "constraint_met": true,
+            "false_per_1000": 87.25312750861343,
+            "head": {
+              "calibration": {
+                "method": "prior_shift",
+                "output_bias": [
+                  -1.3503483078863878,
+                  0.0,
+                  -1.5186636246079726
+                ],
+                "output_temperature": 0.7920985258680238,
+                "temperature": 1.2569123867864627
+              },
+              "postprocess": {
+                "k": 3,
+                "n_confirm": 1,
+                "smoothing": "ema",
+                "tau_conf": 0.4
+              }
+            },
+            "macro_f1": 0.39944516992216866,
+            "model_sha256": "5bb91977057fb833ff06f8ea942bfb464391cb84a3659af2c80f6747654cf1cd",
+            "params": {
+              "learning_rate": 0.05,
+              "max_leaf_nodes": 31,
+              "min_samples_leaf": 200,
+              "n_estimators": 500,
+              "num_threads": 4,
+              "seed": 42
+            },
+            "rows_scored": 1002795,
+            "train_seconds": 127.0
+          }
+        ]
+      },
+      "state_duration_median_min": 4.0,
+      "task_hash": "9a5909bb5982bc17",
+      "train_seconds": 104.8
+    },
+    {
+      "best_iteration": 200,
+      "calibration": {
+        "method": "prior_shift",
+        "output_bias": [
+          -1.3599248919084015,
+          0.0,
+          -1.5478930031850957
+        ],
+        "output_temperature": 0.6498412641700927,
+        "temperature": 0.760164782795369
+      },
+      "ci_high": 0.3958755870718162,
+      "ci_low": 0.38271259575035094,
+      "constraint_met": true,
+      "deterministic": true,
+      "ece": 0.0036770992908536164,
+      "false_per_1000": 102.7438309923763,
+      "features": "v2",
+      "final_dir": "809b12851d44a47f-0917a2ec",
+      "kind": "extra_trees",
+      "latency_p95_ms": 17.144,
+      "loader_ok": null,
+      "log_loss": 0.8305647219639858,
+      "macro_f1": 0.3898359829107199,
+      "minus_reference": {
+        "high": -0.004503207437374082,
+        "low": -0.016343990353634028,
+        "point": -0.01030967456118681,
+        "rows": 1002795,
+        "verdict": "worse than lightgbm"
+      },
+      "missed_share": 0.24299355038639578,
+      "model_bytes": null,
+      "model_sha256": "642e042a75886e5acdb7d7b74d6170727fd3ad6639efe3e9b3545dbb62c0dcd8",
+      "n_features": 56,
+      "name": "extra_trees",
+      "onset_delay_median": -1.0,
+      "paired_against": "lightgbm",
+      "params": {
+        "max_depth": 24,
+        "max_features": 0.5,
+        "min_samples_leaf": 200,
+        "n_estimators": 200,
+        "num_threads": 4,
+        "seed": 42
+      },
+      "per_class_f1": {
+        "BUY_HOLD": 0.2310219095866542,
+        "NEUTRAL": 0.6779722911589569,
+        "SELL_HOLD": 0.26051374798654875
+      },
+      "postprocess": {
+        "k": 3,
+        "n_confirm": 1,
+        "smoothing": "ema",
+        "tau_conf": 0.4
+      },
+      "rows_scored": 1002795,
+      "runtime_dependency_mb": null,
+      "safe_serialization": "no",
+      "search": {
+        "chosen": 7,
+        "configs": [
+          {
+            "best_iteration": 200,
+            "config": 0,
+            "constraint_met": true,
+            "false_per_1000": 129.84209135466372,
+            "head": {
+              "calibration": {
+                "method": "prior_shift",
+                "output_bias": [
+                  -1.318412787543268,
+                  0.0,
+                  -1.5148546381861538
+                ],
+                "output_temperature": 0.7714069489912176,
+                "temperature": 0.503914342505528
+              },
+              "postprocess": {
+                "k": 3,
+                "n_confirm": 1,
+                "smoothing": "ema",
+                "tau_conf": 0.4
+              }
+            },
+            "macro_f1": 0.38856609695095407,
+            "model_sha256": "1ca25352e84c34693fc313c27b10f3016eb30ac1b619d59b8230f332f7d0b16d",
+            "params": {
+              "max_features": "sqrt",
+              "min_samples_leaf": 50,
+              "n_estimators": 200,
+              "num_threads": 4,
+              "seed": 42
+            },
+            "rows_scored": 1002795,
+            "train_seconds": 54.1
+          },
+          {
+            "best_iteration": 200,
+            "config": 1,
+            "constraint_met": true,
+            "false_per_1000": 137.28030155714777,
+            "head": {
+              "calibration": {
+                "method": "prior_shift",
+                "output_bias": [
+                  -1.2175390237758845,
+                  0.0,
+                  -1.4012175385436099
+                ],
+                "output_temperature": 1.144991543213377,
+                "temperature": 0.3748575154635127
+              },
+              "postprocess": {
+                "k": 3,
+                "n_confirm": 1,
+                "smoothing": "ema",
+                "tau_conf": 0.4
+              }
+            },
+            "macro_f1": 0.38885561424577947,
+            "model_sha256": "b85620ad5de2e1478ce3811810162d1b913eff642db582955236a04916721986",
+            "params": {
+              "max_features": "sqrt",
+              "min_samples_leaf": 20,
+              "n_estimators": 200,
+              "num_threads": 4,
+              "seed": 42
+            },
+            "rows_scored": 1002795,
+            "train_seconds": 59.8
+          },
+          {
+            "best_iteration": 200,
+            "config": 2,
+            "constraint_met": true,
+            "false_per_1000": 103.4538464990352,
+            "head": {
+              "calibration": {
+                "method": "prior_shift",
+                "output_bias": [
+                  -1.366087596790535,
+                  0.0,
+                  -1.5701695494073606
+                ],
+                "output_temperature": 0.5749359270949029,
+                "temperature": 0.5782778758510762
+              },
+              "postprocess": {
+                "k": 3,
+                "n_confirm": 1,
+                "smoothing": "ema",
+                "tau_conf": 0.4
+              }
+            },
+            "macro_f1": 0.3849465522812416,
+            "model_sha256": "7ad37a634d41e2edb2296dec6239842989722eb831451036089715ed66edb740",
+            "params": {
+              "max_features": "sqrt",
+              "min_samples_leaf": 200,
+              "n_estimators": 200,
+              "num_threads": 4,
+              "seed": 42
+            },
+            "rows_scored": 1002795,
+            "train_seconds": 47.0
+          },
+          {
+            "best_iteration": 200,
+            "config": 3,
+            "constraint_met": true,
+            "false_per_1000": 92.45857827372494,
+            "head": {
+              "calibration": {
+                "method": "prior_shift",
+                "output_bias": [
+                  -1.375357658994822,
+                  0.0,
+                  -1.5786197608286112
+                ],
+                "output_temperature": 0.528730084167957,
+                "temperature": 0.5625853768241156
+              },
+              "postprocess": {
+                "k": 3,
+                "n_confirm": 1,
+                "smoothing": "ema",
+                "tau_conf": 0.4
+              }
+            },
+            "macro_f1": 0.3787212580574662,
+            "model_sha256": "1042e2cb0e3331ea85ed6a1f294ee4682f60619eb301c43b9c36cd072a31b29c",
+            "params": {
+              "max_features": "sqrt",
+              "min_samples_leaf": 500,
+              "n_estimators": 200,
+              "num_threads": 4,
+              "seed": 42
+            },
+            "rows_scored": 1002795,
+            "train_seconds": 43.1
+          },
+          {
+            "best_iteration": 200,
+            "config": 4,
+            "constraint_met": true,
+            "false_per_1000": 111.4494986512697,
+            "head": {
+              "calibration": {
+                "method": "prior_shift",
+                "output_bias": [
+                  -1.2991879460821842,
+                  0.0,
+                  -1.4826345453066838
+                ],
+                "output_temperature": 0.8802496105814966,
+                "temperature": 0.6249549197490413
+              },
+              "postprocess": {
+                "k": 3,
+                "n_confirm": 2,
+                "smoothing": "ema",
+                "tau_conf": 0.4
+              }
+            },
+            "macro_f1": 0.3889168215682967,
+            "model_sha256": "d167447f92625813cc19bff523d7d1451f14e49b44e90c203132b82611f5b39a",
+            "params": {
+              "max_features": 0.5,
+              "min_samples_leaf": 50,
+              "n_estimators": 200,
+              "num_threads": 4,
+              "seed": 42
+            },
+            "rows_scored": 1002795,
+            "train_seconds": 150.9
+          },
+          {
+            "best_iteration": 200,
+            "config": 5,
+            "constraint_met": true,
+            "false_per_1000": 102.56732432850184,
+            "head": {
+              "calibration": {
+                "method": "prior_shift",
+                "output_bias": [
+                  -1.3603872203741982,
+                  0.0,
+                  -1.5478731406342476
+                ],
+                "output_temperature": 0.6487324890370386,
+                "temperature": 0.7605910490608769
+              },
+              "postprocess": {
+                "k": 3,
+                "n_confirm": 1,
+                "smoothing": "ema",
+                "tau_conf": 0.4
+              }
+            },
+            "macro_f1": 0.38939111702204127,
+            "model_sha256": "3cdde07370e418b18ff7597fcec3326d858abc5b105fcee4406d48a504cd795b",
+            "params": {
+              "max_features": 0.5,
+              "min_samples_leaf": 200,
+              "n_estimators": 200,
+              "num_threads": 4,
+              "seed": 42
+            },
+            "rows_scored": 1002795,
+            "train_seconds": 126.3
+          },
+          {
+            "best_iteration": 200,
+            "config": 6,
+            "constraint_met": true,
+            "false_per_1000": 106.14133496876231,
+            "head": {
+              "calibration": {
+                "method": "prior_shift",
+                "output_bias": [
+                  -1.3589935079553077,
+                  0.0,
+                  -1.5563285610460968
+                ],
+                "output_temperature": 0.6166279437186275,
+                "temperature": 0.5283534886921125
+              },
+              "postprocess": {
+                "k": 3,
+                "n_confirm": 1,
+                "smoothing": "ema",
+                "tau_conf": 0.4
+              }
+            },
+            "macro_f1": 0.38617175176720897,
+            "model_sha256": "a4c2d0f7e9b6393a3a1754886b413871f216f4f983717600a41ed20705ad9e42",
+            "params": {
+              "max_depth": 16,
+              "max_features": "sqrt",
+              "min_samples_leaf": 50,
+              "n_estimators": 200,
+              "num_threads": 4,
+              "seed": 42
+            },
+            "rows_scored": 1002795,
+            "train_seconds": 43.3
+          },
+          {
+            "best_iteration": 200,
+            "config": 7,
+            "constraint_met": true,
+            "false_per_1000": 102.7438309923763,
+            "head": {
+              "calibration": {
+                "method": "prior_shift",
+                "output_bias": [
+                  -1.3599248919084015,
+                  0.0,
+                  -1.5478930031850957
+                ],
+                "output_temperature": 0.6498412641700927,
+                "temperature": 0.760164782795369
+              },
+              "postprocess": {
+                "k": 3,
+                "n_confirm": 1,
+                "smoothing": "ema",
+                "tau_conf": 0.4
+              }
+            },
+            "macro_f1": 0.3898359829107199,
+            "model_sha256": "642e042a75886e5acdb7d7b74d6170727fd3ad6639efe3e9b3545dbb62c0dcd8",
+            "params": {
+              "max_depth": 24,
+              "max_features": 0.5,
+              "min_samples_leaf": 200,
+              "n_estimators": 200,
+              "num_threads": 4,
+              "seed": 42
+            },
+            "rows_scored": 1002795,
+            "train_seconds": 125.1
+          }
+        ]
+      },
+      "state_duration_median_min": 3.0,
+      "task_hash": "809b12851d44a47f",
+      "train_seconds": 126.2
+    },
+    {
+      "best_iteration": null,
+      "calibration": {
+        "method": "prior_shift",
+        "output_bias": [
+          -1.3495877812027235,
+          0.0,
+          -1.5511508147293025
+        ],
+        "output_temperature": 0.6876169593680704,
+        "temperature": 1.2041257367363196
+      },
+      "ci_high": 0.39614158078690076,
+      "ci_low": 0.38253831456783777,
+      "constraint_met": true,
+      "deterministic": true,
+      "ece": 0.005106255080452726,
+      "false_per_1000": 80.6755119441162,
+      "features": "v2",
+      "final_dir": "9490b51d036587d2-8358eb7a",
+      "kind": "logreg",
+      "latency_p95_ms": 0.855,
+      "loader_ok": true,
+      "log_loss": 0.8323170656709513,
+      "macro_f1": 0.3892939052953766,
+      "minus_reference": {
+        "high": -0.0034413465343697764,
+        "low": -0.018216240364973317,
+        "point": -0.010851752176530116,
+        "rows": 1002795,
+        "verdict": "worse than lightgbm"
+      },
+      "missed_share": 0.2613739807480002,
+      "model_bytes": 9085,
+      "model_sha256": "373f4ee1ee660a715cdda6801ebde4d75a3759ddefc358ca8f39fac03366bab1",
+      "n_features": 56,
+      "name": "logreg",
+      "onset_delay_median": 2.0,
+      "paired_against": "lightgbm",
+      "params": {
+        "C": 1.0,
+        "max_iter": 300,
+        "seed": 42
+      },
+      "per_class_f1": {
+        "BUY_HOLD": 0.22405147578409523,
+        "NEUTRAL": 0.7008221757835799,
+        "SELL_HOLD": 0.24300806431845476
+      },
+      "postprocess": {
+        "k": 3,
+        "n_confirm": 1,
+        "smoothing": "ema",
+        "tau_conf": 0.4
+      },
+      "rows_scored": 1002795,
+      "runtime_dependency_mb": null,
+      "safe_serialization": "yes",
+      "search": {
+        "chosen": 6,
+        "configs": [
+          {
+            "best_iteration": null,
+            "config": 0,
+            "constraint_met": true,
+            "false_per_1000": 80.21679406060062,
+            "head": {
+              "calibration": {
+                "method": "prior_shift",
+                "output_bias": [
+                  -1.350461050705828,
+                  0.0,
+                  -1.5524051988922851
+                ],
+                "output_temperature": 0.684765764973482,
+                "temperature": 1.1696974051325348
+              },
+              "postprocess": {
+                "k": 3,
+                "n_confirm": 1,
+                "smoothing": "ema",
+                "tau_conf": 0.4
+              }
+            },
+            "macro_f1": 0.38865544630786236,
+            "model_sha256": "63668216acbc36a69ae66375e3b9ebdebf8bb1ec15ee0fedc16f25b08af0a8d2",
+            "params": {
+              "C": 0.001,
+              "max_iter": 300,
+              "seed": 42
+            },
+            "rows_scored": 1002795,
+            "train_seconds": 5.3
+          },
+          {
+            "best_iteration": null,
+            "config": 1,
+            "constraint_met": true,
+            "false_per_1000": 80.73434749874102,
+            "head": {
+              "calibration": {
+                "method": "prior_shift",
+                "output_bias": [
+                  -1.3498990595826739,
+                  0.0,
+                  -1.55138097732784
+                ],
+                "output_temperature": 0.6872447985004415,
+                "temperature": 1.1903945406600305
+              },
+              "postprocess": {
+                "k": 3,
+                "n_confirm": 1,
+                "smoothing": "ema",
+                "tau_conf": 0.4
+              }
+            },
+            "macro_f1": 0.3889006971220519,
+            "model_sha256": "1c63bd7e25b2c00166cb781b5dfcbc49f0c38c149747392ce11db1bed2b3b4a4",
+            "params": {
+              "C": 0.003,
+              "max_iter": 300,
+              "seed": 42
+            },
+            "rows_scored": 1002795,
+            "train_seconds": 5.5
+          },
+          {
+            "best_iteration": null,
+            "config": 2,
+            "constraint_met": true,
+            "false_per_1000": 80.69346177434072,
+            "head": {
+              "calibration": {
+                "method": "prior_shift",
+                "output_bias": [
+                  -1.3498408365437253,
+                  0.0,
+                  -1.5514874336016633
+                ],
+                "output_temperature": 0.6865630021067797,
+                "temperature": 1.1989507431449145
+              },
+              "postprocess": {
+                "k": 3,
+                "n_confirm": 1,
+                "smoothing": "ema",
+                "tau_conf": 0.4
+              }
+            },
+            "macro_f1": 0.3890421733438753,
+            "model_sha256": "6f0c1c2d11e240f2bb8ef4e9a47f4fafde880de2ff0406103fa38e4e5c1dffc5",
+            "params": {
+              "C": 0.01,
+              "max_iter": 300,
+              "seed": 42
+            },
+            "rows_scored": 1002795,
+            "train_seconds": 5.8
+          },
+          {
+            "best_iteration": null,
+            "config": 3,
+            "constraint_met": true,
+            "false_per_1000": 80.73335028595076,
+            "head": {
+              "calibration": {
+                "method": "prior_shift",
+                "output_bias": [
+                  -1.3496488505928086,
+                  0.0,
+                  -1.551293240087872
+                ],
+                "output_temperature": 0.6871567246307421,
+                "temperature": 1.202136374005094
+              },
+              "postprocess": {
+                "k": 3,
+                "n_confirm": 1,
+                "smoothing": "ema",
+                "tau_conf": 0.4
+              }
+            },
+            "macro_f1": 0.38916261808367486,
+            "model_sha256": "728415e45a6e62855d03a267c7f724bf3c95d01e621b38096b740ef4395f850d",
+            "params": {
+              "C": 0.03,
+              "max_iter": 300,
+              "seed": 42
+            },
+            "rows_scored": 1002795,
+            "train_seconds": 6.0
+          },
+          {
+            "best_iteration": null,
+            "config": 4,
+            "constraint_met": true,
+            "false_per_1000": 80.55285477091529,
+            "head": {
+              "calibration": {
+                "method": "prior_shift",
+                "output_bias": [
+                  -1.3498738781118174,
+                  0.0,
+                  -1.5512293105386583
+                ],
+                "output_temperature": 0.6869047537528998,
+                "temperature": 1.2062669443382712
+              },
+              "postprocess": {
+                "k": 3,
+                "n_confirm": 1,
+                "smoothing": "ema",
+                "tau_conf": 0.4
+              }
+            },
+            "macro_f1": 0.3891708279028021,
+            "model_sha256": "4ea76d189574c9270ad7ee2a5fb21e9d2b7afc43c798c0e101cb052a9d1fc48b",
+            "params": {
+              "C": 0.1,
+              "max_iter": 300,
+              "seed": 42
+            },
+            "rows_scored": 1002795,
+            "train_seconds": 5.7
+          },
+          {
+            "best_iteration": null,
+            "config": 5,
+            "constraint_met": true,
+            "false_per_1000": 80.75429175454605,
+            "head": {
+              "calibration": {
+                "method": "prior_shift",
+                "output_bias": [
+                  -1.3494451735610467,
+                  0.0,
+                  -1.5510761296565734
+                ],
+                "output_temperature": 0.6880963243524969,
+                "temperature": 1.2033424768196217
+              },
+              "postprocess": {
+                "k": 3,
+                "n_confirm": 1,
+                "smoothing": "ema",
+                "tau_conf": 0.4
+              }
+            },
+            "macro_f1": 0.3892483285084663,
+            "model_sha256": "e5e3840da4b86229fef68e57bb72ac3fc84426f4b42abc541d1774c2b7ca77c8",
+            "params": {
+              "C": 0.3,
+              "max_iter": 300,
+              "seed": 42
+            },
+            "rows_scored": 1002795,
+            "train_seconds": 6.1
+          },
+          {
+            "best_iteration": null,
+            "config": 6,
+            "constraint_met": true,
+            "false_per_1000": 80.6755119441162,
+            "head": {
+              "calibration": {
+                "method": "prior_shift",
+                "output_bias": [
+                  -1.3495877812027235,
+                  0.0,
+                  -1.5511508147293025
+                ],
+                "output_temperature": 0.6876169593680704,
+                "temperature": 1.2041257367363196
+              },
+              "postprocess": {
+                "k": 3,
+                "n_confirm": 1,
+                "smoothing": "ema",
+                "tau_conf": 0.4
+              }
+            },
+            "macro_f1": 0.3892939052953766,
+            "model_sha256": "373f4ee1ee660a715cdda6801ebde4d75a3759ddefc358ca8f39fac03366bab1",
+            "params": {
+              "C": 1.0,
+              "max_iter": 300,
+              "seed": 42
+            },
+            "rows_scored": 1002795,
+            "train_seconds": 6.1
+          },
+          {
+            "best_iteration": null,
+            "config": 7,
+            "constraint_met": true,
+            "false_per_1000": 80.50299413140273,
+            "head": {
+              "calibration": {
+                "method": "prior_shift",
+                "output_bias": [
+                  -1.349772062915686,
+                  0.0,
+                  -1.551315440061345
+                ],
+                "output_temperature": 0.6869149551049343,
+                "temperature": 1.2070511072201902
+              },
+              "postprocess": {
+                "k": 3,
+                "n_confirm": 1,
+                "smoothing": "ema",
+                "tau_conf": 0.4
+              }
+            },
+            "macro_f1": 0.38919432167670615,
+            "model_sha256": "01521db9ceff2072947b1d2a98bbffa5da062ad5b4f5e346531bb29ffa0bb511",
+            "params": {
+              "C": 3.0,
+              "max_iter": 300,
+              "seed": 42
+            },
+            "rows_scored": 1002795,
+            "train_seconds": 5.8
+          }
+        ]
+      },
+      "state_duration_median_min": 4.0,
+      "task_hash": "9490b51d036587d2",
+      "train_seconds": 6.1
+    },
+    {
+      "best_iteration": 661,
+      "calibration": {
+        "method": "prior_shift",
+        "output_bias": [
+          -1.3460151618188438,
+          0.0,
+          -1.512753321699534
+        ],
+        "output_temperature": 0.8073471353229803,
+        "temperature": 1.2215572337254479
+      },
+      "ci_high": 0.40752734971021204,
+      "ci_low": 0.39119303024216256,
+      "constraint_met": true,
+      "deterministic": true,
+      "ece": 0.006119265827734127,
+      "false_per_1000": 89.32733011233601,
+      "features": "v2",
+      "final_dir": "75e152142ca5f0a2-2ec5a82e",
+      "kind": "lightgbm",
+      "latency_p95_ms": 0.908,
+      "loader_ok": true,
+      "log_loss": 0.8238836154320945,
+      "macro_f1": 0.39949326509902905,
+      "minus_reference": {
+        "high": 9.966625396460323e-05,
+        "low": -0.001336801095414765,
+        "point": -0.0006523923728776748,
+        "rows": 1002795,
+        "verdict": "not distinguishable from lightgbm"
+      },
+      "missed_share": 0.2539753249017063,
+      "model_bytes": 7046200,
+      "model_sha256": "e7de36d647134ae3bc136d55e6c5789c7fb590ec718efa55d904a52ee3dc5189",
+      "n_features": 56,
+      "name": "lightgbm_committed",
+      "onset_delay_median": 0.0,
+      "paired_against": "lightgbm",
+      "params": {
+        "deterministic": true,
+        "early_stopping_rounds": 50,
+        "force_col_wise": true,
+        "learning_rate": 0.05,
+        "n_estimators": 2000,
+        "num_leaves": 31,
+        "num_threads": 4,
+        "objective": "multiclass",
+        "seed": 42
+      },
+      "per_class_f1": {
+        "BUY_HOLD": 0.2669648143570759,
+        "NEUTRAL": 0.6517431777239324,
+        "SELL_HOLD": 0.2797718032160788
+      },
+      "postprocess": {
+        "k": 3,
+        "n_confirm": 1,
+        "smoothing": "ema",
+        "tau_conf": 0.4
+      },
+      "rows_scored": 1002795,
+      "runtime_dependency_mb": 5.0,
+      "safe_serialization": "yes",
+      "search": null,
+      "state_duration_median_min": 4.0,
+      "task_hash": "75e152142ca5f0a2",
+      "train_seconds": 85.2
+    },
+    {
+      "best_iteration": 80,
+      "calibration": {
+        "method": "prior_shift",
+        "output_bias": [
+          -1.34838413312645,
+          0.0,
+          -1.5513730047351997
+        ],
+        "output_temperature": 0.6428270536593387,
+        "temperature": 1.1811714391740176
+      },
+      "ci_high": 0.3500232760292997,
+      "ci_low": 0.3385194864968843,
+      "constraint_met": true,
+      "deterministic": true,
+      "ece": 0.0035362523034846998,
+      "false_per_1000": 150.02232698088272,
+      "features": "v2-abl-00e9208eb9",
+      "final_dir": "33eba238a6a2b9d2-211d77ac",
+      "kind": "lightgbm",
+      "latency_p95_ms": 1.905,
+      "loader_ok": true,
+      "log_loss": 0.8430163300298142,
+      "macro_f1": 0.3441609056545649,
+      "minus_reference": {
+        "high": -0.045273210299392005,
+        "low": -0.06480981058762489,
+        "point": -0.05527503471665851,
+        "rows": 1001031,
+        "verdict": "worse than lightgbm_committed"
+      },
+      "missed_share": 0.19439542325220596,
+      "model_bytes": 866309,
+      "model_sha256": "dbaa5879bd18fac0bd928d302be2676cc54f8a095b46714dd69ec1681cf02562",
+      "n_features": 46,
+      "name": "lightgbm_no_rd",
+      "onset_delay_median": -3.0,
+      "paired_against": "lightgbm_committed",
+      "params": {
+        "deterministic": true,
+        "early_stopping_rounds": 50,
+        "force_col_wise": true,
+        "learning_rate": 0.05,
+        "n_estimators": 2000,
+        "num_leaves": 31,
+        "num_threads": 4,
+        "objective": "multiclass",
+        "seed": 42
+      },
+      "per_class_f1": {
+        "BUY_HOLD": 0.1936988145957043,
+        "NEUTRAL": 0.650182831001914,
+        "SELL_HOLD": 0.18860107136607643
+      },
+      "postprocess": {
+        "k": 9,
+        "n_confirm": 5,
+        "smoothing": "ema",
+        "tau_conf": 0.0
+      },
+      "rows_scored": 1001031,
+      "runtime_dependency_mb": 5.0,
+      "safe_serialization": "yes",
+      "search": null,
+      "state_duration_median_min": 2.0,
+      "task_hash": "33eba238a6a2b9d2",
+      "train_seconds": 16.6
+    },
+    {
+      "best_iteration": 796,
+      "calibration": {
+        "method": "prior_shift",
+        "output_bias": [
+          -1.3222584302972065,
+          0.0,
+          -1.5242346746705586
+        ],
+        "output_temperature": 0.855016916413584,
+        "temperature": 1.2529368157183023
+      },
+      "ci_high": 0.40058728187078213,
+      "ci_low": 0.3835548377471,
+      "constraint_met": true,
+      "deterministic": true,
+      "ece": 0.004221288137904953,
+      "false_per_1000": 87.15639786795906,
+      "features": "v2-abl-49ed24271a",
+      "final_dir": "bf634e8bfe4713f4-d71d93a9",
+      "kind": "lightgbm",
+      "latency_p95_ms": 0.948,
+      "loader_ok": true,
+      "log_loss": 0.829048986713191,
+      "macro_f1": 0.39262163965942753,
+      "minus_reference": {
+        "high": -0.0028967423290296008,
+        "low": -0.011600271016890902,
+        "point": -0.006871625439601459,
+        "rows": 1002795,
+        "verdict": "worse than lightgbm_committed"
+      },
+      "missed_share": 0.2751447773624373,
+      "model_bytes": 8464975,
+      "model_sha256": "fee38818b86230022a98fdffb37bcd0b13cba8c50bb5e58bb92ced90d1b644e9",
+      "n_features": 56,
+      "name": "lightgbm_rd_mask_4h",
+      "onset_delay_median": 1.0,
+      "paired_against": "lightgbm_committed",
+      "params": {
+        "deterministic": true,
+        "early_stopping_rounds": 50,
+        "force_col_wise": true,
+        "learning_rate": 0.05,
+        "n_estimators": 2000,
+        "num_leaves": 31,
+        "num_threads": 4,
+        "objective": "multiclass",
+        "seed": 42
+      },
+      "per_class_f1": {
+        "BUY_HOLD": 0.2465239666109385,
+        "NEUTRAL": 0.6714333843240093,
+        "SELL_HOLD": 0.25990756804333487
+      },
+      "postprocess": {
+        "k": 3,
+        "n_confirm": 1,
+        "smoothing": "ema",
+        "tau_conf": 0.4
+      },
+      "rows_scored": 1002795,
+      "runtime_dependency_mb": 5.0,
+      "safe_serialization": "yes",
+      "search": null,
+      "state_duration_median_min": 4.0,
+      "task_hash": "bf634e8bfe4713f4",
+      "train_seconds": 96.3
+    }
+  ],
+  "test_access_log_entries": 3,
+  "test_access_log_sha256": "77655704ea5b6c8452e948aceff8ecdb90a8c8cb93e80ac29bc8c4108f5985ad",
+  "zoo_version": 1
+}

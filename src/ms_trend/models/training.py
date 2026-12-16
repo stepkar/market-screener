@@ -32,6 +32,8 @@ from ms_trend.core.errors import ConfigError, DataValidationError, LeakageError
 from ms_trend.models.dataset import CLASSES, class_counts, stride_mask
 from ms_trend.models.gbm import LgbmDirection
 from ms_trend.models.linear import LogRegDirection
+from ms_trend.models.sk import KINDS as SK_KINDS
+from ms_trend.models.sk import SkDirection
 
 if TYPE_CHECKING:
     import numpy.typing as npt
@@ -40,25 +42,51 @@ if TYPE_CHECKING:
     from ms_trend.core.config import ModelSpec
     from ms_trend.data.splits import SplitResult
     from ms_trend.models.dataset import DirectionMatrix
+    from ms_trend.research.cat import CatDirection
+    from ms_trend.research.xgb import XgbDirection
+
+
+type DirectionModel = LgbmDirection | LogRegDirection | XgbDirection | CatDirection | SkDirection
+"""The learners ``train_direction`` can fit; ``SkDirection`` is research only (no artifact)."""
+
+
+def _early_stops(model: DirectionModel) -> bool:
+    """Whether ``model`` used the val part to choose its number of trees."""
+    if isinstance(model, SkDirection):
+        return model.early_stops
+    return not isinstance(model, LogRegDirection)
 
 
 @dataclass(frozen=True, eq=False)
 class TrainResult:
     """A fitted model, its hash and the train/val metrics (JSON-compatible)."""
 
-    model: LgbmDirection | LogRegDirection
+    model: DirectionModel
     model_sha256: str
     metrics: dict[str, JsonValue]
     n_train: int
     n_val: int
 
 
-def _build_model(spec: ModelSpec, names: tuple[str, ...]) -> LgbmDirection | LogRegDirection:
+def _build_model(spec: ModelSpec, names: tuple[str, ...]) -> DirectionModel:
     if spec.kind == "lightgbm":
         return LgbmDirection(spec.params, names)
     if spec.kind == "logreg":
         return LogRegDirection(spec.params, names)
-    msg = f"unknown model kind {spec.kind!r}; supported: lightgbm, logreg"
+    if spec.kind == "xgboost":
+        from ms_trend.research.xgb import XgbDirection  # noqa: PLC0415  # research extra
+
+        return XgbDirection(spec.params, names)
+    if spec.kind == "catboost":
+        from ms_trend.research.cat import CatDirection  # noqa: PLC0415  # research extra
+
+        return CatDirection(spec.params, names)
+    if spec.kind in SK_KINDS:
+        return SkDirection(spec.kind, spec.params, names)
+    msg = (
+        f"unknown model kind {spec.kind!r}; supported: lightgbm, logreg, xgboost, catboost, "
+        f"{', '.join(SK_KINDS)}"
+    )
     raise ConfigError(msg)
 
 
@@ -119,9 +147,7 @@ def _rows(
     return train_rows, val_rows
 
 
-def _val_metrics(
-    model: LgbmDirection | LogRegDirection, val: DirectionMatrix
-) -> dict[str, JsonValue]:
+def _val_metrics(model: DirectionModel, val: DirectionMatrix) -> dict[str, JsonValue]:
     proba = model.predict_proba(val.X)
     predicted = np.asarray(CLASSES)[np.argmax(proba, axis=1)]
     exact = proba.astype(np.float64)
@@ -133,7 +159,7 @@ def _val_metrics(
             f1_score(val.labels, predicted, labels=labels, average="macro", zero_division=0)
         ),
         "n": len(val),
-        "used_for_early_stopping": isinstance(model, LgbmDirection),
+        "used_for_early_stopping": _early_stops(model),
     }
 
 
@@ -167,7 +193,7 @@ def train_direction(
     metrics: dict[str, JsonValue] = {
         "val": _val_metrics(model, val),
         "train": train_metrics,
-        "best_iteration": model.best_iteration_ if isinstance(model, LgbmDirection) else None,
+        "best_iteration": (None if isinstance(model, LogRegDirection) else model.best_iteration_),
         "trees_sha256": model.trees_sha256() if isinstance(model, LgbmDirection) else None,
         "train_stride": stride,
     }

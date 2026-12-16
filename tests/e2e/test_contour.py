@@ -44,7 +44,8 @@ def _free_port() -> int:
 
 
 @pytest.fixture
-def compose(contour: type[Contour]) -> Iterator[Any]:
+def compose(request: pytest.FixtureRequest, contour: type[Contour]) -> Iterator[Any]:
+    """``(run, port)``; extra compose env via ``parametrize(..., indirect=True)``."""
     if not _docker_ready():
         pytest.skip("docker is not available")
     root = contour.stream.parents[2]
@@ -54,14 +55,19 @@ def compose(contour: type[Contour]) -> Iterator[Any]:
     port = _free_port()
     env = {
         **os.environ,
-        "MS_E2E_ARTIFACTS": str(artifacts),
+        "MS_ARTIFACTS_HOST": str(artifacts),
         "MS_RECEIVER_PORT": str(port),
+        # the golden stream asserts UNKNOWN_SYMBOL for DOGEUSDT; compose defaults to `*`
+        "MS_ALLOWED_SYMBOLS": "BTCUSDT,ETHUSDT",
+        **getattr(request, "param", {}),
     }
     base = [
         "docker",
         "compose",
         "-f",
         str(root / "deployment" / "docker-compose.yml"),
+        "--profile",
+        "contour",
         "-p",
         f"ms-e2e-{uuid.uuid4().hex[:8]}",
     ]
@@ -107,3 +113,22 @@ def test_contour_in_docker(compose: Any, contour: type[Contour]) -> None:
     assert after["count"] == 9
     assert after["duplicates"] == 9
     assert [e["payload"] for e in after["items"]] == [e["payload"] for e in report["items"]]
+
+
+@pytest.mark.parametrize("compose", [{"MS_OUTPUT_FORMAT": "mifi-signal.v0"}], indirect=True)
+def test_mifi_signal_contour_in_docker(compose: Any, contour: type[Contour]) -> None:
+    """Containers with ``MS_OUTPUT_FORMAT=mifi-signal.v0``: only the OK windows arrive, once."""
+    run, port = compose
+    up = run("up", "--build", "-d", "--wait", "mock-receiver")
+    assert up.returncode == 0, up.stderr
+    worker = run("run", "--rm", "--build", "fixture-source")
+    assert worker.returncode == 0, worker.stdout + worker.stderr
+    report = _received(port)
+    assert (report["count"], report["duplicates"], report["rejected"]) == (3, 0, 0)
+    payloads = [e["payload"] for e in report["items"]]
+    assert {p["contract_version"] for p in payloads} == {"mifi-signal.v0"}
+    assert {p["status"] for p in payloads} == {"OK"}
+    ok_golden = [m for m in contour.golden() if m["status"] == "OK"]
+    assert [e["idempotency_key"] for e in report["items"]] == [
+        m["processing_id"] for m in ok_golden
+    ]

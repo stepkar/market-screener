@@ -6,12 +6,12 @@
 
 | Контракт | Файл | Кто владеет | Проверка |
 |---|---|---|---|
-| Вход: DS-конверт `ds-window-envelope.v1` (`featureColumns`, `generatedAt`, `items[]`, `lookbackSteps=64`, `timeframe`) | `contracts/ds-window-envelope.v1.schema.json` | заказчик (форма) / сервис (валидатор) | `ms-trend contracts check`, тест дрейфа схемы |
+| Вход: DS-конверт `model-window-64x6-v1` (`contractVersion`, `featureColumns`, `generatedAt`, `items[]`, `lookbackSteps=64`, `timeframe`) | `contracts/ds-window-envelope.v1.schema.json` | заказчик (форма) / сервис (валидатор) | `ms-trend contracts check`, тест дрейфа схемы |
 | Выход: `ms-result.v1` (`processing_id`, `task`, `symbol`, `timeframe`, `window_end_ts`, `status` OK/NO_SIGNAL, `reason`, `prediction`, `model`, `price`, `latency_ms`, …) | `contracts/ms-result.v1.schema.json` | проект | то же + mock-receiver валидирует каждое сообщение |
 | HTTP API сервиса | `contracts/openapi.json` | проект | `contracts check` (включает openapi) |
 | Транспорт публикации | `POST`, `Idempotency-Key`, `X-Schema-Version: ms-result.v1`, `Authorization: Bearer` при токене | проект | `tests/unit/transport` |
 
-Внешние классы — строго имена ТЗ (`SELL_HOLD/NEUTRAL/BUY_HOLD`). Fail-closed: любое сомнение → `NO_SIGNAL` + код причины (`NOT_READY, WARMUP, SCHEMA_ERROR, WRONG_SHAPE, NON_FINITE, INVALID_VALUES, UNKNOWN_SYMBOL, GAP, STALE, DUPLICATE, MODEL_UNAVAILABLE, MODEL_INCOMPATIBLE, MODEL_ERROR`).
+Внешние классы — строго имена ТЗ (`SELL_HOLD/NEUTRAL/BUY_HOLD`). Fail-closed: любое сомнение → `NO_SIGNAL` + код причины (`NOT_READY, WARMUP, SCHEMA_ERROR, WRONG_SHAPE, NON_FINITE, INVALID_VALUES, UNKNOWN_SYMBOL, GAP, UNCLOSED_BAR, STALE, DUPLICATE, MODEL_UNAVAILABLE, MODEL_INCOMPATIBLE, MODEL_ERROR`).
 
 Ключ дедупликации у получателя — `Idempotency-Key`, а не голый `processing_id`: для `OK` он равен `processing_id`, для `NO_SIGNAL` — `processing_id:status:reason` (иначе `MODEL_ERROR` того же окна затёр бы последующий `OK`).
 

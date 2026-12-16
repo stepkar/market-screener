@@ -283,7 +283,7 @@ def infer_command(
     now: Annotated[
         dt.datetime | None, typer.Option(help="Clock for the staleness check (UTC); default now.")
     ] = None,
-    max_staleness_s: Annotated[float, typer.Option(min=1.0, help="Staleness limit.")] = 120.0,
+    max_staleness_s: Annotated[float, typer.Option(min=1.0, help="Staleness limit.")] = 900.0,
 ) -> None:
     """Print the ms-result.v1 of every item of a window file, using the active model."""
     stamp = now

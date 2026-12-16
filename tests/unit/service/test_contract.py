@@ -52,6 +52,7 @@ def ds_envelope() -> dict[str, Any]:
     row0 = [0.12, 97000.0, 97010.0, 96990.0, 97005.0, 12.3]
     features = [[row0[0] + i * 0.001, *[v + i for v in row0[1:5]], row0[5]] for i in range(64)]
     return {
+        "contractVersion": "model-window-64x6-v1",
         "timeframe": "1m",
         "lookbackSteps": 64,
         "featureColumns": ["rd_value", "open", "high", "low", "close", "volume"],
@@ -61,7 +62,8 @@ def ds_envelope() -> dict[str, Any]:
                 "symbol": "BTCUSDT",
                 "state": "READY",
                 "reason": None,
-                "pointCount": 64,
+                "pointsCollected": 64,
+                "expectedPoints": 64,
                 "windowStartTimestamp": 1765367940000,
                 "windowEndTimestamp": 1765371720000,
                 "features": features,
@@ -401,8 +403,10 @@ def test_result_input_strict_bools() -> None:
     [
         (("lookbackSteps",), "64"),
         (("lookbackSteps",), 64.0),
-        (("items", 0, "pointCount"), "64"),
-        (("items", 0, "pointCount"), True),
+        (("items", 0, "pointsCollected"), "64"),
+        (("items", 0, "pointsCollected"), True),
+        (("items", 0, "expectedPoints"), "64"),
+        (("items", 0, "expectedPoints"), 64.0),
         (("items", 0, "windowStartTimestamp"), True),
         (("items", 0, "windowEndTimestamp"), "1765371720000"),
         (("items", 0, "windowEndTimestamp"), 1765371720000.0),
@@ -459,11 +463,40 @@ def test_ds_envelope_structural_negatives() -> None:
     with pytest.raises(ValidationError):
         DsWindowEnvelope.model_validate(mutated(ds_envelope(), ("items", 0, "state"), "BAD"))
     with pytest.raises(ValidationError):
-        DsWindowEnvelope.model_validate(mutated(ds_envelope(), ("items", 0, "pointCount"), -1))
+        DsWindowEnvelope.model_validate(mutated(ds_envelope(), ("items", 0, "pointsCollected"), -1))
+    for key in ("pointsCollected", "expectedPoints", "reason"):
+        raw = ds_envelope()
+        del raw["items"][0][key]
+        with pytest.raises(ValidationError):
+            DsWindowEnvelope.model_validate(raw)
+    with pytest.raises(ValidationError):  # the old name is gone
+        DsWindowEnvelope.model_validate(mutated(ds_envelope(), ("items", 0, "pointCount"), 64))
+
+
+@pytest.mark.parametrize("version", ["ds-window-envelope.v1", "model-window-64x6-v2", ""])
+def test_ds_envelope_contract_version_mismatch(version: str) -> None:
+    with pytest.raises(ValidationError):
+        DsWindowEnvelope.model_validate(mutated(ds_envelope(), ("contractVersion",), version))
+    with pytest.raises(jsonschema.ValidationError):
+        js_validate(
+            mutated(ds_envelope(), ("contractVersion",), version),
+            f"{DS_ENVELOPE_VERSION}.schema.json",
+        )
     raw = ds_envelope()
-    del raw["items"][0]["pointCount"]
+    del raw["contractVersion"]
     with pytest.raises(ValidationError):
         DsWindowEnvelope.model_validate(raw)
+
+
+def test_ds_envelope_warmup_item_with_empty_features_and_customer_reason() -> None:
+    raw = ds_envelope()
+    raw["items"][0].update(
+        state="WARMUP", reason="not_enough_points", pointsCollected=10, features=[]
+    )
+    envelope = DsWindowEnvelope.model_validate(raw)
+    assert envelope.items[0].reason == "not_enough_points"
+    assert envelope.items[0].features == []
+    js_validate(raw, f"{DS_ENVELOPE_VERSION}.schema.json")
 
 
 def test_ds_envelope_does_not_check_semantics() -> None:
@@ -597,6 +630,7 @@ def test_export_json_schemas_deterministic_and_named() -> None:
     assert set(first) == {
         "ds-window-envelope.v1.schema.json",
         "ms-result.v1.schema.json",
+        "mifi-signal.v0.schema.json",
     }
     for name, text in first.items():
         parsed = json.loads(text)

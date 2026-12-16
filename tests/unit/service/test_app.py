@@ -19,7 +19,7 @@ from ms_trend.core.config import ServiceSettings
 from ms_trend.core.types import ReasonCode, ResultStatus
 from ms_trend.models.dummy import make_dummy_artifact
 from ms_trend.models.registry import Registry
-from ms_trend.service.app import MAX_BODY_BYTES, create_app, export_openapi_text
+from ms_trend.service.app import MAX_BODY_BYTES, _safe_symbol, create_app, export_openapi_text
 from ms_trend.service.clock import FixedClock, ms_to_datetime
 from ms_trend.service.contract import MsResult
 from ms_trend.service.logging_json import JsonFormatter
@@ -65,7 +65,7 @@ def _settings(
         state_db=tmp_path / "state" / "ms.sqlite",
         enabled_tasks=enabled_tasks,
         allowed_symbols=("BTCUSDT", "ETHUSDT"),
-        max_staleness_s=120.0,
+        max_staleness_s=900.0,
         log_format="json",
         log_level="INFO",
         latency_budget_ms=latency_budget_ms,
@@ -351,7 +351,7 @@ def test_ready_when_state_is_closed(tmp_path: Path) -> None:
         state=state,
         clock=_clock(),
         allowed_symbols=("BTCUSDT", "ETHUSDT"),
-        max_staleness_s=120,
+        max_staleness_s=900,
     )
     state.close()
     app = create_app(_settings(tmp_path, artifacts), clock=_clock(), pipeline=pipeline)
@@ -404,3 +404,10 @@ def test_metric_labels_and_histogram_buckets() -> None:
     assert "ms_window_latency_ms_count 2" in text
     assert "ms_service_faults_total 2" in text
     assert "ms_models_loaded 0" in text
+
+
+def test_safe_symbol_under_wildcard() -> None:
+    assert _safe_symbol("1000PEPE", ("*",)) == "1000PEPE"
+    assert _safe_symbol("A\nB", ("*",)) == "<unlisted>"
+    assert _safe_symbol("1000PEPE", ("BTCUSDT",)) == "<unlisted>"
+    assert _safe_symbol(None, ("*",)) is None

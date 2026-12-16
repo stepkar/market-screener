@@ -87,6 +87,7 @@ def _envelopes(n: int, seed: int, *, first_end: int) -> list[tuple[int, bytes]]:
         end = first_end + i * MINUTE_MS
         window = bars[i : i + LOOKBACK]
         payload = {
+            "contractVersion": "model-window-64x6-v1",
             "timeframe": "1m",
             "lookbackSteps": LOOKBACK,
             "featureColumns": ["rd_value", "open", "high", "low", "close", "volume"],
@@ -96,7 +97,8 @@ def _envelopes(n: int, seed: int, *, first_end: int) -> list[tuple[int, bytes]]:
                     "symbol": SYMBOL,
                     "state": "READY",
                     "reason": None,
-                    "pointCount": LOOKBACK,
+                    "pointsCollected": LOOKBACK,
+                    "expectedPoints": LOOKBACK,
                     "windowStartTimestamp": end - (LOOKBACK - 1) * MINUTE_MS,
                     "windowEndTimestamp": end,
                     "features": window.tolist(),
@@ -145,7 +147,7 @@ def _run(artifacts: Path, tmp_path: Path, n: int) -> Run:
         state=state,
         clock=clock,
         allowed_symbols=(SYMBOL,),
-        max_staleness_s=120.0,
+        max_staleness_s=900.0,
     )
     warmup = _envelopes(N_WARMUP, seed=1, first_end=START_TS + LOOKBACK * MINUTE_MS)
     measured = _envelopes(n, seed=2, first_end=START_TS + (LOOKBACK + N_WARMUP + 5) * MINUTE_MS)

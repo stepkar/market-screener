@@ -1,4 +1,4 @@
-.PHONY: help model-card install install-train install-research format lint typecheck test test-all check check-all serve docker-build docker-up docker-down serve-fixture clean reproduce-part1 reproduce-part2 reproduce-part3 reproduce-part4 reproduce-part5 e2e perf contracts export-requirements fixtures-raw fixtures-windows data-manifest data-audit data-clean data-universe data-verify-shipped labels-build label-sensitivity features-build
+.PHONY: help up demo down docker-train docker-buildx package-artifact install-artifact model-card install install-train install-research format lint typecheck test test-all check check-all serve docker-build docker-up docker-down serve-fixture clean reproduce-part1 reproduce-part2 reproduce-part3 reproduce-part4 reproduce-part5 e2e perf contracts export-requirements fixtures-raw fixtures-windows data-manifest data-audit data-clean data-universe data-verify-shipped labels-build label-sensitivity features-build
 
 .DEFAULT_GOAL := help
 
@@ -41,18 +41,60 @@ serve: ## Run the inference service with reload
 serve-fixture: ## Replay fixtures/streams/contour.jsonl through the worker (file publisher)
 	uv run ms-trend serve --source fixture
 
-docker-build: ## Build docker compose images
-	docker compose -f deployment/docker-compose.yml build
+GIT_SHA := $(shell git rev-parse --short HEAD 2>/dev/null || echo dev)
+RECEIVER_VERSION ?= 2.0
+HATCHLING_VERSION := 1.33.0
+MS_RECEIVER_PORT ?= 9000
+ENV_FILE ?= $(if $(wildcard deployment/.env),deployment/.env,deployment/.env.example)
+COMPOSE = MS_IMAGE_TAG=$(GIT_SHA) docker compose --env-file $(ENV_FILE) -f deployment/docker-compose.yml
+export MS_RECEIVER_PORT
 
-docker-up: ## Build and start docker compose
-	docker compose -f deployment/docker-compose.yml up --build
+docker-build: ## Build the contour images (profile contour), tagged with the git sha
+	$(COMPOSE) --profile contour build
 
-docker-down: ## Stop docker compose
-	docker compose -f deployment/docker-compose.yml down
+docker-up: ## Contour in the foreground (profile contour)
+	$(COMPOSE) --profile contour up --build
 
-reproduce-part1: ## Reproduce part 1 from RAW_DIR (split must be frozen); FIXTURES=1 runs on fixtures in a fresh build/reproduce-part1
+docker-down: ## Alias of `make down`
+	$(MAKE) down
+
+up: ## Start mock-receiver + service on the active artifact (detached, waits for health)
+	$(COMPOSE) --profile contour up --build -d --wait mock-receiver service
+
+demo: ## Contour with the real model: replay fixtures/streams/contour.jsonl, print the receiver summary
+	$(COMPOSE) --profile contour up --build -d --wait mock-receiver service
+	$(COMPOSE) --profile contour run --rm fixture-source
+	python3 deployment/demo_summary.py http://127.0.0.1:$(MS_RECEIVER_PORT)/received
+
+down: ## Stop every profile (named volume live-state is kept)
+	$(COMPOSE) --profile contour --profile live --profile train down --remove-orphans
+
+docker-train: ## Clean-room `make reproduce-part1` in Dockerfile.train into build/train-out (raw read-only; Docker >= 32 GB RAM)
+	mkdir -p build/train-out
+	$(COMPOSE) --profile train run --rm --build train
+
+docker-buildx: ## Multi-arch (linux/amd64 + linux/arm64) OCI images into dist/images/ (slow under emulation)
+	mkdir -p dist/images
+	docker buildx build --platform linux/amd64,linux/arm64 -f deployment/Dockerfile \
+		-t ms-trend-service:$(GIT_SHA) --output type=oci,dest=dist/images/ms-trend-service-$(GIT_SHA).oci.tar .
+	docker buildx build --platform linux/amd64,linux/arm64 -f deployment/Dockerfile.train \
+		-t ms-trend-train:$(GIT_SHA) --output type=oci,dest=dist/images/ms-trend-train-$(GIT_SHA).oci.tar .
+	docker buildx build --platform linux/amd64,linux/arm64 -f deployment/mock_receiver/Dockerfile \
+		-t ms-mock-receiver:$(RECEIVER_VERSION) --output type=oci,dest=dist/images/ms-mock-receiver-$(RECEIVER_VERSION).oci.tar .
+
+KEY ?= direction_state/1m
+
+package-artifact: ## Pack an artifact into dist/<VERSION>.tar.gz + .sha256 (VERSION=ds-1m-..., KEY=direction_state/1m)
+	@test -n "$(VERSION)" || { echo "usage: make package-artifact VERSION=<version> [KEY=$(KEY)]"; exit 2; }
+	uv run ms-trend models package $(KEY) $(VERSION) --out-dir dist
+
+install-artifact: ## Verify hashes and install dist/<VERSION>.tar.gz (or ARCHIVE=path) into artifacts/ and activate it
+	@test -n "$(or $(ARCHIVE),$(VERSION))" || { echo "usage: make install-artifact VERSION=<version> | ARCHIVE=<path>"; exit 2; }
+	uv run ms-trend models install $(or $(ARCHIVE),dist/$(VERSION).tar.gz) --artifacts-dir artifacts
+
+reproduce-part1: ## Reproduce part 1 from RAW_DIR (split must be frozen); WORKDIR=dir keeps outputs there; FIXTURES=1 runs on fixtures in a fresh build/reproduce-part1
 	$(if $(FIXTURES),rm -rf build/reproduce-part1)
-	uv run ms-trend reproduce part1 --raw-dir $(RAW_DIR) $(if $(FIXTURES),--fixtures)
+	uv run ms-trend reproduce part1 --raw-dir $(RAW_DIR) $(if $(FIXTURES),--fixtures) $(if $(WORKDIR),--workdir $(WORKDIR))
 
 reproduce-part2: ## Reproduce part 2 (stub)
 	@echo "reproduce-part2: not implemented yet (see temp/plan.md)"; exit 1
@@ -108,9 +150,10 @@ features-build: ## Build data/features/1m/<version> and its manifests from data/
 model-card: ## Rebuild reports/model-card.md from the saved final evaluation.json (no evaluation, no test access, no writes to runs/)
 	uv run python -m ms_trend.reports
 
-export-requirements: ## Export requirements.txt and requirements-train.txt
-	uv export --frozen --no-hashes --no-dev --no-emit-project -o requirements.txt
-	uv export --frozen --no-hashes --no-dev --no-emit-project --extra train -o requirements-train.txt
+export-requirements: ## Export requirements.txt, requirements-train.txt and requirements-build.txt (hatchling, hashed)
+	uv export --frozen --no-dev --no-emit-project -o requirements.txt
+	uv export --frozen --no-dev --no-emit-project --extra train -o requirements-train.txt
+	printf 'hatchling==$(HATCHLING_VERSION)\n' | uv pip compile - --generate-hashes --universal --python-version 3.12 -q -o requirements-build.txt
 
 clean: ## Remove caches and build artifacts
 	rm -rf .pytest_cache .mypy_cache .ruff_cache .coverage htmlcov dist build

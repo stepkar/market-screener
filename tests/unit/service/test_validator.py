@@ -34,7 +34,7 @@ ALLOWED = ("BTCUSDT", "ETHUSDT")
 def validator(**kwargs: Any) -> WindowValidator:
     params: dict[str, Any] = {
         "allowed_symbols": ALLOWED,
-        "max_staleness_s": 120,
+        "max_staleness_s": 900,
         "clock": FixedClock(ms_to_datetime(NOW_MS)),
     }
     params.update(kwargs)
@@ -86,11 +86,11 @@ def _nan_and_invalid(p: dict[str, Any]) -> None:
 
 def _unknown_and_gap(p: dict[str, Any]) -> None:
     p["items"][0]["symbol"] = "DOGEUSDT"
-    p["items"][0]["pointCount"] = 63
+    p["items"][0]["pointsCollected"] = 63
 
 
 def _gap_and_stale(p: dict[str, Any]) -> None:
-    p["items"][0]["pointCount"] = 63
+    p["items"][0]["pointsCollected"] = 63
     p["items"][0]["windowEndTimestamp"] -= 3_600_000
     p["items"][0]["windowStartTimestamp"] -= 3_600_000
 
@@ -224,9 +224,23 @@ def test_now_read_once_per_envelope() -> None:
 
 
 @pytest.mark.parametrize("count", [0, 63, 65, -1])
-def test_gap_point_count(count: int) -> None:
+def test_gap_points_collected(count: int) -> None:
     p = payload()
-    p["items"][0]["pointCount"] = count
+    p["items"][0]["pointsCollected"] = count
+    assert reason_of(p) is ReasonCode.GAP
+
+
+@pytest.mark.parametrize("count", [0, 63, 65])
+def test_gap_expected_points(count: int) -> None:
+    p = payload()
+    p["items"][0]["expectedPoints"] = count
+    assert reason_of(p) is ReasonCode.GAP
+
+
+def test_points_collected_differs_from_expected_points_is_gap() -> None:
+    p = payload()
+    p["items"][0]["pointsCollected"] = 60
+    p["items"][0]["expectedPoints"] = 64
     assert reason_of(p) is ReasonCode.GAP
 
 
@@ -240,22 +254,62 @@ def test_gap_bounds(delta: int) -> None:
 def test_continuity_not_inferred_from_features() -> None:
     p = payload()
     p["items"][0]["features"] = [copy.copy(p["items"][0]["features"][0]) for _ in range(64)]
-    assert reason_of(p) is None  # identical rows: still OK, only pointCount/bounds matter
+    assert reason_of(p) is None  # identical rows: still OK, only the counts and bounds matter
 
 
 # --- STALE ----------------------------------------------------------------------------------
 
 
 def test_stale_boundary() -> None:
-    at_boundary = ms_to_datetime(END_MS) + dt.timedelta(seconds=120)
+    at_boundary = ms_to_datetime(END_MS) + dt.timedelta(seconds=900)
     assert reason_of(payload(), clock=FixedClock(at_boundary)) is None
     just_over = at_boundary + dt.timedelta(milliseconds=1)
     assert reason_of(payload(), clock=FixedClock(just_over)) is ReasonCode.STALE
-    assert reason_of(payload(), max_staleness_s=120.001, clock=FixedClock(just_over)) is None
+    assert reason_of(payload(), max_staleness_s=900.001, clock=FixedClock(just_over)) is None
 
 
-def test_future_window_not_stale() -> None:
-    assert reason_of(payload(), clock=FixedClock(ms_to_datetime(END_MS - 10**6))) is None
+def test_default_like_age_of_five_minutes_is_fresh() -> None:
+    five_min = ms_to_datetime(END_MS + 60_000 + 5 * 60_000)
+    assert reason_of(payload(), clock=FixedClock(five_min)) is None
+
+
+# --- UNCLOSED_BAR ---------------------------------------------------------------------------
+
+
+def test_unclosed_bar_boundary() -> None:
+    closes = END_MS + 60_000
+    assert reason_of(payload(), clock=FixedClock(ms_to_datetime(closes))) is None
+    verdict = first(payload(), clock=FixedClock(ms_to_datetime(closes - 1)))
+    assert verdict.reason is ReasonCode.UNCLOSED_BAR
+    assert verdict.key == WindowKey("BTCUSDT", "1m", END_MS)
+
+
+def test_future_window_is_unclosed() -> None:
+    clock = FixedClock(ms_to_datetime(END_MS - 10**6))
+    assert reason_of(payload(), clock=clock) is ReasonCode.UNCLOSED_BAR
+
+
+def test_clock_skew_tolerance_moves_the_boundary() -> None:
+    clock = FixedClock(ms_to_datetime(END_MS + 60_000 - 1000))
+    assert reason_of(payload(), clock=clock) is ReasonCode.UNCLOSED_BAR
+    assert reason_of(payload(), clock=clock, clock_skew_s=1.0) is None
+    assert reason_of(payload(), clock=clock, clock_skew_s=0.999) is ReasonCode.UNCLOSED_BAR
+
+
+@pytest.mark.parametrize("bad", [-1.0, math.nan, math.inf])
+def test_constructor_rejects_bad_clock_skew(bad: float) -> None:
+    with pytest.raises(ValueError, match="clock_skew_s"):
+        validator(clock_skew_s=bad)
+
+
+def test_unclosed_precedes_stale_and_follows_gap() -> None:
+    clock = FixedClock(ms_to_datetime(END_MS))
+    p = payload()
+    p["items"][0]["pointsCollected"] = 63
+    assert reason_of(p, clock=clock) is ReasonCode.GAP
+    assert reason_of(payload(), clock=clock, is_duplicate=lambda _k: True) is (
+        ReasonCode.UNCLOSED_BAR
+    )
 
 
 def test_stale_ignores_generated_at() -> None:
@@ -302,7 +356,8 @@ def test_configured_lookback() -> None:
     p = payload()
     p["lookbackSteps"] = 63
     p["items"][0]["features"] = p["items"][0]["features"][1:]
-    p["items"][0]["pointCount"] = 63
+    p["items"][0]["pointsCollected"] = 63
+    p["items"][0]["expectedPoints"] = 63
     p["items"][0]["windowStartTimestamp"] += 60_000
     assert reason_of(p, lookback_steps=63) is None
 
@@ -329,9 +384,9 @@ def test_wrong_row_count_and_ragged() -> None:
     assert reason_of(p) is ReasonCode.WRONG_SHAPE
 
 
-def test_point_count_not_checked_by_shape() -> None:
+def test_point_counts_not_checked_by_shape() -> None:
     p = payload()
-    p["items"][0]["pointCount"] = 10
+    p["items"][0]["pointsCollected"] = 10
     assert reason_of(p) is ReasonCode.GAP
 
 
@@ -390,7 +445,8 @@ def test_extra_keys_schema_error() -> None:
         "symbol",
         "state",
         "reason",
-        "pointCount",
+        "pointsCollected",
+        "expectedPoints",
         "windowStartTimestamp",
         "windowEndTimestamp",
         "features",
@@ -409,9 +465,11 @@ def test_missing_item_key(key: str) -> None:
         ("symbol", ""),
         ("symbol", None),
         ("reason", 5),
-        ("pointCount", "64"),
-        ("pointCount", 64.0),
-        ("pointCount", True),
+        ("pointsCollected", "64"),
+        ("pointsCollected", 64.0),
+        ("pointsCollected", True),
+        ("expectedPoints", "64"),
+        ("expectedPoints", None),
         ("windowStartTimestamp", None),
         ("windowStartTimestamp", 1.5),
         ("windowEndTimestamp", "x"),
@@ -465,7 +523,8 @@ def test_non_finite_cells(cell: Any) -> None:
 
 @pytest.mark.parametrize("token", ["NaN", "Infinity", "-Infinity"])
 def test_raw_json_tokens(token: str) -> None:
-    text = json.dumps(payload()).replace("60583.26", token, 1)
+    cell = repr(READY["items"][0]["features"][7][3])  # a value only present in row 7
+    text = json.dumps(payload()).replace(cell, token, 1)
     assert token in text
     assert reason_of(text) is ReasonCode.NON_FINITE
     assert reason_of(text.encode()) is ReasonCode.NON_FINITE
@@ -663,7 +722,13 @@ def test_fuzz_mutated_ready_never_raises(
                 assert h >= max(o, c)
                 assert lo <= min(o, c)
             # a mutation may only touch features, reason and (to another allowed) symbol
-            relevant = {"state", "pointCount", "windowStartTimestamp", "windowEndTimestamp"}
+            relevant = {
+                "state",
+                "pointsCollected",
+                "expectedPoints",
+                "windowStartTimestamp",
+                "windowEndTimestamp",
+            }
             assert all(item[k] == READY["items"][0][k] for k in relevant)
             assert item["symbol"] in ALLOWED
             assert v.symbol == item["symbol"]
@@ -688,3 +753,88 @@ def test_adapter_failure_is_fail_closed(monkeypatch: pytest.MonkeyPatch) -> None
     assert not v.ok
     assert v.reason is ReasonCode.SCHEMA_ERROR
     assert v.key == WindowKey("BTCUSDT", "1m", END_MS)
+
+
+# --- contractVersion ------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("version", ["ds-window-envelope.v1", "model-window-64x6-v2", "", None, 1])
+def test_contract_version_mismatch_is_envelope_schema_error(version: object) -> None:
+    p = payload()
+    p["contractVersion"] = version
+    result = validator().validate_envelope(p)
+    assert result.envelope_reason is ReasonCode.SCHEMA_ERROR
+    assert result.verdicts == ()
+
+
+def test_missing_contract_version_is_envelope_schema_error() -> None:
+    p = payload()
+    del p["contractVersion"]
+    result = validator().validate_envelope(p)
+    assert result.envelope_reason is ReasonCode.SCHEMA_ERROR
+
+
+# --- WARMUP with the customer reasons --------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "customer_reason",
+    ["missing_joined_rows", "gap_detected", "stale_data", "not_enough_points", "brand_new_reason"],
+)
+def test_warmup_with_empty_features_keeps_customer_reason_in_detail(
+    customer_reason: str,
+) -> None:
+    p = payload()
+    item = p["items"][0]
+    item.update(state="WARMUP", reason=customer_reason, features=[], pointsCollected=0)
+    verdict = first(p)
+    assert not verdict.ok
+    assert verdict.reason is ReasonCode.WARMUP
+    assert verdict.detail is not None
+    assert customer_reason in verdict.detail
+    assert verdict.key == WindowKey("BTCUSDT", "1m", END_MS)
+
+
+def test_warmup_detail_is_bounded_and_printable() -> None:
+    p = payload()
+    p["items"][0].update(state="WARMUP", reason="x\ny" + "z" * 500, features=[])
+    verdict = first(p)
+    assert verdict.reason is ReasonCode.WARMUP
+    assert verdict.detail is not None
+    assert "\n" not in verdict.detail
+    assert len(verdict.detail) < 120
+
+
+def test_warmup_without_reason_has_generic_detail() -> None:
+    p = payload()
+    p["items"][0].update(state="WARMUP", reason=None, features=[])
+    verdict = first(p)
+    assert verdict.reason is ReasonCode.WARMUP
+    assert verdict.detail == "window is warming up"
+
+
+# --- wildcard symbols ------------------------------------------------------------------------
+
+
+def test_wildcard_allows_any_symbol() -> None:
+    p = payload()
+    p["items"][0]["symbol"] = "1000PEPE"
+    assert reason_of(p) is ReasonCode.UNKNOWN_SYMBOL
+    verdict = first(p, allowed_symbols=("*",))
+    assert verdict.ok
+    assert verdict.key == WindowKey("1000PEPE", "1m", END_MS)
+    assert verdict.window is not None
+    assert verdict.window.meta.symbol == "1000PEPE"
+
+
+def test_wildcard_does_not_bypass_other_checks() -> None:
+    p = payload()
+    p["items"][0]["features"][0][2] = 0.0001
+    assert reason_of(p, allowed_symbols=("*",)) is ReasonCode.INVALID_VALUES
+
+
+def test_explicit_list_still_restricts() -> None:
+    p = payload()
+    p["items"][0]["symbol"] = "1000PEPE"
+    assert reason_of(p, allowed_symbols=("BTCUSDT", "1000PEPE")) is None
+    assert reason_of(p, allowed_symbols=("BTCUSDT",)) is ReasonCode.UNKNOWN_SYMBOL

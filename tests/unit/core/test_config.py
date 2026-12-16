@@ -379,13 +379,23 @@ def test_service_settings_defaults(clean_env: pytest.MonkeyPatch) -> None:
     assert (s.artifacts_dir, s.state_db) == (Path("artifacts"), Path("state/ms.sqlite"))
     assert s.enabled_tasks == ("direction_state:1m",)
     assert s.allowed_symbols == ()
-    assert s.max_staleness_s == 120.0
+    assert s.max_staleness_s == 900.0
+    assert s.clock_skew_s == 0.0
     assert (s.source, s.source_url, s.source_token) == ("fixture", None, None)
     assert (s.publisher, s.publisher_url, s.publisher_token) == ("file", None, None)
+    assert s.output_format == "ms-result.v1"
     assert (s.retry_max_attempts, s.retry_max_elapsed_s) == (5, 30.0)
     assert (s.latency_budget_ms, s.log_level, s.log_format) == (100.0, "INFO", "json")
     assert (s.host, s.port) == ("0.0.0.0", 8000)  # noqa: S104
     assert s.enabled_task_pairs() == ((Task.DIRECTION_STATE, Timeframe.M1),)
+
+
+def test_service_settings_wildcard_symbols(clean_env: pytest.MonkeyPatch) -> None:
+    clean_env.setenv("MS_ALLOWED_SYMBOLS", "*")
+    clean_env.setenv("MS_CLOCK_SKEW_S", "2.5")
+    s = ServiceSettings()
+    assert s.allowed_symbols == ("*",)
+    assert s.clock_skew_s == 2.5
 
 
 def test_service_settings_from_env(clean_env: pytest.MonkeyPatch) -> None:
@@ -428,6 +438,7 @@ def test_service_settings_init_accepts_sequences(clean_env: pytest.MonkeyPatch) 
         ("MS_PORT", "0"),
         ("MS_MODE", "production"),
         ("MS_MAX_STALENESS_S", "0"),
+        ("MS_CLOCK_SKEW_S", "-1"),
         ("MS_RETRY_MAX_ATTEMPTS", "0"),
         ("MS_RETRY_MAX_ELAPSED_S", "0"),
         ("MS_LATENCY_BUDGET_MS", "0"),
@@ -479,6 +490,7 @@ def test_service_example_env_matches_fields(clean_env: pytest.MonkeyPatch) -> No
         ("MS_ENABLED_TASKS", " , "),
         ("MS_ENABLED_TASKS", "direction_state:1m,direction_state:1m"),
         ("MS_ALLOWED_SYMBOLS", "BTCUSDT,BTCUSDT"),
+        ("MS_ALLOWED_SYMBOLS", "*,BTCUSDT"),
         ("MS_SOURCE_URL", "http://user:pass@host/x"),
         ("MS_PUBLISHER_URL", "http://user@host/x"),
         ("MS_PUBLISHER_URL", "http://:pw@host/x"),

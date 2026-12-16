@@ -91,7 +91,44 @@ def test_worker_contour_matches_golden(
     assert report["count"] == DELIVERED
     messages = contour.check_contour(report)
     contour.assert_matches_golden(messages)
-    assert messages[0]["window_end_ts"] == "2026-01-01T03:28:00Z"
+    assert messages[0]["window_end_ts"] == "2026-01-01T01:22:00Z"
+
+
+def test_mifi_signal_contour_delivers_only_ok_once(
+    prepared: Prepared,
+    contour: type[Contour],
+    via_mock: Callable[[httpx.MockTransport], None],
+) -> None:
+    """``MS_OUTPUT_FORMAT=mifi-signal.v0``: the receiver gets the 3 OK windows, nothing else."""
+    receiver = contour.make_receiver()
+    seen: list[httpx.Request] = []
+
+    def record(request: httpx.Request) -> httpx.Response | None:
+        seen.append(request)
+        return None
+
+    via_mock(contour.transport_for(receiver, fault=record))
+    settings = prepared.settings(output_format="mifi-signal.v0")
+    counters = run_source(settings, contour.stream)
+    assert counters.published == ENQUEUED
+    assert counters.failed == 0
+    assert counters.pending == 0
+    report = receiver.received()
+    assert (report["count"], report["duplicates"], report["rejected"]) == (3, 0, 0)
+    assert {r.headers["X-Schema-Version"] for r in seen} == {"mifi-signal.v0"}
+    assert len(seen) == 3
+    payloads = [entry["payload"] for entry in report["items"]]
+    assert {p["contract_version"] for p in payloads} == {"mifi-signal.v0"}
+    assert {p["status"] for p in payloads} == {"OK"}
+    ok_golden = [m for m in contour.golden() if m["status"] == "OK"]
+    # the view never changes the idempotency key: it is still the ms-result processing_id
+    assert [e["idempotency_key"] for e in report["items"]] == [
+        m["processing_id"] for m in ok_golden
+    ]
+    assert [p["processing_id"] for p in payloads] == [m["processing_id"] for m in ok_golden]
+    again = run_source(settings, contour.stream)
+    assert again.duplicates == 4
+    assert receiver.received()["count"] == 3
 
 
 def test_service_app_contour_matches_golden(prepared: Prepared, contour: type[Contour]) -> None:

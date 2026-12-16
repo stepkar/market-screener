@@ -1,0 +1,93 @@
+{
+  "$id": "mifi-signal.v0",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "DRAFT compatibility view of ms-result.v1 with the customer's field names, until the organizer's final output contract. Only OK direction-state results exist in this format; turn fields are null (turn detection is not delivered). state_probabilities has exactly the keys SELL_HOLD, NEUTRAL, BUY_HOLD and sums to 1 (checked by ms_trend/service/contract.py).",
+  "properties": {
+    "contract_version": {
+      "const": "mifi-signal.v0",
+      "title": "Contract Version",
+      "type": "string"
+    },
+    "event_probabilities": {
+      "title": "Event Probabilities",
+      "type": "null"
+    },
+    "feature_schema_version": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Feature Schema Version"
+    },
+    "generated_at": {
+      "format": "date-time",
+      "title": "Generated At",
+      "type": "string"
+    },
+    "model_version": {
+      "title": "Model Version",
+      "type": "string"
+    },
+    "predicted_turn_event": {
+      "title": "Predicted Turn Event",
+      "type": "null"
+    },
+    "predicted_turn_state": {
+      "enum": [
+        "SELL_HOLD",
+        "NEUTRAL",
+        "BUY_HOLD"
+      ],
+      "title": "Predicted Turn State",
+      "type": "string"
+    },
+    "processing_id": {
+      "title": "Processing Id",
+      "type": "string"
+    },
+    "state_probabilities": {
+      "additionalProperties": {
+        "maximum": 1.0,
+        "minimum": 0.0,
+        "type": "number"
+      },
+      "title": "State Probabilities",
+      "type": "object"
+    },
+    "status": {
+      "const": "OK",
+      "title": "Status",
+      "type": "string"
+    },
+    "symbol": {
+      "minLength": 1,
+      "title": "Symbol",
+      "type": "string"
+    },
+    "windowEndTimestamp": {
+      "title": "Windowendtimestamp",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "contract_version",
+    "processing_id",
+    "generated_at",
+    "status",
+    "symbol",
+    "windowEndTimestamp",
+    "predicted_turn_event",
+    "event_probabilities",
+    "predicted_turn_state",
+    "state_probabilities",
+    "model_version",
+    "feature_schema_version"
+  ],
+  "title": "mifi-signal.v0",
+  "type": "object"
+}

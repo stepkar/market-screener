@@ -1,0 +1,8 @@
+{
+  "best_iteration": 661,
+  "model_sha256": "e7de36d647134ae3bc136d55e6c5789c7fb590ec718efa55d904a52ee3dc5189",
+  "model_version": "ds-1m-20261214-b4f13d2e",
+  "note": "active model of part 1; val macro-F1 is the raw early-stopping score in metrics.json (val.macro_f1). The model file hash is expected only on the same CPU architecture as the reference (arm64); the metric gates.",
+  "val_macro_f1": 0.3405142898289341,
+  "val_macro_f1_tolerance": 0.002
+}

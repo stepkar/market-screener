@@ -27,6 +27,7 @@ from ms_trend.data.clean import (
     ExclusionReason,
     build_clean,
     clean_bars,
+    normalize_symbol,
     read_clean,
     symbol_filename,
 )
@@ -769,3 +770,9 @@ def test_read_clean_verifies_manifest(sample_build: module.CleanBuild, tmp_path:
 )
 def test_symbol_filename(symbol: str, name: str) -> None:
     assert symbol_filename(symbol) == name
+
+
+@pytest.mark.parametrize("symbol", ["1000PEPE", "0G", "ASTR", "1INCH"])
+def test_normalize_symbol_never_strips_numeric_prefixes(symbol: str) -> None:
+    assert normalize_symbol(symbol) == symbol
+    assert normalize_symbol(f" {symbol.lower()} ") == symbol

@@ -19,6 +19,7 @@ from ms_trend.models.calibration import PriorShiftCalibrator, TemperatureCalibra
 from ms_trend.models.dataset import DirectionMatrix
 from ms_trend.models.direction_head import DirectionHead
 from ms_trend.models.export import write_direction_artifact
+from ms_trend.models.linear import LogRegDirection
 from ms_trend.models.postprocess import position_index
 from ms_trend.models.training import train_direction
 from ms_trend.models.tuning import (
@@ -33,9 +34,6 @@ from ms_trend.models.tuning import (
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from ms_trend.models.gbm import LgbmDirection
-    from ms_trend.models.linear import LogRegDirection
-
 Array = np.ndarray[Any, Any]
 HORIZON = 10
 MINUTE = 60_000
@@ -47,10 +45,10 @@ GRID: dict[str, Any] = {"ks": (1, 3, 5), "taus": (0.0, 0.4, 0.5), "n_confirms": 
 
 
 @pytest.fixture(scope="module")
-def model(
-    direction_matrix: DirectionMatrix, direction_split: SplitResult
-) -> LgbmDirection | LogRegDirection:
-    return train_direction(direction_matrix, direction_split, SPEC).model
+def model(direction_matrix: DirectionMatrix, direction_split: SplitResult) -> LogRegDirection:
+    trained = train_direction(direction_matrix, direction_split, SPEC).model
+    assert isinstance(trained, LogRegDirection)
+    return trained
 
 
 @pytest.fixture(scope="module")

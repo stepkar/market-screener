@@ -69,6 +69,7 @@ from ms_trend.core.config import FeatureSetConfig
 from ms_trend.core.domain import ModelResult, Prediction
 from ms_trend.core.errors import ModelIncompatibleError
 from ms_trend.core.types import (
+    ALL_SYMBOLS,
     DS_COLUMNS,
     LOOKBACK_STEPS,
     DirectionState,
@@ -95,7 +96,12 @@ from ms_trend.service.state import (
     idempotency_key,
     processing_id,
 )
-from ms_trend.service.validator import WindowKey, WindowValidator, WindowVerdict
+from ms_trend.service.validator import (
+    WindowKey,
+    WindowValidator,
+    WindowVerdict,
+    is_log_safe_symbol,
+)
 
 if TYPE_CHECKING:
     import datetime as dt
@@ -253,6 +259,7 @@ def _feature_config(schema: Mapping[str, Any]) -> FeatureSetConfig:
         groups=tuple(str(g) for g in schema["groups"]),
         rd_lag_bars=int(schema["rd_lag_bars"]),
         include_time=bool(schema["include_time"]),
+        rd_mask_hours=schema.get("rd_boundary_mask", {}).get("period_hours", 24),
     )
 
 
@@ -341,6 +348,7 @@ class Pipeline:
         features: WindowFeatureBuilder | None = None,
         tasks: tuple[Task, ...] = (Task.DIRECTION_STATE,),
         lookback_steps: int = LOOKBACK_STEPS,
+        clock_skew_s: float = 0.0,
     ) -> None:
         if not tasks or len(set(tasks)) != len(tasks) or Task.DECISION in tasks:
             msg = "tasks must be a non-empty tuple of distinct model tasks"
@@ -361,6 +369,7 @@ class Pipeline:
             clock=_GuardedClock(clock, self._local),
             lookback_steps=lookback_steps,
             is_duplicate=self._is_duplicate,
+            clock_skew_s=clock_skew_s,
         )
 
     @property
@@ -434,6 +443,10 @@ class Pipeline:
         assert reason is not None  # noqa: S101 # verdict invariant
         if reason is ReasonCode.DUPLICATE:
             return [self._replay(verdict, task, generated_at, started) for task in self._tasks]
+        if reason is ReasonCode.WARMUP:
+            _log.info(
+                "pipeline.warmup symbol=%s detail=%s", self._safe(verdict.symbol), verdict.detail
+            )
         return [
             self._no_signal(verdict, task, reason, generated_at, started) for task in self._tasks
         ]
@@ -890,7 +903,9 @@ class Pipeline:
 
     def _safe(self, symbol: str | None) -> str:
         """Log-safe symbol: allowed symbols only (capped), else a placeholder."""
-        if symbol is not None and symbol in self._allowed:
+        if symbol is not None and (
+            symbol in self._allowed or (ALL_SYMBOLS in self._allowed and is_log_safe_symbol(symbol))
+        ):
             return symbol[:_LOG_SYMBOL_MAX]
         return "<unlisted>"
 

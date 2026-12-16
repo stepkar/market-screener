@@ -26,6 +26,12 @@ from ms_trend.research.error_analysis import (
     run_error_analysis,
 )
 from ms_trend.research.label_sensitivity import SensitivityGrid, run_label_sensitivity
+from ms_trend.research.model_zoo import (
+    GRID_SIZE,
+    ROW_NAMES,
+    ModelZooRequest,
+    run_model_zoo,
+)
 from ms_trend.workflow import DataPaths
 
 research_app = typer.Typer(no_args_is_help=True, add_completion=False, help="Train-only research.")
@@ -158,6 +164,95 @@ def ablation(  # noqa: PLR0913, PLR0917  # one CLI option per parameter
         typer.echo(str(exc), err=True)
         raise typer.Exit(code=1) from exc
     typer.echo(f"OK {len(summary['rows'])} variants -> {out}, {report}")
+
+
+@research_app.command("model-zoo")
+def model_zoo(  # noqa: PLR0913, PLR0917  # one CLI option per parameter
+    config: Annotated[Path, typer.Option(help="Base task config (LightGBM).")] = Path(
+        "configs/models/direction_1m.yaml"
+    ),
+    split_config: Annotated[Path, typer.Option(help="Split config of the frozen split.")] = Path(
+        "configs/split.yaml"
+    ),
+    labeler_config: Annotated[Path, typer.Option(help="Labeler config.")] = Path(
+        "configs/labels/direction_state/1m.yaml"
+    ),
+    clean_dir: Annotated[Path, typer.Option(help="clean-v1 directory.")] = Path(
+        "data/interim/clean/v1"
+    ),
+    labels_root: Annotated[Path, typer.Option(help="Labels root.")] = Path("data/labels"),
+    features_root: Annotated[Path, typer.Option(help="Base feature matrix root.")] = Path(
+        "data/features"
+    ),
+    manifests_dir: Annotated[Path, typer.Option(help="Manifests directory.")] = Path("manifests"),
+    work_dir: Annotated[
+        Path, typer.Option(help="Search and final caches, variant features.")
+    ] = Path("data/interim/research/model-zoo"),
+    out: Annotated[Path, typer.Option(help="Summary JSON.")] = Path(
+        "reports/model-comparison.json"
+    ),
+    report: Annotated[Path, typer.Option(help="Markdown table.")] = Path(
+        "reports/model-comparison.md"
+    ),
+    ablation: Annotated[Path, typer.Option(help="Ablation summary (sanity check).")] = Path(
+        "reports/ablation.json"
+    ),
+    access_log: Annotated[Path, typer.Option(help="Test access journal (counted only).")] = (
+        DEFAULT_LOG_PATH
+    ),
+    n_boot: Annotated[int, typer.Option(min=1, help="Bootstrap resamples per row.")] = 200,
+    grid_size: Annotated[
+        int, typer.Option(min=1, max=GRID_SIZE, help="Configs per learner (the tuning budget).")
+    ] = GRID_SIZE,
+    only: Annotated[list[str] | None, typer.Option(help="Run only this row (repeatable).")] = None,
+    keep_features: Annotated[
+        bool, typer.Option("--keep-features", help="Keep the variant feature matrices.")
+    ] = False,
+    list_rows: Annotated[bool, typer.Option("--list", help="Print the rows and exit.")] = False,
+) -> None:
+    """Compare learners on val under one pipeline (equal tuning budget); never reads test."""
+    if list_rows:
+        for name in ROW_NAMES:
+            typer.echo(name)
+        return
+    try:
+        task = load_config(config, TaskConfig)
+        labeler = load_config(labeler_config, DirectionStateLabelerConfig)
+        derived = manifests_dir / "derived"
+        paths = DataPaths(
+            clean_dir=clean_dir,
+            clean_manifest=_optional(derived / "clean-v1.json"),
+            labels_dir=labels_root / "direction_state" / "1m" / labeler.label_version,
+            labels_manifest=_optional(
+                derived / f"labels-direction_state-1m-{labeler.label_version}.json"
+            ),
+            features_root=features_root,
+            features_manifest=_optional(derived / f"features-1m-{task.features.version}.json"),
+            universe=_optional(manifests_dir / "universe-v1.json"),
+            split_manifest=manifests_dir / "split-manifest.json",
+        )
+        summary = run_model_zoo(
+            ModelZooRequest(
+                config=config,
+                split_config=split_config,
+                labeler_config=labeler_config,
+                paths=paths,
+                work_dir=work_dir,
+                out_json=out,
+                out_md=report,
+                access_log=access_log,
+                n_boot=n_boot,
+                only=tuple(only or ()),
+                grid_size=grid_size,
+                ablation_json=_optional(ablation),
+                keep_features=keep_features,
+            ),
+            log=typer.echo,
+        )
+    except (MarketScreenerError, ValueError, OSError) as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from exc
+    typer.echo(f"OK {len(summary['rows'])} rows -> {out}, {report}")
 
 
 @research_app.command("error-analysis")

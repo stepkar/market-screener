@@ -77,7 +77,7 @@ def build_pipeline(root: Path, state: StateStore, **kwargs: Any) -> Pipeline:
         state=state,
         clock=kwargs.pop("clock", FixedClock(ms_to_datetime(NOW_MS))),
         allowed_symbols=ALLOWED,
-        max_staleness_s=120,
+        max_staleness_s=900,
         **kwargs,
     )
 
@@ -785,6 +785,61 @@ def test_log_symbols_are_sanitized(
     assert "symbol=ETHUSDT" in caplog.text
     assert env.pipeline._safe("A" * 100) == "<unlisted>"
     assert env.pipeline._safe(None) == "<unlisted>"
+
+
+def test_wildcard_pipeline_serves_any_symbol(tmp_path: Path) -> None:
+    root = tmp_path / "artifacts"
+    activate(root)
+    state = StateStore(":memory:")
+    pipeline = Pipeline(
+        artifacts_dir=root,
+        state=state,
+        clock=FixedClock(ms_to_datetime(NOW_MS)),
+        allowed_symbols=("*",),
+        max_staleness_s=900,
+    )
+    result = result_of(only(pipeline.process(fixture_bytes("unknown_symbol"))))
+    assert result.status is ResultStatus.OK
+    assert result.symbol == "DOGEUSDT"
+    assert pipeline._safe("1000PEPE") == "1000PEPE"
+    assert pipeline._safe("A" * 100) == "<unlisted>"
+    assert pipeline._safe("A\nB") == "<unlisted>"
+    state.close()
+
+
+def test_unclosed_bar_is_no_signal_through_the_pipeline(env: Env) -> None:
+    result = result_of(only(env.pipeline.process(fixture_bytes("unclosed_bar"))))
+    assert result.status is ResultStatus.NO_SIGNAL
+    assert result.reason is ReasonCode.UNCLOSED_BAR
+    assert result.prediction is None
+
+
+def test_clock_skew_setting_reaches_the_validator(tmp_path: Path) -> None:
+    root = tmp_path / "artifacts"
+    activate(root)
+    state = StateStore(":memory:")
+    pipeline = Pipeline(
+        artifacts_dir=root,
+        state=state,
+        clock=FixedClock(ms_to_datetime(NOW_MS)),
+        allowed_symbols=ALLOWED,
+        max_staleness_s=900,
+        clock_skew_s=60.0,
+    )
+    result = result_of(only(pipeline.process(fixture_bytes("unclosed_bar"))))
+    assert result.status is ResultStatus.OK
+    state.close()
+
+
+def test_warmup_customer_reason_is_logged(env: Env, caplog: pytest.LogCaptureFixture) -> None:
+    payload = fixture_json("warmup")
+    payload["items"][0]["reason"] = "gap_detected"
+    with caplog.at_level(logging.INFO):
+        result = result_of(only(env.pipeline.process(payload)))
+    assert result.reason is ReasonCode.WARMUP
+    assert "pipeline.warmup symbol=BTCUSDT detail=window is warming up: gap_detected" in (
+        caplog.text
+    )
 
 
 def test_hook_failures_counted_per_failure(env: Env, caplog: pytest.LogCaptureFixture) -> None:

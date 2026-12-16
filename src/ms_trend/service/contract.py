@@ -2,7 +2,8 @@
 
 Two versioned contracts live here:
 
-* ``ds-window-envelope.v1`` — input window envelope (camelCase wire names, architecture 11.2).
+* ``model-window-64x6-v1`` — input window envelope published by the customer (camelCase wire
+  names; the file name keeps the historical ``ds-window-envelope.v1``).
 * ``ms-result.v1`` — output message, one per task (snake_case wire names, architecture 11.5).
 
 Models are structural only for the DS envelope: semantic window checks (shape, column order,
@@ -31,7 +32,7 @@ Deliberate choices:
   ``05.120Z``); both parse to the same instant.
 * Numeric, integer and boolean fields are strict (no string -> number, float -> int or
   bool -> int coercion); float fields still accept JSON integers.
-* DS models validate by alias only (``pointCount``, not ``point_count``).
+* DS models validate by alias only (``pointsCollected``, not ``points_collected``).
 """
 
 from __future__ import annotations
@@ -63,7 +64,9 @@ from ms_trend.core.types import (
 )
 
 DS_ENVELOPE_VERSION: Final = "ds-window-envelope.v1"
+DS_CONTRACT_VERSION: Final = "model-window-64x6-v1"
 MS_RESULT_VERSION: Final = "ms-result.v1"
+MIFI_SIGNAL_VERSION: Final = "mifi-signal.v0"
 
 _PROBA_TOL: Final = 1e-6
 
@@ -82,6 +85,12 @@ _SCHEMA_DESCRIPTION: Final = (
     "Structural contract. Semantic invariants (status/prediction consistency, label and "
     "probability checks, model name) are enforced by the reference implementation "
     "(see ms_trend/service/contract.py)."
+)
+_MIFI_DESCRIPTION: Final = (
+    "DRAFT compatibility view of ms-result.v1 with the customer's field names, until the "
+    "organizer's final output contract. Only OK direction-state results exist in this format; "
+    "turn fields are null (turn detection is not delivered). state_probabilities has exactly "
+    "the keys SELL_HOLD, NEUTRAL, BUY_HOLD and sums to 1 (checked by ms_trend/service/contract.py)."
 )
 
 
@@ -107,15 +116,17 @@ class DsWindowItem(_ContractModel):
     symbol: str = Field(min_length=1)
     state: WindowState
     reason: str | None
-    point_count: StrictInt = Field(alias="pointCount", ge=0)
+    points_collected: StrictInt = Field(alias="pointsCollected", ge=0)
+    expected_points: StrictInt = Field(alias="expectedPoints", ge=0)
     window_start_timestamp: StrictInt = Field(alias="windowStartTimestamp")
     window_end_timestamp: StrictInt = Field(alias="windowEndTimestamp")
     features: list[list[StrictFloat]]
 
 
 class DsWindowEnvelope(_ContractModel):
-    """Input envelope ``ds-window-envelope.v1``."""
+    """Input envelope ``model-window-64x6-v1``."""
 
+    contract_version: Literal["model-window-64x6-v1"] = Field(alias="contractVersion")
     timeframe: Timeframe
     lookback_steps: StrictInt = Field(alias="lookbackSteps", ge=1)
     feature_columns: list[str] = Field(alias="featureColumns")
@@ -249,6 +260,36 @@ class MsResult(_ContractModel):
         return self
 
 
+# --- mifi-signal.v0 (draft compatibility view of ms-result.v1) ---------------------------------
+
+
+class MifiSignal(_ContractModel):
+    """Draft output view ``mifi-signal.v0`` (customer field names; only ``OK`` results exist).
+
+    ``predicted_turn_event`` / ``event_probabilities`` are always null: turn detection is not
+    delivered. ``predicted_turn_state`` carries the direction-state class name (the customer's
+    naming, not ours).
+    """
+
+    contract_version: Literal["mifi-signal.v0"]
+    processing_id: str
+    generated_at: UtcDatetime
+    status: Literal["OK"]
+    symbol: str = Field(min_length=1)
+    window_end_timestamp: StrictInt = Field(alias="windowEndTimestamp")
+    predicted_turn_event: None
+    event_probabilities: None
+    predicted_turn_state: Literal["SELL_HOLD", "NEUTRAL", "BUY_HOLD"]
+    state_probabilities: dict[str, Probability]
+    model_version: str
+    feature_schema_version: str | None
+
+    @model_validator(mode="after")
+    def _check_probabilities_keys(self) -> MifiSignal:
+        _check_probabilities(class_names(Task.DIRECTION_STATE.classes), self.state_probabilities)
+        return self
+
+
 def build_ms_result(result: ModelResult | DecisionResult, *, processing_id: str) -> MsResult:
     """Convert an internal result to its ``ms-result.v1`` wire model."""
     payload = to_json_dict(result)
@@ -257,11 +298,13 @@ def build_ms_result(result: ModelResult | DecisionResult, *, processing_id: str)
     return MsResult.model_validate(payload)
 
 
-def _schema_text(model: type[BaseModel], version: str) -> str:
+def _schema_text(
+    model: type[BaseModel], version: str, description: str = _SCHEMA_DESCRIPTION
+) -> str:
     schema = model.model_json_schema(by_alias=True, mode="validation")
     schema["$schema"] = _SCHEMA_DIALECT
     schema["$id"] = version
-    schema["description"] = _SCHEMA_DESCRIPTION
+    schema["description"] = description
     schema["title"] = version
     return json.dumps(schema, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
 
@@ -271,4 +314,7 @@ def export_json_schemas() -> dict[str, str]:
     return {
         f"{DS_ENVELOPE_VERSION}.schema.json": _schema_text(DsWindowEnvelope, DS_ENVELOPE_VERSION),
         f"{MS_RESULT_VERSION}.schema.json": _schema_text(MsResult, MS_RESULT_VERSION),
+        f"{MIFI_SIGNAL_VERSION}.schema.json": _schema_text(
+            MifiSignal, MIFI_SIGNAL_VERSION, _MIFI_DESCRIPTION
+        ),
     }

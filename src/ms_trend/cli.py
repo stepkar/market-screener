@@ -41,6 +41,7 @@ from ms_trend.features.cli import features_app
 from ms_trend.labels.cli import labels_app
 from ms_trend.models.artifact import check_contract, reason_for_model_error, verify_artifact
 from ms_trend.models.dummy import DEFAULT_PROBS, make_dummy_artifact
+from ms_trend.models.package import install_package, package_artifact
 from ms_trend.models.registry import Registry
 from ms_trend.part1_cli import evaluate_command, infer_command, reproduce_app, train_command
 from ms_trend.research.cli import research_app
@@ -286,6 +287,37 @@ def models_list(
         raise _fail(exc) from exc
     for record in records:
         typer.echo(f"{'*' if record.active else ' '} {record.key} {record.version}")
+
+
+@models_app.command("package")
+def models_package(
+    key: Annotated[str, typer.Argument(help="<task>/<timeframe>.")],
+    version: Annotated[str, typer.Argument(help="Version to package.")],
+    out_dir: Annotated[Path, typer.Option("--out-dir", help="Output directory.")] = Path("dist"),
+    artifacts_dir: ArtifactsDirOption = None,
+) -> None:
+    """Write <version>.tar.gz and <version>.tar.gz.sha256 (deterministic)."""
+    try:
+        archive = package_artifact(_resolve_artifacts_dir(artifacts_dir), key, version, out_dir)
+    except MarketScreenerError as exc:
+        raise _fail(exc) from exc
+    typer.echo(str(archive))
+
+
+@models_app.command("install")
+def models_install(
+    archive: Annotated[Path, typer.Argument(help="Package; <archive>.sha256 must sit next to it.")],
+    activate: Annotated[bool, typer.Option("--activate/--no-activate")] = True,
+    artifacts_dir: ArtifactsDirOption = None,
+) -> None:
+    """Verify hashes and install a packaged version into the artifacts directory."""
+    try:
+        key, version = install_package(
+            archive, _resolve_artifacts_dir(artifacts_dir), activate=activate
+        )
+    except MarketScreenerError as exc:
+        raise _fail(exc) from exc
+    typer.echo(f"installed {key} {version}{' (active)' if activate else ''}")
 
 
 RawDirOption = Annotated[Path, typer.Option("--raw-dir", help="Directory with raw CSV files.")]

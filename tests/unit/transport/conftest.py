@@ -41,7 +41,7 @@ def make_settings(tmp_path: Path, artifacts: Path) -> Callable[..., ServiceSetti
             "artifacts_dir": artifacts,
             "state_db": tmp_path / "state" / "ms.sqlite",
             "allowed_symbols": ("BTCUSDT", "ETHUSDT"),
-            "max_staleness_s": 120.0,
+            "max_staleness_s": 900.0,
             "log_format": "json",
         }
         values.update(overrides)

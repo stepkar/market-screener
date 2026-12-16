@@ -40,6 +40,7 @@ Array = np.ndarray[Any, Any]
 
 STEP_MS: Final = 60_000
 DAY_MS: Final = 86_400_000
+HOUR_MS: Final = 3_600_000
 MINUTES_PER_DAY: Final = 1440
 MIN_WINDOW_LENGTH: Final = 3
 BUILDER_VERSION: Final = 1
@@ -244,7 +245,7 @@ class _Ctx:
         def make() -> Array:
             offsets = (np.arange(self.lf, dtype=np.int64) - (self.lf - 1)) * np.int64(STEP_MS)
             rows_ts = self.end_rd[:, None] + offsets[None, :]
-            reset = (rows_ts[:, 1:] % DAY_MS) == 0
+            reset = (rows_ts[:, 1:] % (np.int64(self.cfg.rd_mask_hours) * HOUR_MS)) == 0
             return np.where(reset, 0.0, self.rd[:, 1:] - self.rd[:, :-1])
 
         return self.cached("rd_step", make)

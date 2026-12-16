@@ -1,11 +1,12 @@
 """Write a trained direction model as a model artifact.
 
-``write_direction_artifact`` is the one door from a fitted ``LgbmDirection`` / ``LogRegDirection``
-to ``<artifacts_dir>/direction_state/1m/<version>/``. The caller passes everything that is not
-the model: the feature schema, the label definition, the data lineage, the metrics and the
-creation time. Same inputs and the same ``created_at`` give the same version and byte-identical
-files. Calibration and post-processing default to the identity / no smoothing; ``calibration`` and
-``postprocess`` (from ``models/tuning.py``) are parsed strictly before anything is written.
+``write_direction_artifact`` is the one door from a fitted ``LgbmDirection`` / ``LogRegDirection`` /
+``XgbDirection`` / ``CatDirection`` to ``<artifacts_dir>/direction_state/1m/<version>/``. The
+caller passes everything that is not the model: the feature schema, the label definition, the
+data lineage, the metrics and the creation time. Same inputs and the same ``created_at`` give the
+same version and byte-identical files. Calibration and post-processing default to the identity /
+no smoothing; ``calibration`` and ``postprocess`` (from ``models/tuning.py``) are parsed strictly
+before anything is written.
 
 Hashes: ``manifest.feature_schema.hash`` is the canonical-JSON sha256 of the whole schema file,
 which is what the loader compares with ``expected_feature_schema_hash``. It is neither the
@@ -16,6 +17,7 @@ placeholder ``FlattenWindowFeatures.schema_hash()``. A builder wired to the serv
 
 from __future__ import annotations
 
+import importlib.metadata
 import json
 import platform
 from typing import TYPE_CHECKING, Final
@@ -35,8 +37,9 @@ from ms_trend.models.artifact import (
 )
 from ms_trend.models.calibration import load_calibrator
 from ms_trend.models.gbm import LGBM_FORMAT, LGBM_MODEL_FILE, LgbmDirection
-from ms_trend.models.linear import LOGREG_FORMAT, LOGREG_MODEL_FILE
+from ms_trend.models.linear import LOGREG_FORMAT, LOGREG_MODEL_FILE, LogRegDirection
 from ms_trend.models.postprocess import Postprocessor
+from ms_trend.models.sk import SkDirection
 from ms_trend.service.contract import DS_ENVELOPE_VERSION, MS_RESULT_VERSION
 
 if TYPE_CHECKING:
@@ -46,9 +49,11 @@ if TYPE_CHECKING:
 
     from pydantic import JsonValue
 
+    from ms_trend.core.protocols import Model
     from ms_trend.models.artifact import DataInfo
-    from ms_trend.models.linear import LogRegDirection
+    from ms_trend.models.training import DirectionModel
 
+_FORMAT_FIELDS: Final = 4
 IDENTITY_CALIBRATION: Final[Mapping[str, JsonValue]] = {"method": "identity"}
 DEFAULT_POSTPROCESS: Final[Mapping[str, JsonValue]] = {
     "smoothing": "none",
@@ -67,9 +72,7 @@ def _json_bytes(name: str, obj: object) -> bytes:
     return f"{text}\n".encode()
 
 
-def _check_model_features(
-    model: LgbmDirection | LogRegDirection, schema: Mapping[str, object]
-) -> None:
+def _check_model_features(model: DirectionModel, schema: Mapping[str, object]) -> None:
     """The model must be trained on the features the schema lists, in the order it lists them.
 
     A schema without a non-empty ``features`` list (a placeholder) is not checked, as the loader
@@ -104,6 +107,32 @@ def _check_postprocess(document: Mapping[str, object], schema: Mapping[str, obje
         raise DataValidationError(msg)
 
 
+def _format_of(model: Model) -> tuple[str, str, str, str]:
+    """``(model_format, model_file, default model name, training_env key)`` of a shippable model.
+
+    XGBoost and CatBoost models name themselves (``MODEL_FORMAT`` ...), so this module does not
+    import those optional libraries; a learner without a safe format (scikit-learn) is refused.
+    """
+    if isinstance(model, LgbmDirection):
+        return LGBM_FORMAT, LGBM_MODEL_FILE, "lgbm-direction", "lightgbm"
+    if isinstance(model, LogRegDirection):
+        return LOGREG_FORMAT, LOGREG_MODEL_FILE, "logreg-direction", ""
+    named = getattr(model, "MODEL_FORMAT", None)
+    if isinstance(named, tuple) and len(named) == _FORMAT_FIELDS:
+        return named
+    msg = f"{type(model).__name__} has no artifact format and cannot be shipped"
+    raise ArtifactError(msg)
+
+
+def _library_versions(env_key: str) -> dict[str, str | None]:
+    versions: dict[str, str | None] = {"lightgbm": None}
+    if env_key == "lightgbm":
+        versions["lightgbm"] = lgb.__version__
+    elif env_key:
+        versions[env_key] = importlib.metadata.version(env_key)
+    return versions
+
+
 def _version_of(name: str, document: Mapping[str, object], *keys: str) -> str:
     for key in keys:
         value = document.get(key)
@@ -115,7 +144,7 @@ def _version_of(name: str, document: Mapping[str, object], *keys: str) -> str:
 
 def write_direction_artifact(  # noqa: PLR0913  # explicit lineage inputs
     artifacts_dir: Path,
-    model: LgbmDirection | LogRegDirection,
+    model: DirectionModel,
     *,
     feature_schema: Mapping[str, object],
     label_definition: Mapping[str, object],
@@ -134,11 +163,11 @@ def write_direction_artifact(  # noqa: PLR0913  # explicit lineage inputs
     section; ``metrics`` is stored as ``metrics.json`` and as ``metrics_summary``. ``None`` for
     ``calibration`` / ``postprocess`` means the identity calibrator and no smoothing.
     """
+    if isinstance(model, SkDirection):
+        msg = f"{model.params_summary()['kind']} is a research-only learner: it has no safe format"
+        raise ArtifactError(msg)
     _check_model_features(model, feature_schema)
-    is_lgbm = isinstance(model, LgbmDirection)
-    model_format, model_file = (
-        (LGBM_FORMAT, LGBM_MODEL_FILE) if is_lgbm else (LOGREG_FORMAT, LOGREG_MODEL_FILE)
-    )
+    model_format, model_file, default_name, env_key = _format_of(model)
     calibration_doc = dict(IDENTITY_CALIBRATION if calibration is None else calibration)
     postprocess_doc = dict(DEFAULT_POSTPROCESS if postprocess is None else postprocess)
     load_calibrator(calibration_doc)
@@ -155,14 +184,14 @@ def write_direction_artifact(  # noqa: PLR0913  # explicit lineage inputs
         METRICS_NAME: _json_bytes(METRICS_NAME, metrics_doc),
     }
     manifest_fields: dict[str, object] = {
-        "model_name": model_name or ("lgbm-direction" if is_lgbm else "logreg-direction"),
+        "model_name": model_name or default_name,
         "task": Task.DIRECTION_STATE,
         "timeframe": Timeframe.M1,
         "created_at": created_at,
         "code_version": git_sha() if code_version is None else code_version,
         "training_env": {
             "python": platform.python_version(),
-            "lightgbm": lgb.__version__ if is_lgbm else None,
+            **_library_versions(env_key),
             "platform": platform.platform(),
         },
         "data": data_info,

@@ -1,0 +1,59 @@
+{
+  "description": "READY window -> OK result. Published as mifi-signal.v0 (MS_OUTPUT_FORMAT=mifi-signal.v0).",
+  "input": {
+    "fixture": "fixtures/windows/ready.json",
+    "item": 0,
+    "state": "READY",
+    "symbol": "BTCUSDT",
+    "windowEndTimestamp": 1767230520000
+  },
+  "internal_record": {
+    "generated_at": "2026-01-01T01:23:00Z",
+    "inputs": [],
+    "latency_ms": null,
+    "model": {
+      "feature_schema_hash": "7d84ddbe98fecb7459a886392136931178d60e676b02c225b9d3c62cc0fd1252",
+      "name": "direction_state",
+      "version": "ds-1m-20261207-2c06adf8"
+    },
+    "prediction": {
+      "abstained": false,
+      "code": 0,
+      "confidence": 0.5,
+      "label": "NEUTRAL",
+      "probabilities": {
+        "BUY_HOLD": 0.25,
+        "NEUTRAL": 0.5,
+        "SELL_HOLD": 0.25
+      },
+      "raw_label": "NEUTRAL"
+    },
+    "price": 60629.57,
+    "processing_id": "fd5c0cf2-bdb1-55e3-8c7e-7bb8eabb5f24",
+    "reason": null,
+    "schema_version": "ms-result.v1",
+    "status": "OK",
+    "symbol": "BTCUSDT",
+    "task": "direction_state",
+    "timeframe": "1m",
+    "window_end_ts": "2026-01-01T01:22:00Z"
+  },
+  "published": {
+    "contract_version": "mifi-signal.v0",
+    "event_probabilities": null,
+    "feature_schema_version": "7d84ddbe98fecb7459a886392136931178d60e676b02c225b9d3c62cc0fd1252",
+    "generated_at": "2026-01-01T01:23:00Z",
+    "model_version": "ds-1m-20261207-2c06adf8",
+    "predicted_turn_event": null,
+    "predicted_turn_state": "NEUTRAL",
+    "processing_id": "fd5c0cf2-bdb1-55e3-8c7e-7bb8eabb5f24",
+    "state_probabilities": {
+      "BUY_HOLD": 0.25,
+      "NEUTRAL": 0.5,
+      "SELL_HOLD": 0.25
+    },
+    "status": "OK",
+    "symbol": "BTCUSDT",
+    "windowEndTimestamp": 1767230520000
+  }
+}

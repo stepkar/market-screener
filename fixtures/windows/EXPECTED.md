@@ -1,18 +1,19 @@
 # Window fixtures
 
-Assumed settings: `MS_ALLOWED_SYMBOLS=BTCUSDT,ETHUSDT`, `MS_MAX_STALENESS_S=120`, `now=1767238140000`, task `direction_state`, timeframe `1m`.
+Assumed settings: `MS_ALLOWED_SYMBOLS=BTCUSDT,ETHUSDT`, `MS_MAX_STALENESS_S=900`, `now=1767230580000`, task `direction_state`, timeframe `1m`.
 
-`NOW_MS` is the `windowEndTimestamp` of `ready` plus 60000 (`1767238140000`). `generatedAt` is that instant as UTC (`2026-01-01T03:29:00Z`), except `duplicate_b` (`2026-01-01T03:29:01Z`).
+`NOW_MS` is the `windowEndTimestamp` of `ready` plus 60000 (`1767230580000`). `generatedAt` is that instant as UTC (`2026-01-01T01:23:00Z`), except `duplicate_b` (`2026-01-01T01:23:01Z`).
 
-Timestamp choice: real clean-row timestamps, no rewriting. `ready` is the earliest BTCUSDT clean 64-minute window with end `E` such that a clean BTCUSDT window ends at `NOW - 10 min` and at least two clean ETHUSDT windows end within 120 s of `NOW` (abs(now - windowEnd) <= 120000 ms). A window is stale iff `now - windowEnd > 120 s` (strict; the boundary is fresh). Other single-item fixtures mutate that ready window in the intended field only, except `stale` (real window ending at `NOW - 10 min`), `warmup` (last 40 minutes of the ready window), and `duplicate_a` / `duplicate_b` (earliest other clean BTCUSDT window whose end is within 120 s of `NOW` and is not `E`, so the pair is the first idempotency key for that end; `duplicate_b` differs only in `generatedAt`, +1 s). A defect row is a minute covered by `defects.json`: the listed timestamp, every minute of a `stale_run` (`length`), and gap minutes (already absent). Misaligned extra rows are skipped and do not break a 60_000 ms run.
+Timestamp choice: real clean-row timestamps, no rewriting. `ready` is the earliest BTCUSDT clean 64-minute window with end `E` such that a clean BTCUSDT window ends at `NOW - 20 min` and at `NOW`, and at least two clean ETHUSDT windows are closed and fresh at `NOW` (60000 ms <= now - windowEnd <= 900000 ms). A window is stale iff `now - windowEnd > 900 s` (strict; the boundary is fresh; measured from the OPEN time of the last bar). A window is unclosed iff `now < windowEnd + 60 s` (`now == windowEnd + 60 s` passes). Other single-item fixtures mutate that ready window in the intended field only, except `stale` (real window ending at `NOW - 20 min`), `unclosed_bar` (real window ending at `NOW`), `warmup` (last 40 minutes of the ready window, customer reason `not_enough_points`), and `duplicate_a` / `duplicate_b` (earliest other clean BTCUSDT window that is closed, fresh at `NOW` and is not `E`, so the pair is the first idempotency key for that end; `duplicate_b` differs only in `generatedAt`, +1 s). A defect row is a minute covered by `defects.json`: the listed timestamp, every minute of a `stale_run` (`length`), and gap minutes (already absent). Misaligned extra rows are skipped and do not break a 60_000 ms run.
 
-Correct 64-point span is 3780000 ms (63 minutes). `gap_bounds` sets `windowStartTimestamp` to `windowEnd - 64 min`.
+Envelope `contractVersion` is `model-window-64x6-v1`. Correct 64-point span is 3780000 ms (63 minutes). `gap_bounds` sets `windowStartTimestamp` to `windowEnd - 64 min`.
 
 | fixture | item | symbol | state | expected status | expected reason | schema-valid |
 |---|---|---|---|---|---|---|
 | ready | 0 | BTCUSDT | READY | OK |  | yes |
 | warmup | 0 | BTCUSDT | WARMUP | NO_SIGNAL | WARMUP | yes |
 | not_ready | 0 | BTCUSDT | NOT_READY | NO_SIGNAL | NOT_READY | yes |
+| unclosed_bar | 0 | BTCUSDT | READY | NO_SIGNAL | UNCLOSED_BAR | yes |
 | stale | 0 | BTCUSDT | READY | NO_SIGNAL | STALE | yes |
 | gap_point_count | 0 | BTCUSDT | READY | NO_SIGNAL | GAP | yes |
 | gap_bounds | 0 | BTCUSDT | READY | NO_SIGNAL | GAP | yes |

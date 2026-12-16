@@ -1,4 +1,7 @@
-"""Stdlib HTTP front of the mock receiver: ``POST /results``, ``GET /received``, ``GET /health``."""
+"""Stdlib HTTP front of the mock receiver: ``POST /results``, ``GET /received``, ``GET /health``.
+
+``GET /health`` answers JSON with the receiver version and the accepted contract versions.
+"""
 
 from __future__ import annotations
 
@@ -13,7 +16,9 @@ from receiver import MAX_BODY_BYTES, Receiver
 LOGGER = logging.getLogger(__name__)
 
 DEFAULT_PORT = 9000
-DEFAULT_SCHEMA = "/app/contracts/ms-result.v1.schema.json"
+DEFAULT_SCHEMAS = (
+    "/app/contracts/ms-result.v1.schema.json,/app/contracts/mifi-signal.v0.schema.json"
+)
 DEFAULT_JOURNAL = "/data/journal.jsonl"
 
 
@@ -36,7 +41,7 @@ def make_handler(receiver: Receiver) -> type[BaseHTTPRequestHandler]:
 
         def do_GET(self) -> None:
             if self.path == "/health":
-                self._send(200, b"ok", "text/plain; charset=utf-8")
+                self._json(200, receiver.health())
             elif self.path == "/received":
                 self._json(200, receiver.received())
             else:
@@ -65,8 +70,9 @@ def main() -> None:
     """Bind the mock receiver and serve until interrupted."""
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     port = int(os.environ.get("PORT", str(DEFAULT_PORT)))
+    schemas = os.environ.get("MOCK_RECEIVER_SCHEMA", DEFAULT_SCHEMAS)
     receiver = Receiver.from_schema_file(
-        Path(os.environ.get("MOCK_RECEIVER_SCHEMA", DEFAULT_SCHEMA)),
+        [Path(part.strip()) for part in schemas.split(",") if part.strip()],
         Path(os.environ.get("MOCK_RECEIVER_JOURNAL", DEFAULT_JOURNAL)),
         token=os.environ.get("MOCK_RECEIVER_TOKEN"),
     )

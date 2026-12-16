@@ -108,6 +108,7 @@ def test_reason_codes_exact_and_ordered() -> None:
         "INVALID_VALUES",
         "UNKNOWN_SYMBOL",
         "GAP",
+        "UNCLOSED_BAR",
         "STALE",
         "DUPLICATE",
         "MODEL_UNAVAILABLE",

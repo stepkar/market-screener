@@ -17,8 +17,8 @@ from ms_trend.service.clock import FixedClock
 from ms_trend.service.validator import WindowValidator
 
 FIXTURES = Path(__file__).resolve().parents[3] / "fixtures" / "windows"
-GEN = dt.datetime(2026, 1, 1, 3, 29, tzinfo=dt.UTC)
-NOW = dt.datetime(2026, 1, 1, 3, 29, tzinfo=dt.UTC)
+GEN = dt.datetime(2026, 1, 1, 1, 23, tzinfo=dt.UTC)
+NOW = dt.datetime(2026, 1, 1, 1, 23, tzinfo=dt.UTC)
 
 
 def _ready() -> dict[str, Any]:
@@ -38,7 +38,8 @@ def test_array_properties() -> None:
     assert win.array[0, 1] == item["features"][0][1]
     assert win.array[-1, 4] == item["features"][-1][4]
     assert win.meta.symbol == "BTCUSDT"
-    assert win.meta.point_count == 64
+    assert win.meta.points_collected == 64
+    assert win.meta.expected_points == 64
     assert win.meta.window_end_ts_ms == item["windowEndTimestamp"]
     assert win.meta.window_start_ts_ms == item["windowStartTimestamp"]
     assert win.meta.generated_at == GEN
@@ -81,14 +82,14 @@ def test_adapter_defensive_errors(mutate: Any) -> None:
 
 def test_ok_verdict_carries_window_rejected_does_not() -> None:
     validator = WindowValidator(
-        allowed_symbols={"BTCUSDT"}, max_staleness_s=120, clock=FixedClock(NOW)
+        allowed_symbols={"BTCUSDT"}, max_staleness_s=900, clock=FixedClock(NOW)
     )
     good = validator.validate_envelope(_ready()).verdicts[0]
     assert good.ok
     assert good.window is not None
     assert good.window.array.shape == (64, 6)
     bad_payload = _ready()
-    bad_payload["items"][0]["pointCount"] = 63
+    bad_payload["items"][0]["pointsCollected"] = 63
     bad = validator.validate_envelope(bad_payload).verdicts[0]
     assert not bad.ok
     assert bad.window is None
