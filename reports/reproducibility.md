@@ -1,6 +1,6 @@
 # Reproducibility protocol (clean-room, S4.8)
 
-Procedure (fresh clone, Docker >= 24 with buildx, Docker memory >= 32 GB for the real-data run):
+Procedure (fresh clone, Docker >= 24 with buildx, Docker memory >= 12 GB for the real-data run):
 
 1. `git clone <repo> && cd <repo>`; raw data goes to `data/marketscreener-2026-10-v1/` (read-only mount, never copied into an image).
 2. `cp deployment/.env.example deployment/.env`
