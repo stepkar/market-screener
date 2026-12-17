@@ -13,7 +13,13 @@ htmlcov/
 temp/
 
 /data/
-/artifacts/
+/artifacts/*
+!/artifacts/registry.json
+!/artifacts/direction_state/
+/artifacts/direction_state/*
+!/artifacts/direction_state/1m/
+/artifacts/direction_state/1m/*
+!/artifacts/direction_state/1m/ds-1m-20261214-b4f13d2e/
 mlruns/
 optuna.db
 /runs/

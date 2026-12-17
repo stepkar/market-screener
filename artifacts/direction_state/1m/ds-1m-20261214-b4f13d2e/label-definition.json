@@ -1,0 +1,40 @@
+{
+  "availability_lag_bars": 17,
+  "class_distribution": {},
+  "classes": {
+    "-1": "SELL_HOLD",
+    "0": "NEUTRAL",
+    "1": "BUY_HOLD"
+  },
+  "code_version": "218c1ea6db0ca617a1c32ba04a69fc74d9feb283",
+  "event_ts_rule": "event_ts = timestamp = open time of bar t (bar closes at ts + 60000 ms)",
+  "excluded_counts": {},
+  "formula": "p_j = ln(C[t+j]/C[t]), j=1..H; r_t = p_H; sigma_t = std_ddof0 of the W_vol 1-bar log-returns i=t-W_vol+1..t (W_vol+1 closes); delta_t = max(k*sigma_t*sqrt(H), delta_min_bps/1e4); BUY_HOLD: r_t >= delta_t and #{p_j>0}/H >= rho and min_j p_j >= -alpha*delta_t; SELL_HOLD: r_t <= -delta_t and #{p_j<0}/H >= rho and max_j p_j <= alpha*delta_t; else NEUTRAL. Duration filter: BUY/SELL series shorter than m become NEUTRAL; <NA> breaks a series, a short series next to <NA> or a segment edge is <NA>/duration_censored. Everything inside one (symbol, segment_id).",
+  "horizon_bars": 15,
+  "label_available_offset_ms": 1080000,
+  "label_available_ts_rule": "label_available_ts = timestamp + (H + m) * 60000 ms = close of bar t+H+m-1",
+  "label_version": "v2",
+  "params": {
+    "alpha": 0.5,
+    "delta_min_bps": 5.0,
+    "horizon": 15,
+    "k": 0.5,
+    "kind": "direction_state",
+    "label_version": "v2",
+    "min_duration": 3,
+    "rho": 0.6,
+    "vol_window": 60
+  },
+  "params_hash": "6e564598b4c7a72e423e7667aaec736e3513a513b9c5c283b28bc767365eecdd",
+  "purge_bars": 17,
+  "signal_barrier_used": false,
+  "task": "direction_state",
+  "timeframe": "1m",
+  "undefined_reasons": [
+    "vol_warmup",
+    "tail_no_future",
+    "gap_in_horizon",
+    "stale_in_horizon",
+    "duration_censored"
+  ]
+}

@@ -1,0 +1,6 @@
+{
+  "k": 3,
+  "n_confirm": 1,
+  "smoothing": "ema",
+  "tau_conf": 0.4
+}
