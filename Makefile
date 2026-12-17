@@ -1,4 +1,4 @@
-.PHONY: help up demo down docker-train docker-buildx package-artifact install-artifact model-card install install-train install-research format lint typecheck test test-all check check-all serve docker-build docker-up docker-down serve-fixture clean reproduce-part1 reproduce-part2 reproduce-part3 reproduce-part4 reproduce-part5 e2e perf contracts export-requirements fixtures-raw fixtures-windows data-manifest data-audit data-clean data-universe data-verify-shipped labels-build label-sensitivity features-build web web-data
+.PHONY: help up demo down docker-train docker-buildx package-artifact install-artifact model-card install install-train install-research format lint typecheck test test-all check check-all serve docker-build docker-up docker-down serve-fixture clean reproduce-part1 reproduce-part2 reproduce-part3 reproduce-part4 reproduce-part5 e2e perf contracts export-requirements fixtures-raw fixtures-windows data-manifest data-audit data-clean data-universe data-verify-shipped labels-build label-sensitivity features-build web web-data paper-trade
 
 .DEFAULT_GOAL := help
 
@@ -149,6 +149,9 @@ features-build: ## Build data/features/1m/<version> and its manifests from data/
 
 model-card: ## Rebuild reports/model-card.md from the saved final evaluation.json (no evaluation, no test access, no writes to runs/)
 	uv run python -m ms_trend.reports
+
+paper-trade: ## Offline paper trading of saved predictions -> reports/paper-trading.md (PART=val|test; val by default)
+	uv run ms-trend research paper-trade --part $(or $(PART),val)
 
 export-requirements: ## Export requirements.txt, requirements-train.txt and requirements-build.txt (hatchling, hashed)
 	uv export --frozen --no-dev --no-emit-project -o requirements.txt

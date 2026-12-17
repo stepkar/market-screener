@@ -32,6 +32,7 @@ from ms_trend.research.model_zoo import (
     ModelZooRequest,
     run_model_zoo,
 )
+from ms_trend.research.paper_trade import PaperTradeRequest, run_paper_trade
 from ms_trend.workflow import DataPaths
 
 research_app = typer.Typer(no_args_is_help=True, add_completion=False, help="Train-only research.")
@@ -337,3 +338,46 @@ def error_analysis(  # noqa: PLR0913, PLR0917  # one CLI option per parameter
         f"OK val {analysis['val']['rows_scored']} rows, {len(analysis['figure_links'])} figures "
         f"-> {out}, {out_json}"
     )
+
+
+@research_app.command("paper-trade")
+def paper_trade(  # noqa: PLR0913, PLR0917  # one CLI option per parameter
+    part: Annotated[str, typer.Option(help="Part to replay: val or test (as in the config).")] = (
+        "val"
+    ),
+    config: Annotated[Path, typer.Option(help="Frozen paper trading rules.")] = Path(
+        "configs/paper_trade.yaml"
+    ),
+    predictions: Annotated[
+        Path | None, typer.Option(help="Saved predictions parquet (default: the config's).")
+    ] = None,
+    clean_dir: Annotated[Path, typer.Option(help="clean-v1 directory.")] = Path(
+        "data/interim/clean/v1"
+    ),
+    out: Annotated[Path, typer.Option(help="Markdown report.")] = Path("reports/paper-trading.md"),
+    out_json: Annotated[Path, typer.Option(help="Report JSON (source of the text).")] = Path(
+        "reports/paper-trading.json"
+    ),
+    figures_dir: Annotated[Path, typer.Option(help="PNG directory.")] = Path(
+        "reports/figures/paper-trading"
+    ),
+    rule_based: Annotated[bool, typer.Option(help="Also replay the rule-based baseline.")] = True,
+) -> None:
+    """Offline paper trading of saved predictions (no evaluate call, no test access journal)."""
+    try:
+        report = run_paper_trade(
+            PaperTradeRequest(
+                config=config,
+                part=part,
+                clean_dir=clean_dir,
+                out_json=out_json,
+                out_md=out,
+                figures_dir=figures_dir,
+                predictions=predictions,
+                rule_based=rule_based,
+            )
+        )
+    except (MarketScreenerError, ValueError, OSError) as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from exc
+    typer.echo(f"OK {part}: {report['parts'][part]['bars']} bars -> {out}, {out_json}")

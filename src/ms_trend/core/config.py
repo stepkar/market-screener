@@ -290,6 +290,63 @@ class DecisionConfig(FrozenModel):
         return value
 
 
+class PaperTradePart(FrozenModel):
+    """One replayed period of the paper trading: UTC window ``[start, end)`` and its predictions."""
+
+    start: dt.datetime
+    end: dt.datetime
+    predictions: Path
+
+    @model_validator(mode="after")
+    def _window(self) -> Self:
+        if self.start.tzinfo is None or self.end.tzinfo is None:
+            msg = "start and end must be timezone-aware UTC"
+            raise ValueError(msg)
+        if self.start >= self.end:
+            msg = "start must be earlier than end"
+            raise ValueError(msg)
+        return self
+
+
+class PaperTradeConfig(FrozenModel):
+    """Frozen rules of the offline paper trading (``configs/paper_trade.yaml``)."""
+
+    fee_bps: Annotated[float, Field(ge=0.0)] = 5.5
+    slippage_bps: Annotated[float, Field(ge=0.0)] = 2.0
+    cost_grid_bps: tuple[Annotated[float, Field(ge=0.0)], ...] = (0.0, 2.0, 5.5, 7.5, 15.0)
+    entry_delay_bars: tuple[Annotated[int, Field(ge=0)], ...] = (0, 5)
+    equity_step_min: Annotated[int, Field(ge=1)] = 5
+    n_boot: Annotated[int, Field(ge=1)] = 2000
+    alpha: Annotated[float, Field(gt=0.0, lt=1.0)] = 0.05
+    seed: int = 42
+    include_rule_based: bool = True
+    labeler_config: Path = Path("configs/labels/direction_state/1m.yaml")
+    parts: dict[str, PaperTradePart]
+
+    @property
+    def default_cost_bps(self) -> float:
+        """Total cost per side of the main rows: fee plus slippage."""
+        return self.fee_bps + self.slippage_bps
+
+    @model_validator(mode="after")
+    def _consistent(self) -> Self:
+        if self.default_cost_bps not in self.cost_grid_bps:
+            msg = "fee_bps + slippage_bps must be one of cost_grid_bps"
+            raise ValueError(msg)
+        if not self.entry_delay_bars or len(set(self.entry_delay_bars)) != len(
+            self.entry_delay_bars
+        ):
+            msg = "entry_delay_bars must be non-empty and unique (the first one is the main row)"
+            raise ValueError(msg)
+        if len(set(self.cost_grid_bps)) != len(self.cost_grid_bps):
+            msg = "cost_grid_bps must be unique"
+            raise ValueError(msg)
+        if not self.parts:
+            msg = "parts must not be empty"
+            raise ValueError(msg)
+        return self
+
+
 def load_symbols_file(path: Path) -> tuple[str, ...]:
     """Instrument names from a universe file.
 
@@ -536,5 +593,6 @@ CONFIG_SCHEMAS: Final[Mapping[str, type[BaseModel]]] = {
     "postprocess/*.yaml": PostprocessConfig,
     "models/*.yaml": TaskConfig,
     "decision.yaml": DecisionConfig,
+    "paper_trade.yaml": PaperTradeConfig,
 }
 """Glob pattern (relative to ``configs/``) -> schema of every YAML in the repository."""
