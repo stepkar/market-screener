@@ -40,6 +40,21 @@ Pass criteria (`reproduce-check.json`, computed by `ms-trend reproduce part1`): 
 | `docker run ms-trend-train` (default command, fixtures chain, no data mounted) | `OK reproduce part1: 13 steps` |
 | Hash-tampered package | install refused (`sha256 mismatch`), nothing written |
 
-## Not run
+## Real-data clean-room run (2026-12-17)
 
-The real-data clean-room (`make docker-train` on 8.2M rows from a fresh clone) was not run in this session: it needs a long, memory-heavy retrain. Run steps 1-5 above and append the time and the content of `build/train-out/reproduce-check.json` here.
+| Item | Value |
+|---|---|
+| Source | fresh `git clone` of gitverse `main` at `6627433` into `/tmp/ms-clean`; only `MS_RAW_HOST_DIR` set in `deployment/.env` (absolute path, mounted `:ro`) |
+| Host | Apple M5 (128 GB), OrbStack, linux/arm64 containers, Docker memory limit 25 GB |
+| `ms-trend-train:6627433` | image id `sha256:9175d5133efe556b1f9f1e6fcb68b31cc1e0d589a437b896cd45b138bdcc997f` |
+| `ms-trend-service:6627433` | image id `sha256:0ece2b56f43f4193085c2355766db0be1111b7834dedd8de5bb2fe7559a64133` |
+| `ms-mock-receiver:2.0` | image id `sha256:9d784cd36ba9a1042731d9003b9e0b4eb6713f7360d5b509c69fb79f78bf4767` |
+| `make docker-train` wall time | 5 min 57 s (image build included), 13 steps |
+| Peak memory | 7.87 GiB (8 446 230 528 bytes, `/usr/bin/time -l make reproduce-part1 WORKDIR=...` on the host, same pipeline) |
+| `reproduce-check.json` | `pass: true`. same: dataset-manifest, clean-v1, universe-v1, labels v2 manifest, label-definition, feature schema hash; info: features-1m-v2 manifest differs (`code_version` is `unknown` without `.git` in the image; `params_hash` now includes `rd_mask_hours: 24`, a field added after the committed manifest; one of the feature files, `AMC.parquet`, has a different sha256, the rest are equal), full feature schema same |
+| Rebuilt model | `ds-1m-20261217-cabb52be`, 661 trees, `model.lgb.txt` sha256 `e7de36d64713…` = active `ds-1m-20261214-b4f13d2e` (bit-identical on arm64) |
+| Val macro-F1 | raw 0.340514 (reference 0.340514, tolerance 0.002); after postprocess 0.3995; majority 0.2704, stratified 0.3339, rule-based 0.3252 |
+| Contour on the rebuilt artifact | `MS_ARTIFACTS_HOST=../build/train-out/artifacts make demo`: received 9, duplicates 0, conflicts 0, rejected 0; 4 `OK/SELL_HOLD`, 5 `NO_SIGNAL`; source side `duplicates=2` (repeated windows suppressed by idempotency) |
+| Package for delivery | `dist/ds-1m-20261214-b4f13d2e.tar.gz`, sha256 `17e05b22947c6851f09bf9b449d685a26505438a7ad5e87a144b1a4cb8153c52` (unchanged) |
+
+The test part was not read: `reproduce part1` evaluates on val only; `reports/test-access-log.json` is untouched.

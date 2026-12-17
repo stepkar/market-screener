@@ -96,7 +96,7 @@ curl -s -w ' %{http_code}\n' localhost:8000/ready # {"ready":true,"reasons":[]} 
 make demo        # контур на реальной модели: up, проигрыш contour.jsonl, сводка получателя
 make up          # только mock-receiver + service (detached, ждёт healthy)
 make down        # остановить все профили
-make docker-train   # clean-room части 1 в Dockerfile.train: всё пишется в build/train-out, итог в reproduce-check.json (сырые данные read-only, Docker >= 32 GB RAM)
+make docker-train   # clean-room части 1 в Dockerfile.train: всё пишется в build/train-out, итог в reproduce-check.json (сырые данные read-only, Docker >= 12 GB RAM)
 ```
 
 Вручную:

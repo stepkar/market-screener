@@ -1,4 +1,4 @@
-.PHONY: help up demo down docker-train docker-buildx package-artifact install-artifact model-card install install-train install-research format lint typecheck test test-all check check-all serve docker-build docker-up docker-down serve-fixture clean reproduce-part1 reproduce-part2 reproduce-part3 reproduce-part4 reproduce-part5 e2e perf contracts export-requirements fixtures-raw fixtures-windows data-manifest data-audit data-clean data-universe data-verify-shipped labels-build label-sensitivity features-build
+.PHONY: help up demo down docker-train docker-buildx package-artifact install-artifact model-card install install-train install-research format lint typecheck test test-all check check-all serve docker-build docker-up docker-down serve-fixture clean reproduce-part1 reproduce-part2 reproduce-part3 reproduce-part4 reproduce-part5 e2e perf contracts export-requirements fixtures-raw fixtures-windows data-manifest data-audit data-clean data-universe data-verify-shipped labels-build label-sensitivity features-build web web-data
 
 .DEFAULT_GOAL := help
 
@@ -154,6 +154,14 @@ export-requirements: ## Export requirements.txt, requirements-train.txt and requ
 	uv export --frozen --no-dev --no-emit-project -o requirements.txt
 	uv export --frozen --no-dev --no-emit-project --extra train -o requirements-train.txt
 	printf 'hatchling==$(HATCHLING_VERSION)\n' | uv pip compile - --generate-hashes --universal --python-version 3.12 -q -o requirements-build.txt
+
+web-data: ## Export real reports, candles and fixtures JSON into web/public/data/
+	uv run python web/export_data.py
+
+web: ## Run the local presentation dashboard (http://127.0.0.1:5173; start `make up` for live Screens 6-7)
+	@test -f web/public/data/overview.json || $(MAKE) web-data
+	@test -d web/node_modules || (cd web && npm install)
+	cd web && npm run dev
 
 clean: ## Remove caches and build artifacts
 	rm -rf .pytest_cache .mypy_cache .ruff_cache .coverage htmlcov dist build

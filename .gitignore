@@ -29,3 +29,5 @@ optuna.db
 /ablation.log
 *.code-workspace
 /reports/dev/
+web/node_modules/
+web/dist/

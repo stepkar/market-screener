@@ -1,0 +1,136 @@
+import { useEffect, useState } from "react";
+import { useDashboardData, useServiceStatus } from "./hooks/useDashboardData";
+import { OverviewScreen } from "./screens/OverviewScreen";
+import { DataScreen } from "./screens/DataScreen";
+import { LabelingScreen } from "./screens/LabelingScreen";
+import { ValidationScreen } from "./screens/ValidationScreen";
+import { ResultsScreen } from "./screens/ResultsScreen";
+import { LiveServiceScreen } from "./screens/LiveServiceScreen";
+import { ContourScreen } from "./screens/ContourScreen";
+import { ReproducibilityScreen } from "./screens/ReproducibilityScreen";
+import type { ScreenId } from "./types/data";
+
+const TABS: { id: ScreenId; num: string; label: string }[] = [
+  { id: "overview", num: "1", label: "Обзор" },
+  { id: "data", num: "2", label: "Данные" },
+  { id: "labeling", num: "3", label: "Разметка" },
+  { id: "validation", num: "4", label: "Валидация" },
+  { id: "results", num: "5", label: "Результаты" },
+  { id: "live", num: "6", label: "Живой сервис" },
+  { id: "contour", num: "7", label: "Контур доставки" },
+  { id: "repro", num: "8", label: "Воспроизводимость" },
+];
+
+export default function App() {
+  const [screen, setScreen] = useState<ScreenId>("overview");
+  const [lastValidPayload, setLastValidPayload] = useState<Record<string, unknown> | null>(null);
+  const { data, error } = useDashboardData();
+  const { status, refresh } = useServiceStatus(10_000);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      const idx = TABS.findIndex((t) => t.id === screen);
+      if (e.key === "ArrowRight" && idx < TABS.length - 1) {
+        setScreen(TABS[idx + 1].id);
+      } else if (e.key === "ArrowLeft" && idx > 0) {
+        setScreen(TABS[idx - 1].id);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [screen]);
+
+  return (
+    <div className="app-shell">
+      <header className="top-header">
+        <div className="top-bar">
+          <div className="brand">
+            <div className="brand-mark">MS</div>
+            <div>
+              <div className="brand-title">Market Screener · Стенд защиты</div>
+              <div className="brand-sub">direction_state / 1m · {data?.overview.model_version ?? "ds-1m-20261214-b4f13d2e"}</div>
+            </div>
+          </div>
+
+          <div className="status-pills">
+            <span className={`pill ${status.apiOnline ? "ok" : "err"}`}>
+              <span className="dot" />
+              API :8000 {status.apiOnline ? "OK" : "OFF"}
+            </span>
+            <span className={`pill ${status.ready ? "ok" : status.apiOnline ? "warn" : ""}`}>
+              <span className="dot" />
+              /ready {status.ready ? "200" : status.apiOnline ? "503" : "—"}
+            </span>
+            <span className={`pill ${status.rxOnline ? "info" : ""}`}>
+              <span className="dot" />
+              RX :9000 {status.rxOnline ? `${status.rxCount ?? 0} (dup ${status.rxDuplicates ?? 0})` : "OFF"}
+            </span>
+          </div>
+        </div>
+
+        <nav className="nav-tabs" aria-label="Экраны стенда">
+          {TABS.map((t) => (
+            <button
+              key={t.id}
+              className={`nav-tab ${screen === t.id ? "active" : ""}`}
+              onClick={() => setScreen(t.id)}
+            >
+              <span className="nav-num">{t.num}</span>
+              <span>{t.label}</span>
+            </button>
+          ))}
+          <span className="kbd-hint">← / → переключение</span>
+        </nav>
+      </header>
+
+      <main className="main-content">
+        {error && (
+          <div className="banner banner-warn">
+            <span>
+              Ошибка загрузки данных стенда: <span className="mono">{error}</span>. Выполните{" "}
+              <span className="mono">make web-data</span> в корне проекта.
+            </span>
+          </div>
+        )}
+
+        {!data && !error && (
+          <div className="card">
+            <span className="muted mono">Загрузка реальных данных из /data/*.json...</span>
+          </div>
+        )}
+
+        {data && screen === "overview" && (
+          <OverviewScreen data={data.overview} status={status} onNavigate={setScreen} />
+        )}
+        {data && screen === "data" && <DataScreen data={data.audit} />}
+        {data && screen === "labeling" && <LabelingScreen data={data.labeling} />}
+        {data && screen === "validation" && <ValidationScreen data={data.ml} />}
+        {data && screen === "results" && (
+          <ResultsScreen data={data.results} testCandles={data.testCandles} />
+        )}
+        {data && screen === "live" && (
+          <LiveServiceScreen
+            testCandles={data.testCandles}
+            fixtures={data.fixtures}
+            status={status}
+            lastValidPayload={lastValidPayload}
+            onValidSent={setLastValidPayload}
+            onRefreshStatus={refresh}
+          />
+        )}
+        {data && screen === "contour" && (
+          <ContourScreen
+            status={status}
+            lastValidPayload={lastValidPayload}
+            testCandles={data.testCandles}
+            onValidSent={setLastValidPayload}
+            onRefreshStatus={refresh}
+          />
+        )}
+        {data && screen === "repro" && <ReproducibilityScreen onNavigate={setScreen} />}
+      </main>
+    </div>
+  );
+}

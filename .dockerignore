@@ -20,5 +20,6 @@ runs
 state
 .e2e
 temp
+web
 .env
 **/.env
