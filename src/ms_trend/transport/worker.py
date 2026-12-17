@@ -28,7 +28,10 @@ Decisions:
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
+import re
+import signal
 import threading
 import time
 from contextlib import asynccontextmanager
@@ -42,23 +45,32 @@ from ms_trend.core.config import ServiceSettings
 from ms_trend.core.errors import ConfigError, MarketScreenerError, PublishError
 from ms_trend.core.types import ResultStatus
 from ms_trend.service.app import build_pipeline, create_app, model_problems
-from ms_trend.service.clock import ReplayClock
+from ms_trend.service.clock import ReplayClock, SystemClock
 from ms_trend.service.contract import MsResult
+from ms_trend.service.logging_json import install_service_logging
 from ms_trend.service.metrics import ServiceMetrics
 from ms_trend.service.state import StateStore
 from ms_trend.transport.outbox import Outbox, OutboxItem, delivery_key, outbox_path
 from ms_trend.transport.publishers import ResultPublisher, build_publisher
+from ms_trend.transport.recorder import PollRecorder
 from ms_trend.transport.retry import FatalPublishError, RetryExhaustedError
-from ms_trend.transport.sources import ApiSource, FixtureSource, stream_start
+from ms_trend.transport.sources import (
+    ApiSource,
+    ApiSourceConfig,
+    FixtureSource,
+    stream_start,
+)
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Callable
+    from collections.abc import AsyncIterator, Callable, Iterator
     from pathlib import Path
+    from types import FrameType
 
+    import httpx
     from fastapi import FastAPI
 
     from ms_trend.core.protocols import Clock
-    from ms_trend.service.pipeline import Pipeline
+    from ms_trend.service.pipeline import Pipeline, PipelineOutcome
     from ms_trend.transport.sources import WindowSource
 
 _log = logging.getLogger(__name__)
@@ -67,6 +79,9 @@ FLUSH_LIMIT: Final = 1000
 MAX_FATAL_ATTEMPTS: Final = 3
 FLUSH_INTERVAL_S: Final = 5.0
 _IDLE_S: Final = 1.0
+_BAR_MS: Final = 60_000
+_SAFE_SYMBOL: Final = re.compile(r"^[A-Za-z0-9._-]{1,32}$")
+_SAFE_STATE: Final = re.compile(r"^[A-Z_]{1,16}$")
 __all__ = [
     "FlushReport",
     "OutboxDispatcher",
@@ -264,17 +279,19 @@ def run_worker(  # noqa: PLR0913 # explicit wiring of collaborators
     should_stop: Callable[[], bool] | None = None,
     sleep: Callable[[float], None] = time.sleep,
     idle_s: float = _IDLE_S,
+    on_outcome: Callable[[str, PipelineOutcome], None] | None = None,
 ) -> WorkerCounters:
     """Feed every source line to the pipeline and every publishable result to the dispatcher.
 
     ``once`` makes a single pass; otherwise the source is replayed until ``should_stop`` returns
     true (checked after each pass, with ``idle_s`` between passes). A pipeline exception is logged
-    and counted, the loop goes on; an outbox storage error propagates.
+    and counted, the loop goes on; an outbox storage error propagates. ``on_outcome(raw, outcome)``
+    sees every processed line (observability hook; it must not raise).
     """
     counters = WorkerCounters()
     while True:
         for raw in source.read():
-            _process_line(raw, pipeline, dispatcher, counters)
+            _process_line(raw, pipeline, dispatcher, counters, on_outcome)
         report = dispatcher.flush()
         counters.sent += report.sent
         counters.failed += report.failed
@@ -286,7 +303,11 @@ def run_worker(  # noqa: PLR0913 # explicit wiring of collaborators
 
 
 def _process_line(
-    raw: str, pipeline: Pipeline, dispatcher: OutboxDispatcher, counters: WorkerCounters
+    raw: str,
+    pipeline: Pipeline,
+    dispatcher: OutboxDispatcher,
+    counters: WorkerCounters,
+    on_outcome: Callable[[str, PipelineOutcome], None] | None = None,
 ) -> None:
     counters.lines += 1
     try:
@@ -295,6 +316,8 @@ def _process_line(
         counters.pipeline_failures += 1
         _log.error("worker.pipeline_failure exc=%s", type(exc).__name__)
         return
+    if on_outcome is not None:
+        on_outcome(raw, outcome)
     if not outcome.items:
         counters.no_signal += 1
         return
@@ -309,21 +332,43 @@ def _process_line(
             dispatcher.enqueue(item.result)
 
 
-def run_source(settings: ServiceSettings, stream: Path, *, once: bool = True) -> WorkerCounters:
+def run_source(  # noqa: PLR0913 # explicit wiring, injectable for tests
+    settings: ServiceSettings,
+    stream: Path,
+    *,
+    once: bool = True,
+    should_stop: Callable[[], bool] | None = None,
+    sleep: Callable[[float], None] | None = None,
+    client: httpx.Client | None = None,
+) -> WorkerCounters:
     """Run the worker for ``settings.source``: state store, pipeline, outbox and publisher.
 
-    Raises :class:`ConfigError` for a missing stream or when no model is usable, and
-    ``NotImplementedError`` for the ``api`` source (stub until the contract is issued).
+    ``fixture`` replays ``stream`` on a :class:`ReplayClock`. ``api`` polls ``MS_SOURCE_URL``
+    on the wall clock (:class:`SystemClock`) every ``MS_SOURCE_POLL_S`` seconds and records each
+    response; with ``once=False`` it runs until SIGTERM/SIGINT (or ``should_stop``). Raises
+    :class:`ConfigError` for a missing stream, bad API settings, rejected credentials, or when no
+    model is usable. ``sleep``/``client`` are test hooks for the api source.
     """
     if settings.source == "api":
-        ApiSource(settings.source_url, settings.source_token).read()
-        msg = "api source is not available"
-        raise NotImplementedError(msg)
+        return _run_api(settings, once, should_stop, sleep, client)
     if not stream.is_file():
         msg = f"stream file not found: {stream}"
         raise ConfigError(msg)
     clock = ReplayClock(stream_start(stream))
-    source = FixtureSource(stream, clock)
+    return _run_pipeline(settings, clock, FixtureSource(stream, clock), once=once)
+
+
+def _run_pipeline(  # noqa: PLR0913 # shared wiring of both source branches
+    settings: ServiceSettings,
+    clock: Clock,
+    source: WindowSource,
+    *,
+    once: bool,
+    should_stop: Callable[[], bool] | None = None,
+    sleep: Callable[[float], None] = time.sleep,
+    idle_s: float = _IDLE_S,
+    on_outcome: Callable[[str, PipelineOutcome], None] | None = None,
+) -> WorkerCounters:
     settings.state_db.parent.mkdir(parents=True, exist_ok=True)
     with StateStore(settings.state_db) as store:
         pipeline = build_pipeline(settings, store, clock)
@@ -337,9 +382,166 @@ def run_source(settings: ServiceSettings, stream: Path, *, once: bool = True) ->
         try:
             dispatcher.reconcile(store)
             dispatcher.flush_on_start()
-            return run_worker(source, pipeline, dispatcher, once=once)
+            return run_worker(
+                source,
+                pipeline,
+                dispatcher,
+                once=once,
+                should_stop=should_stop,
+                sleep=sleep,
+                idle_s=idle_s,
+                on_outcome=on_outcome,
+            )
         finally:
             dispatcher.close()
+
+
+def _run_api(
+    settings: ServiceSettings,
+    once: bool,  # private helper of run_source
+    should_stop: Callable[[], bool] | None,
+    sleep: Callable[[float], None] | None,
+    client: httpx.Client | None,
+) -> WorkerCounters:
+    config = ApiSourceConfig.from_settings(settings)
+    install_service_logging(settings.log_level, settings.log_format, _source_secrets(settings))
+    recorder = (
+        None if settings.source_record_dir is None else PollRecorder(settings.source_record_dir)
+    )
+    clock = SystemClock()
+    stop = threading.Event()
+
+    def interruptible_sleep(seconds: float) -> None:
+        stop.wait(seconds)  # returns early on SIGTERM
+
+    wait = sleep if sleep is not None else interruptible_sleep
+    source = ApiSource(
+        config,
+        client=client,
+        clock=clock,
+        sleep=wait,
+        recorder=recorder,
+        should_stop=stop.is_set,
+    )
+    guarded = _Stoppable(source, stop, should_stop)
+    log_window = _window_logger(source)
+    with _stop_on_signals(stop, enabled=not once and should_stop is None):
+        try:
+            return _run_pipeline(
+                settings,
+                clock,
+                guarded,
+                once=once,
+                should_stop=guarded.stopped,
+                sleep=wait,
+                idle_s=settings.source_poll_s,
+                on_outcome=log_window,
+            )
+        finally:
+            source.close()
+
+
+class _Stoppable:
+    """Source wrapper: after a stop request ``read`` yields nothing (no poll after SIGTERM)."""
+
+    def __init__(
+        self, source: ApiSource, stop: threading.Event, should_stop: Callable[[], bool] | None
+    ) -> None:
+        self._source = source
+        self._stop = stop
+        self._external = should_stop
+
+    def stopped(self) -> bool:
+        return self._stop.is_set() or (self._external is not None and self._external())
+
+    def read(self) -> Iterator[str]:
+        if self._stop.is_set():
+            return iter(())
+        return self._source.read()
+
+    def __iter__(self) -> Iterator[str]:
+        return self.read()
+
+
+class _stop_on_signals:  # noqa: N801 # context manager used like a function
+    """Set ``stop`` on SIGTERM/SIGINT while active (main thread only); restores the handlers."""
+
+    def __init__(self, stop: threading.Event, *, enabled: bool) -> None:
+        self._stop = stop
+        self._enabled = enabled and threading.current_thread() is threading.main_thread()
+        self._previous: dict[int, object] = {}
+
+    def _handler(self, _signum: int, _frame: FrameType | None) -> None:
+        self._stop.set()
+
+    def __enter__(self) -> None:
+        if self._enabled:
+            for signum in (signal.SIGTERM, signal.SIGINT):
+                self._previous[signum] = signal.signal(signum, self._handler)
+
+    def __exit__(self, *_exc: object) -> None:
+        for signum, previous in self._previous.items():
+            # ``None`` = handler not installed from Python; the default action is the closest
+            signal.signal(signum, signal.SIG_DFL if previous is None else previous)  # type: ignore[arg-type]
+
+
+def _source_secrets(settings: ServiceSettings) -> tuple[str, ...]:
+    values = [
+        secret.get_secret_value()
+        for secret in (settings.source_token, settings.source_password, settings.publisher_token)
+        if secret is not None
+    ]
+    return tuple(sorted({value for value in values if value}, key=len, reverse=True))
+
+
+def _window_logger(source: ApiSource) -> Callable[[str, PipelineOutcome], None]:
+    """Hook that logs ``api.window`` per item: age from close = receive - windowEnd - 60 s."""
+
+    def log(raw: str, outcome: PipelineOutcome) -> None:
+        receive_ts = source.last_receive_ts_ms
+        if outcome.envelope_reason is not None:
+            _log.warning(
+                "api.envelope_rejected",
+                extra={"event": "api.envelope_rejected", "reason": outcome.envelope_reason.value},
+            )
+            return
+        raw_items = _raw_items(raw)
+        for item in outcome.items:
+            raw_item = raw_items[item.item_index] if item.item_index < len(raw_items) else {}
+            end = raw_item.get("windowEndTimestamp")
+            state = raw_item.get("state")
+            symbol = raw_item.get("symbol")
+            end_ms = end if isinstance(end, int) and not isinstance(end, bool) else None
+            age = None if end_ms is None or receive_ts is None else receive_ts - end_ms - _BAR_MS
+            _log.info(
+                "api.window",
+                extra={
+                    "event": "api.window",
+                    "symbol": symbol
+                    if isinstance(symbol, str) and _SAFE_SYMBOL.match(symbol)
+                    else "?",
+                    "window_end_ts": end_ms,
+                    "age_from_close_ms": age,
+                    "item_state": state
+                    if isinstance(state, str) and _SAFE_STATE.match(state)
+                    else "?",
+                    "status": None if item.result is None else item.result.status.value,
+                    "reason": None if item.reason is None else item.reason.value,
+                },
+            )
+
+    return log
+
+
+def _raw_items(raw: str) -> list[dict[str, object]]:
+    try:
+        payload: object = json.loads(raw)
+    except ValueError:
+        return []
+    items = payload.get("items") if isinstance(payload, dict) else None
+    if not isinstance(items, list):
+        return []
+    return [item if isinstance(item, dict) else {} for item in items]
 
 
 def create_service_app(  # noqa: PLR0913 # explicit wiring of collaborators

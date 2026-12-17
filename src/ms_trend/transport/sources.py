@@ -5,25 +5,57 @@ clock is set to ``max(windowEnd) + 60 s`` of that line's items, never backwards 
 target is earlier than the current clock leaves the clock as it is). A line that is not a
 parsable envelope does not move the clock; it is still yielded, the pipeline answers NO_SIGNAL.
 
-``ApiSource`` is a stub until the API contract is issued (arch §11.7).
+``ApiSource`` is the HTTP client of the customer API: one ``read()`` = one poll, yielding the
+whole response body (one envelope, may span lines) or nothing when the poll failed. Every poll is
+recorded with our receive time (``recorder``). ``RecordedSource`` replays those recordings and
+drives a :class:`ReplayClock` to each ``receive_ts_ms``, so STALE/UNCLOSED decisions replay
+exactly as they were made live.
+
+Retry reuses the publisher primitives (``RetryableError``, ``RetryExhaustedError``,
+``call_with_retry``); their names say "publish" but the semantics are the same. Secrets (token,
+password) never reach logs, ``repr``, exceptions or recordings; the URL carries no credentials.
+
+Clocks: a live decision (STALE/UNCLOSED) uses ``SystemClock.now()`` at processing time, a moment
+after the body was read; the replay uses the recorded ``receive_ts_ms``. An item exactly at the
+15 min / 60 s boundary can therefore differ slightly between a live run and its replay.
 """
 
 from __future__ import annotations
 
 import datetime as dt
 import json
-from typing import TYPE_CHECKING, Final, Protocol
+import logging
+import time
+from dataclasses import dataclass, field, replace
+from typing import TYPE_CHECKING, Final, Literal, Protocol
+from urllib.parse import parse_qsl, urlsplit
+
+import httpx
 
 from ms_trend.core.errors import ConfigError
-from ms_trend.service.clock import ms_to_datetime
+from ms_trend.service.clock import SystemClock, datetime_to_ms, ms_to_datetime
+from ms_trend.transport.publishers import _retry_after
+from ms_trend.transport.recorder import PollRecord, body_digest, iter_records
+from ms_trend.transport.retry import (
+    RetryableError,
+    RetryExhaustedError,
+    RetryPolicy,
+    call_with_retry,
+    classify_status,
+)
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
     from pathlib import Path
 
     from pydantic import SecretStr
 
+    from ms_trend.core.config import ServiceSettings
+    from ms_trend.core.protocols import Clock
     from ms_trend.service.clock import ReplayClock
+    from ms_trend.transport.recorder import PollRecorder
+
+_log = logging.getLogger(__name__)
 
 CLOCK_LEAD: Final = dt.timedelta(seconds=60)
 _EPOCH: Final = ms_to_datetime(0)
@@ -110,23 +142,357 @@ class FixtureSource:
         return self.read()
 
 
-class ApiSource:
-    """Stub: the DS API contract is not issued yet."""
+_AUTH_FAILED: Final = frozenset({401, 403})
+_MAX_LOGGED_KEYS: Final = 20
+_MAX_KEY_CHARS: Final = 40
+_ENDPOINT_PARAM_READY_ONLY: Final = "readyOnly"
 
-    def __init__(self, url: str | None, token: SecretStr | None = None) -> None:
-        if not url:
+
+@dataclass(frozen=True, slots=True)
+class ApiSourceConfig:
+    """Settings of one API endpoint. ``params`` are the effective query pairs (non-secret)."""
+
+    url: str
+    auth: Literal["bearer", "header", "basic", "none"] = "bearer"
+    token: SecretStr | None = field(default=None, repr=False)
+    auth_header: str = "X-API-Key"
+    user: str | None = None
+    password: SecretStr | None = field(default=None, repr=False)
+    params: tuple[tuple[str, str], ...] = ()
+    timeout_s: float = 20.0
+    max_bytes: int = 32 * 1024 * 1024
+    policy: RetryPolicy = field(default_factory=RetryPolicy)
+
+    def __post_init__(self) -> None:
+        if not self.url:
             msg = "source_url is required for the api source"
             raise ConfigError(msg)
-        self._url = url
-        self._token = token
+        if self.timeout_s <= 0 or self.max_bytes <= 0:
+            msg = "timeout_s and max_bytes must be positive"
+            raise ConfigError(msg)
+
+    @classmethod
+    def from_settings(cls, settings: ServiceSettings) -> ApiSourceConfig:
+        """Build from ``MS_SOURCE_*``; missing credentials for the auth mode are a ConfigError."""
+        if not settings.source_url:
+            msg = "source_url is required for the api source"
+            raise ConfigError(msg)
+        try:
+            settings.check_source_auth()
+        except ValueError as exc:
+            raise ConfigError(str(exc)) from exc
+        extra = tuple(parse_qsl(settings.source_params, keep_blank_values=True))
+        params = extra
+        if settings.source_ready_only and not any(
+            key == _ENDPOINT_PARAM_READY_ONLY for key, _ in extra
+        ):
+            params = ((_ENDPOINT_PARAM_READY_ONLY, "true"), *extra)
+        return cls(
+            url=settings.source_url,
+            auth=settings.source_auth,
+            token=settings.source_token,
+            auth_header=settings.source_auth_header,
+            user=settings.source_user,
+            password=settings.source_password,
+            params=params,
+            timeout_s=settings.source_timeout_s,
+            max_bytes=settings.source_max_bytes,
+            policy=RetryPolicy(
+                max_attempts=settings.retry_max_attempts,
+                max_elapsed_s=settings.retry_max_elapsed_s,
+            ),
+        )
+
+    def headers(self) -> dict[str, str]:
+        """Auth headers (``basic`` goes through :meth:`httpx_auth`)."""
+        if self.token is None:
+            return {}
+        if self.auth == "bearer":
+            return {"Authorization": f"Bearer {self.token.get_secret_value()}"}
+        if self.auth == "header":
+            return {self.auth_header: self.token.get_secret_value()}
+        return {}
+
+    def httpx_auth(self) -> httpx.BasicAuth | None:
+        """Basic auth object for the ``basic`` mode."""
+        if self.auth == "basic" and self.user is not None and self.password is not None:
+            return httpx.BasicAuth(self.user, self.password.get_secret_value())
+        return None
+
+
+@dataclass(frozen=True, slots=True)
+class _Reply:
+    status: int
+    body: bytes
+    truncated: bool
+    size: int
+    started_ms: int
+    received_ms: int
+    attempts: int = 1
+
+
+class _PollAborted(Exception):  # noqa: N818 # control flow, never leaves ApiSource
+    """Stop requested while a poll was retrying."""
+
+
+class ApiSource:
+    """Polling client: ``read()`` is one GET and yields the body (or nothing on a failed poll)."""
+
+    def __init__(  # noqa: PLR0913 # explicit wiring, every collaborator injectable
+        self,
+        config: ApiSourceConfig,
+        *,
+        client: httpx.Client | None = None,
+        clock: Clock | None = None,
+        sleep: Callable[[float], None] = time.sleep,
+        recorder: PollRecorder | None = None,
+        should_stop: Callable[[], bool] | None = None,
+    ) -> None:
+        self._config = config
+        self._owns_client = client is None
+        self._client = httpx.Client(timeout=config.timeout_s) if client is None else client
+        self._clock: Clock = SystemClock() if clock is None else clock
+        self._sleep = sleep
+        self._should_stop = should_stop
+        self._recorder = recorder
+        self._path = urlsplit(config.url).path
+        self.polls_ok = 0
+        self.polls_failed = 0
+        self.last_status: int | None = None
+        self.last_receive_ts_ms: int | None = None
+        self._attempt_status: int | None = None
+        self._attempts = 0
 
     def __repr__(self) -> str:
-        return f"ApiSource(token={'set' if self._token is not None else 'unset'})"
+        secret = "unset" if self._config.token is None else "set"
+        return f"ApiSource(auth={self._config.auth}, token={secret})"
+
+    def close(self) -> None:
+        """Close the owned HTTP client (an injected client stays open)."""
+        if self._owns_client:
+            self._client.close()
 
     def read(self) -> Iterator[str]:
-        """Not implemented until the API contract is issued."""
-        msg = "API contract not issued yet (see arch §11.7)"
-        raise NotImplementedError(msg)
+        """One poll: yield the response body, or nothing when the poll failed.
+
+        Raises :class:`ConfigError` on 401/403 (wrong credentials must stop the worker).
+        """
+        body = self._poll()
+        if body is not None:
+            yield body
+
+    def __iter__(self) -> Iterator[str]:
+        return self.read()
+
+    # --- internals --------------------------------------------------------------------------
+
+    def _now_ms(self) -> int:
+        return datetime_to_ms(self._clock.now())
+
+    def _retry_sleep(self, seconds: float) -> None:
+        self._sleep(seconds)
+        self._check_stop()
+
+    def _check_stop(self) -> None:
+        if self._should_stop is not None and self._should_stop():
+            raise _PollAborted
+
+    def _poll(self) -> str | None:
+        started_ms = self._now_ms()
+        self._attempt_status = None
+        self._attempts = 0
+        try:
+            reply = call_with_retry(
+                self._attempt, policy=self._config.policy, sleep=self._retry_sleep
+            )
+        except _PollAborted:
+            _log.warning("api.poll_aborted", extra={"event": "api.poll_aborted"})
+            return None
+        except RetryExhaustedError as exc:
+            _log.error(
+                "api.poll_failed",
+                extra={
+                    "event": "api.poll_failed",
+                    "http_status": self._attempt_status,
+                    "reason": str(exc).split(":", 1)[0],
+                },
+            )
+            self._fail(started_ms, self._attempt_status, "retries_exhausted")
+            return None
+        self.last_status = reply.status
+        self.last_receive_ts_ms = reply.received_ms
+        reply = replace(reply, started_ms=started_ms, attempts=self._attempts)
+        verdict = classify_status(reply.status)
+        if verdict != "ok":
+            self._reject(reply)
+            return None
+        if reply.truncated:
+            _log.error(
+                "api.body_too_large",
+                extra={"event": "api.body_too_large", "http_status": reply.status},
+            )
+            self._write(reply, None, "body_too_large")
+            self.polls_failed += 1
+            return None
+        try:
+            text = reply.body.decode("utf-8")
+        except UnicodeDecodeError:
+            _log.error("api.bad_body", extra={"event": "api.bad_body", "reason": "not_utf8"})
+            self._write(reply, None, "not_utf8")
+            self.polls_failed += 1
+            return None
+        self._write(reply, text, None)
+        self.polls_ok += 1
+        _check_shape(text)
+        return text
+
+    def _reject(self, reply: _Reply) -> None:
+        self.polls_failed += 1
+        self._write(reply, None, f"http_{reply.status}")
+        if reply.status in _AUTH_FAILED:
+            _log.error(
+                "api.auth_failed",
+                extra={"event": "api.auth_failed", "http_status": reply.status},
+            )
+            msg = f"api auth failed: HTTP {reply.status}"
+            raise ConfigError(msg)
+        _log.error("api.http_error", extra={"event": "api.http_error", "http_status": reply.status})
+
+    def _attempt(self) -> _Reply:
+        cfg = self._config
+        self._check_stop()
+        self._attempts += 1
+        started_ms = self._now_ms()
+        try:
+            with self._client.stream(
+                "GET",
+                cfg.url,
+                params=list(cfg.params),
+                headers=cfg.headers(),
+                auth=cfg.httpx_auth() or httpx.USE_CLIENT_DEFAULT,
+                timeout=cfg.timeout_s,
+            ) as response:
+                code = response.status_code
+                self._attempt_status = code
+                if classify_status(code) == "retry":
+                    msg = f"HTTP {code}"
+                    raise RetryableError(
+                        msg, retry_after_s=_retry_after(response.headers.get("Retry-After"))
+                    )
+                chunks: list[bytes] = []
+                size = 0
+                truncated = False
+                for chunk in response.iter_bytes():
+                    size += len(chunk)
+                    if size > cfg.max_bytes:
+                        truncated = True
+                        break
+                    chunks.append(chunk)
+        except httpx.RequestError as exc:
+            msg = f"transport error: {type(exc).__name__}"
+            raise RetryableError(msg) from exc
+        return _Reply(code, b"".join(chunks), truncated, size, started_ms, self._now_ms())
+
+    def _fail(self, started_ms: int, status: int | None, error: str) -> None:
+        now = self._now_ms()
+        self.polls_failed += 1
+        self.last_status = status
+        self._record(
+            PollRecord(
+                now,
+                started_ms,
+                status,
+                self._path,
+                self._config.params,
+                None,
+                error,
+                attempts=self._attempts,
+            )
+        )
+
+    def _write(self, reply: _Reply, text: str | None, error: str | None) -> None:
+        self._record(
+            PollRecord(
+                reply.received_ms,
+                reply.started_ms,
+                reply.status,
+                self._path,
+                self._config.params,
+                text,
+                error,
+                size=reply.size,
+                sha256=None if reply.truncated else body_digest(reply.body),
+                attempts=reply.attempts,
+            )
+        )
+
+    def _record(self, record: PollRecord) -> None:
+        if self._recorder is not None:
+            self._recorder.write(record)
+
+
+def _check_shape(text: str) -> None:
+    """Log when the body is not an envelope-like object; the body is still passed on as is."""
+    try:
+        payload: object = json.loads(text)
+    except ValueError:
+        _log.warning(
+            "api.unexpected_shape",
+            extra={"event": "api.unexpected_shape", "top_level_keys": "not-json"},
+        )
+        return
+    if not isinstance(payload, dict):
+        _log.warning(
+            "api.unexpected_shape",
+            extra={"event": "api.unexpected_shape", "top_level_keys": "not-an-object"},
+        )
+    elif "items" not in payload:
+        keys = ",".join(str(key)[:_MAX_KEY_CHARS] for key in list(payload)[:_MAX_LOGGED_KEYS])
+        _log.warning(
+            "api.unexpected_shape",
+            extra={"event": "api.unexpected_shape", "top_level_keys": keys},
+        )
+
+
+def recorded_start(path: Path) -> dt.datetime:
+    """Receive time of the first recorded poll with a body (epoch when there is none)."""
+    for record in iter_records(path):
+        ts = record.get("receive_ts_ms")
+        if isinstance(record.get("body"), str) and isinstance(ts, int):
+            return ms_to_datetime(ts)
+    return _EPOCH
+
+
+class RecordedSource:
+    """Replay of recorder files: yields each recorded body, the clock set to its receive time.
+
+    ``path`` is one ``api-*.jsonl.gz`` file or a recorder directory. Polls without a body are
+    skipped, and a truncated trailing gzip member is dropped with a warning (see ``iter_records``).
+    The clock never goes backwards (a wall-clock step in the recording leaves it as is).
+    """
+
+    def __init__(self, path: Path, clock: ReplayClock) -> None:
+        if not path.exists():
+            msg = f"recording not found: {path}"
+            raise ConfigError(msg)
+        self._path = path
+        self._clock = clock
+
+    def read(self) -> Iterator[str]:
+        """Yield recorded bodies in order, advancing the clock first."""
+        try:
+            for record in iter_records(self._path):
+                body = record.get("body")
+                ts = record.get("receive_ts_ms")
+                if not isinstance(body, str) or not isinstance(ts, int):
+                    continue
+                target = ms_to_datetime(ts)
+                if target > self._clock.now():
+                    self._clock.set(target)
+                yield body
+        except (OSError, ValueError) as exc:
+            msg = f"cannot read recording {self._path}: {type(exc).__name__}"
+            raise ConfigError(msg) from exc
 
     def __iter__(self) -> Iterator[str]:
         return self.read()

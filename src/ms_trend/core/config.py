@@ -8,7 +8,7 @@ import hashlib
 import json
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Final, Literal, Self, cast
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
 
 import yaml
 from pydantic import (
@@ -398,6 +398,18 @@ def _split_csv(value: object) -> object:
     return value
 
 
+_SECRET_PARAM_WORDS: Final = (
+    "token",
+    "key",
+    "secret",
+    "password",
+    "auth",
+    "apikey",
+    "api_key",
+    "signature",
+)
+
+
 class ServiceSettings(BaseSettings):
     """Runtime service settings read from ``MS_*`` environment variables."""
 
@@ -416,6 +428,16 @@ class ServiceSettings(BaseSettings):
     source: Literal["fixture", "api"] = "fixture"
     source_url: str | None = None
     source_token: SecretStr | None = None
+    source_auth: Literal["bearer", "header", "basic", "none"] = "bearer"
+    source_auth_header: Annotated[str, Field(pattern=r"^[A-Za-z0-9-]{1,64}$")] = "X-API-Key"
+    source_user: str | None = None
+    source_password: SecretStr | None = None
+    source_ready_only: bool = True
+    source_params: str = ""
+    source_poll_s: Annotated[float, Field(gt=0.0)] = 30.0
+    source_timeout_s: Annotated[float, Field(gt=0.0)] = 20.0
+    source_record_dir: Path | None = Path("state/api-raw")
+    source_max_bytes: Annotated[int, Field(gt=0)] = 32 * 1024 * 1024
     publisher: Literal["file", "http", "null"] = "file"
     publisher_url: str | None = None
     publisher_token: SecretStr | None = None
@@ -448,12 +470,29 @@ class ServiceSettings(BaseSettings):
         return _split_csv(value)
 
     @field_validator(
-        "source_url", "publisher_url", "source_token", "publisher_token", mode="before"
+        "source_url",
+        "publisher_url",
+        "source_token",
+        "publisher_token",
+        "source_user",
+        "source_password",
+        "source_record_dir",
+        mode="before",
     )
     @classmethod
     def _empty_to_none(cls, value: object) -> object:
         if isinstance(value, str) and not value.strip():
             return None
+        return value
+
+    @field_validator("source_params")
+    @classmethod
+    def _no_secret_params(cls, value: str) -> str:
+        for key, _ in parse_qsl(value, keep_blank_values=True):
+            lowered = key.lower()
+            if any(word in lowered for word in _SECRET_PARAM_WORDS):
+                msg = "source_params must not carry credentials; use MS_SOURCE_AUTH and *_TOKEN"
+                raise ValueError(msg)
         return value
 
     @field_validator("source_url", "publisher_url")
@@ -497,7 +536,18 @@ class ServiceSettings(BaseSettings):
         if self.source == "api" and not self.source_url:
             msg = "source_url is required when source is 'api'"
             raise ValueError(msg)
+        if self.source == "api":
+            self.check_source_auth()
         return self
+
+    def check_source_auth(self) -> None:
+        """Raise ``ValueError`` when the credentials the ``source_auth`` mode needs are missing."""
+        if self.source_auth == "basic" and not (self.source_user and self.source_password):
+            msg = "source_user and source_password are required when source_auth is 'basic'"
+            raise ValueError(msg)
+        if self.source_auth in ("bearer", "header") and self.source_token is None:
+            msg = f"source_token is required when source_auth is {self.source_auth!r}"
+            raise ValueError(msg)
 
     def enabled_task_pairs(self) -> tuple[tuple[Task, Timeframe], ...]:
         """Enabled ``(task, timeframe)`` pairs."""

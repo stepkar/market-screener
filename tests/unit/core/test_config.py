@@ -483,6 +483,105 @@ def test_service_example_env_matches_fields(clean_env: pytest.MonkeyPatch) -> No
     )
 
 
+def test_source_settings_defaults_and_env(clean_env: pytest.MonkeyPatch) -> None:
+    s = ServiceSettings()
+    assert (s.source_auth, s.source_auth_header, s.source_ready_only) == (
+        "bearer",
+        "X-API-Key",
+        True,
+    )
+    assert (s.source_poll_s, s.source_timeout_s, s.source_params) == (30.0, 20.0, "")
+    assert (s.source_record_dir, s.source_max_bytes) == (Path("state/api-raw"), 32 * 1024 * 1024)
+    assert (s.source_user, s.source_password) == (None, None)
+    clean_env.setenv("MS_SOURCE", "api")
+    clean_env.setenv("MS_SOURCE_URL", "http://api/windows")
+    clean_env.setenv("MS_SOURCE_AUTH", "basic")
+    clean_env.setenv("MS_SOURCE_USER", "u")
+    clean_env.setenv("MS_SOURCE_PASSWORD", "pw-secret")
+    clean_env.setenv("MS_SOURCE_RECORD_DIR", "")
+    clean_env.setenv("MS_SOURCE_READY_ONLY", "false")
+    clean_env.setenv("MS_SOURCE_PARAMS", "timeframe=1m")
+    api = ServiceSettings()
+    assert api.source_record_dir is None
+    assert api.source_ready_only is False
+    assert api.source_password is not None
+    assert "pw-secret" not in repr(api)
+    assert "pw-secret" not in str(api.source_password)
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        "token=abc",
+        "API_KEY=1",
+        "x=1&Signature=z",
+        "apikey=q",
+        "client_secret=s",
+        "password=p",
+        "Auth=1",
+    ],
+)
+def test_source_params_reject_secret_like_keys(clean_env: pytest.MonkeyPatch, params: str) -> None:
+    clean_env.setenv("MS_SOURCE_PARAMS", params)
+    with pytest.raises(ValidationError):
+        ServiceSettings()
+
+
+def test_source_params_allow_plain_filters(clean_env: pytest.MonkeyPatch) -> None:
+    clean_env.setenv("MS_SOURCE_PARAMS", "timeframe=1m&symbols=ASTR,ZEC")
+    assert ServiceSettings().source_params == "timeframe=1m&symbols=ASTR,ZEC"
+
+
+@pytest.mark.parametrize(
+    ("auth", "env"),
+    [
+        ("bearer", {}),
+        ("header", {}),
+        ("basic", {"MS_SOURCE_USER": "u"}),
+        ("basic", {"MS_SOURCE_PASSWORD": "p"}),
+    ],
+)
+def test_source_auth_requires_its_credentials(
+    clean_env: pytest.MonkeyPatch, auth: str, env: dict[str, str]
+) -> None:
+    clean_env.setenv("MS_SOURCE", "api")
+    clean_env.setenv("MS_SOURCE_URL", "http://api/windows")
+    clean_env.setenv("MS_SOURCE_AUTH", auth)
+    for key, value in env.items():
+        clean_env.setenv(key, value)
+    with pytest.raises(ValidationError):
+        ServiceSettings()
+
+
+def test_source_auth_none_needs_no_credentials_and_fixture_ignores_auth(
+    clean_env: pytest.MonkeyPatch,
+) -> None:
+    clean_env.setenv("MS_SOURCE", "api")
+    clean_env.setenv("MS_SOURCE_URL", "http://api/windows")
+    clean_env.setenv("MS_SOURCE_AUTH", "none")
+    assert ServiceSettings().source_auth == "none"
+    clean_env.setenv("MS_SOURCE", "fixture")
+    clean_env.setenv("MS_SOURCE_AUTH", "bearer")
+    assert ServiceSettings().source == "fixture"
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("MS_SOURCE_AUTH", "oauth"),
+        ("MS_SOURCE_AUTH_HEADER", "bad header"),
+        ("MS_SOURCE_AUTH_HEADER", ""),
+        ("MS_SOURCE_POLL_S", "0"),
+        ("MS_SOURCE_TIMEOUT_S", "-1"),
+        ("MS_SOURCE_MAX_BYTES", "0"),
+    ],
+)
+def test_source_settings_invalid(clean_env: pytest.MonkeyPatch, key: str, value: str) -> None:
+    clean_env.setenv(key, value)
+    with pytest.raises(ValidationError):
+        ServiceSettings()
+
+
 @pytest.mark.parametrize(
     ("key", "value"),
     [

@@ -13,6 +13,7 @@ from ms_trend.cli import app
 from ms_trend.models.dummy import make_dummy_artifact
 from ms_trend.models.registry import Registry
 from ms_trend.service.app import export_openapi_text
+from ms_trend.transport.recorder import iter_records
 
 runner = CliRunner()
 ROOT = Path(__file__).resolve().parents[2]
@@ -25,7 +26,14 @@ def serve_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     artifacts = tmp_path / "artifacts"
     path = make_dummy_artifact(artifacts, created_at=dt.datetime(2026, 12, 7, 12, 0, tzinfo=dt.UTC))
     Registry(artifacts).activate("direction_state/1m", path.name)
-    for name in ("MS_SOURCE", "MS_SOURCE_URL", "MS_SOURCE_TOKEN", "MS_PUBLISHER_URL"):
+    for name in (
+        "MS_SOURCE",
+        "MS_SOURCE_URL",
+        "MS_SOURCE_TOKEN",
+        "MS_PUBLISHER_URL",
+        "MS_RETRY_MAX_ATTEMPTS",
+        "MS_SOURCE_RECORD_DIR",
+    ):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("MS_ARTIFACTS_DIR", str(artifacts))
     monkeypatch.setenv("MS_STATE_DB", str(tmp_path / "state" / "ms.sqlite"))
@@ -63,11 +71,27 @@ def test_serve_ready_sequence(serve_env: Path) -> None:
     assert "published=10" in result.output
 
 
-def test_serve_api_source_is_a_stub(serve_env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_serve_api_source_unreachable_api_skips_the_poll(
+    serve_env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("MS_SOURCE_URL", "http://127.0.0.1:9/windows")
+    monkeypatch.setenv("MS_SOURCE_TOKEN", "tok")
+    monkeypatch.setenv("MS_SOURCE_RECORD_DIR", str(serve_env / "raw"))
+    monkeypatch.setenv("MS_RETRY_MAX_ATTEMPTS", "1")
+    result = runner.invoke(app, ["serve", "--source", "api"])
+    assert result.exit_code == 0, result.output
+    assert "processed=0" in result.output
+    (record,) = list(iter_records(serve_env / "raw"))
+    assert (record["body"], record["error"]) == (None, "retries_exhausted")
+
+
+def test_serve_api_source_without_credentials(
+    serve_env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setenv("MS_SOURCE_URL", "https://ds.example/api")
     result = runner.invoke(app, ["serve", "--source", "api"])
     assert result.exit_code == 1
-    assert "API contract not issued yet" in result.output
+    assert "source_token" in result.output
 
 
 def test_serve_api_source_without_url(serve_env: Path) -> None:

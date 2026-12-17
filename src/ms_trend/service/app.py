@@ -615,7 +615,7 @@ def _sensitive(settings: ServiceSettings) -> tuple[str, ...]:
 
 def _secret_values(settings: ServiceSettings) -> tuple[str, ...]:
     values: list[str] = []
-    for secret in (settings.source_token, settings.publisher_token):
+    for secret in (settings.source_token, settings.source_password, settings.publisher_token):
         if secret is None:
             continue
         text = secret.get_secret_value()

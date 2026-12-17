@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import datetime as dt
+import json
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import httpx
 import pytest
 
 from ms_trend.core.config import ServiceSettings
@@ -98,3 +100,64 @@ def results(
             out.append(item.result)
     assert len({r.processing_id for r in out}) == len(out) == 10
     return out
+
+
+# --- API client fakes ---------------------------------------------------------------------
+
+WINDOW_END_MS = 1_767_230_520_000  # windowEnd of fixtures/windows/ready.json
+BAR_MS = 60_000
+
+
+def api_envelope(end_ms: int = WINDOW_END_MS, symbols: tuple[str, ...] = ("BTCUSDT",)) -> str:
+    """Envelope of ``ready.json`` re-stamped so every window ends at ``end_ms`` (bar open)."""
+    base = json.loads((ROOT / "fixtures" / "windows" / "ready.json").read_text("utf-8"))
+    template = base["items"][0]
+    items = []
+    for symbol in symbols:
+        item = dict(template)
+        item.update(
+            symbol=symbol,
+            windowEndTimestamp=end_ms,
+            windowStartTimestamp=end_ms - 63 * BAR_MS,
+        )
+        items.append(item)
+    base["items"] = items
+    return json.dumps(base)
+
+
+class FakeApi:
+    """``httpx.MockTransport`` handler: pops scripted answers, then serves ``default``.
+
+    A scripted entry is an ``httpx.Response``, an exception to raise, or a callable
+    ``request -> Response``.
+    """
+
+    def __init__(self, default: str | None = None) -> None:
+        self.default = default if default is not None else api_envelope()
+        self.script: list[httpx.Response | Exception | Callable[[httpx.Request], httpx.Response]]
+        self.script = []
+        self.requests: list[httpx.Request] = []
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request)
+        if self.script:
+            step = self.script.pop(0)
+            if isinstance(step, Exception):
+                raise step
+            if callable(step):
+                return step(request)
+            return step
+        return httpx.Response(200, text=self.default)
+
+    def client(self) -> httpx.Client:
+        return httpx.Client(transport=httpx.MockTransport(self))
+
+
+@pytest.fixture
+def fake_api() -> FakeApi:
+    return FakeApi()
+
+
+@pytest.fixture
+def make_envelope() -> Callable[..., str]:
+    return api_envelope

@@ -34,6 +34,10 @@ _EXTRA_KEYS: Final = (
     "postprocess_ms",
     "other_ms",
     "publish_ms",
+    "age_from_close_ms",
+    "item_state",
+    "http_status",
+    "top_level_keys",
 )
 _REDACTED: Final = "***"
 

@@ -88,9 +88,13 @@ curl -s -w ' %{http_code}\n' localhost:8000/ready # {"ready":true,"reasons":[]} 
 - Идемпотентность привязана к `model_version`: после смены версии то же окно считается заново и публикуется как новый результат (другой `processing_id`).
 - Битый/несовместимый артефакт сервис не грузит: `/ready` = 503 (`model_unavailable:…` / `model_incompatible:…`), окна получают `NO_SIGNAL`. Процесс не падает.
 
+## 4a. Живой API: часы и воспроизведение
+
+Живое решение (STALE/UNCLOSED_BAR) принимается по `SystemClock.now()` в момент обработки, чуть позже чтения тела ответа. Реплей (`RecordedSource`) ставит часы в `receive_ts_ms` записи. Поэтому окно ровно на границе (15 мин от OPEN последнего бара / закрытие бара) в реплее может получить другой статус, чем вживую. Запись ответов: `MS_SOURCE_RECORD_DIR` (`/app/state/api-raw` в томе), файл на сутки UTC. Усечённый хвост gzip при чтении отбрасывается с предупреждением.
+
 ## 4. Запуск тестового контура (mock-receiver + service + fixture-source)
 
-Профили compose: `contour` (mock-receiver + service + fixture-source), `live` (service + api-worker, заблокирован до F8), `train` (разовый `make reproduce-part1`). Настройки — `deployment/.env` (копия `deployment/.env.example`, в git не попадает); активный артефакт монтируется read-only из `MS_ARTIFACTS_HOST` (по умолчанию `artifacts/`).
+Профили compose: `contour` (mock-receiver + service + fixture-source), `live` (mock-receiver + service + api-worker, клиент API заказчика; `make live`), `live-mock` (то же против синтетического mock-api; `make live-mock`), `train` (разовый `make reproduce-part1`). Настройки — `deployment/.env` (копия `deployment/.env.example`, в git не попадает); активный артефакт монтируется read-only из `MS_ARTIFACTS_HOST` (по умолчанию `artifacts/`).
 
 ```bash
 make demo        # контур на реальной модели: up, проигрыш contour.jsonl, сводка получателя

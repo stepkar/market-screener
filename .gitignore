@@ -23,6 +23,7 @@ temp/
 mlruns/
 optuna.db
 /runs/
+/state/
 /.e2e/
 .env
 .DS_Store

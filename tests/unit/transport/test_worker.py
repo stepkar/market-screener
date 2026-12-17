@@ -489,12 +489,16 @@ def test_outbox_error_propagates_from_worker(
 # --- run_source --------------------------------------------------------------------------
 
 
-def test_run_source_api_is_a_stub(make_settings: Callable[..., ServiceSettings]) -> None:
-    settings = make_settings(source="api", source_url="https://ds.example")
-    with pytest.raises(NotImplementedError, match="API contract not issued yet"):
-        run_source(settings, ROOT / "fixtures" / "streams" / "contour.jsonl")
+def test_run_source_api_requires_url_and_credentials(
+    make_settings: Callable[..., ServiceSettings],
+) -> None:
+    settings = make_settings(
+        source="api", source_url="https://ds.example", source_token=SecretStr("t")
+    )
     with pytest.raises(ConfigError, match="source_url"):
         run_source(settings.model_copy(update={"source_url": None}), Path("x"))
+    with pytest.raises(ConfigError, match="source_token"):
+        run_source(settings.model_copy(update={"source_token": None}), Path("x"))
 
 
 def test_run_source_errors(make_settings: Callable[..., ServiceSettings], tmp_path: Path) -> None:

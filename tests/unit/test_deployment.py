@@ -157,16 +157,18 @@ def test_live_worker_keeps_state_across_restarts() -> None:
 def test_compose_profiles() -> None:
     profiles = {name: set(service["profiles"]) for name, service in SERVICES.items()}
     assert profiles == {
-        "mock-receiver": {"contour"},
-        "service": {"contour", "live"},
+        "mock-receiver": {"contour", "live", "live-mock"},
+        "service": {"contour", "live", "live-mock"},
         "fixture-source": {"contour"},
         "api-worker": {"live"},
+        "mock-api": {"live-mock"},
+        "api-worker-mock": {"live-mock"},
         "train": {"train"},
     }
 
 
 def test_compose_mounts_data_and_artifacts_not_copies() -> None:
-    for name in ("service", "fixture-source", "api-worker"):
+    for name in ("service", "fixture-source", "api-worker", "api-worker-mock"):
         assert any(v.endswith("/artifacts:ro") for v in SERVICES[name]["volumes"]), name
     raw = [v for v in SERVICES["train"]["volumes"] if "marketscreener-2026-10-v1" in v]
     assert len(raw) == 1
@@ -201,3 +203,59 @@ def test_images_are_tagged_by_git_sha_or_version() -> None:
     makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
     assert "MS_IMAGE_TAG=$(GIT_SHA)" in makefile
     assert "linux/amd64,linux/arm64" in makefile
+
+
+def test_api_workers_record_into_their_state_volume() -> None:
+    for name, volume in (("api-worker", "live-state"), ("api-worker-mock", "live-mock-state")):
+        worker = SERVICES[name]
+        assert "tmpfs" not in worker
+        assert f"{volume}:/app/state" in worker["volumes"]
+        env = worker["environment"]
+        assert env["MS_SOURCE"] == "api"
+        assert env["MS_SOURCE_RECORD_DIR"] == "/app/state/api-raw"  # inside the volume
+        assert env["MS_STATE_DB"] == "/app/state/ms.sqlite"
+        assert worker["command"][-1] == "--loop"
+        assert worker["stop_grace_period"] == "30s"
+    assert set(yaml.safe_load(COMPOSE)["volumes"]) == {"live-state", "live-mock-state"}
+
+
+def test_mock_worker_points_at_the_mock_and_never_gets_credentials() -> None:
+    env = SERVICES["api-worker-mock"]["environment"]
+    assert env["MS_SOURCE_URL"].startswith("http://mock-api:")
+    assert env["MS_SOURCE_AUTH"] == "none"
+    assert not {"MS_SOURCE_TOKEN", "MS_SOURCE_PASSWORD"} & set(env)
+    assert "mock-api" in SERVICES["api-worker-mock"]["depends_on"]
+
+
+def test_live_worker_takes_credentials_only_from_the_environment() -> None:
+    env = SERVICES["api-worker"]["environment"]
+    for name in ("TOKEN", "PASSWORD", "USER", "URL"):
+        assert env[f"MS_SOURCE_{name}"] == f"${{MS_SOURCE_{name}:-}}"
+    assert "mock-api" not in SERVICES["api-worker"].get("depends_on", {})
+
+
+MOCK_API = (ROOT / "deployment" / "mock_api" / "Dockerfile").read_text(encoding="utf-8")
+
+
+def test_mock_api_image_is_pinned_unprivileged_and_has_no_real_data() -> None:
+    assert len(DIGEST.findall(MOCK_API)) == 1
+    users = re.findall(r"^USER (\S+)", MOCK_API, re.MULTILINE)
+    assert users
+    assert users[-1] == "app"
+    copied = " ".join(re.findall(r"^COPY (?:--\S+ )*(.+)$", MOCK_API, re.MULTILINE))
+    assert "fixtures/raw/sample_minutes.csv" in copied
+    assert "data/marketscreener" not in copied
+    assert "/data" not in copied.replace("./data/sample_minutes.csv", "")
+
+
+def test_recordings_never_enter_git_or_images() -> None:
+    gitignore = (ROOT / ".gitignore").read_text(encoding="utf-8").split()
+    assert "/state/" in gitignore
+    assert "state" in (ROOT / ".dockerignore").read_text(encoding="utf-8").split()
+
+
+def test_make_targets_for_live_profiles() -> None:
+    makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
+    assert re.search(r"^live:.*\n\t.*--profile live up", makefile, re.MULTILINE)
+    assert re.search(r"^live-mock:.*\n\t.*--profile live-mock up", makefile, re.MULTILINE)
+    assert "--profile live-mock --profile train down" in makefile

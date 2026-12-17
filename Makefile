@@ -1,4 +1,4 @@
-.PHONY: help up demo down docker-train docker-buildx package-artifact install-artifact model-card install install-train install-research format lint typecheck test test-all check check-all serve docker-build docker-up docker-down serve-fixture clean reproduce-part1 reproduce-part2 reproduce-part3 reproduce-part4 reproduce-part5 e2e perf contracts export-requirements fixtures-raw fixtures-windows data-manifest data-audit data-clean data-universe data-verify-shipped labels-build label-sensitivity features-build web web-data paper-trade
+.PHONY: help up demo down docker-train docker-buildx package-artifact install-artifact model-card install install-train install-research format lint typecheck test test-all check check-all serve docker-build docker-up docker-down serve-fixture clean reproduce-part1 reproduce-part2 reproduce-part3 reproduce-part4 reproduce-part5 e2e perf contracts export-requirements fixtures-raw fixtures-windows data-manifest data-audit data-clean data-universe data-verify-shipped labels-build label-sensitivity features-build web web-data paper-trade live live-mock
 
 .DEFAULT_GOAL := help
 
@@ -67,7 +67,15 @@ demo: ## Contour with the real model: replay fixtures/streams/contour.jsonl, pri
 	python3 deployment/demo_summary.py http://127.0.0.1:$(MS_RECEIVER_PORT)/received
 
 down: ## Stop every profile (named volume live-state is kept)
-	$(COMPOSE) --profile contour --profile live --profile train down --remove-orphans
+	$(COMPOSE) --profile contour --profile live --profile live-mock --profile train down --remove-orphans
+
+live: ## Customer API (profile live): mock-receiver + service + api-worker; set MS_SOURCE_* in deployment/.env
+	$(COMPOSE) --profile live up --build -d --wait mock-receiver service
+	$(COMPOSE) --profile live up --build -d api-worker
+
+live-mock: ## Same against the synthetic mock API (profile live-mock); demo fallback, not customer data
+	$(COMPOSE) --profile live-mock up --build -d --wait mock-api mock-receiver service
+	$(COMPOSE) --profile live-mock up --build -d api-worker-mock
 
 docker-train: ## Clean-room `make reproduce-part1` in Dockerfile.train into build/train-out (raw read-only; Docker >= 12 GB RAM)
 	mkdir -p build/train-out
