@@ -3,8 +3,14 @@ import type {
   AuditData,
   FixturesData,
   LabelingData,
+  LiveBundle,
+  LivePaper,
+  LivePillKind,
+  LiveRecentItem,
+  LiveStatus,
   MlData,
   OverviewData,
+  PaperData,
   ResultsData,
   ServiceStatus,
   TestCandlesData,
@@ -18,6 +24,8 @@ export interface DashboardBundle {
   results: ResultsData;
   testCandles: TestCandlesData;
   fixtures: FixturesData;
+  /** loaded separately: a missing paper.json must not blank the other screens */
+  paper: PaperData | null;
 }
 
 export function useDashboardData() {
@@ -46,6 +54,13 @@ export function useDashboardData() {
             return res.json();
           })
         );
+        let paper: PaperData | null = null;
+        try {
+          const pr = await fetch("/data/paper.json");
+          if (pr.ok) paper = (await pr.json()) as PaperData;
+        } catch {
+          paper = null;
+        }
         if (!cancelled) {
           setData({
             overview: responses[0],
@@ -55,6 +70,7 @@ export function useDashboardData() {
             results: responses[4],
             testCandles: responses[5],
             fixtures: responses[6],
+            paper,
           });
         }
       } catch (e) {
@@ -157,4 +173,78 @@ export function useServiceStatus(pollMs = 10000) {
   }, [pollMs]);
 
   return { status, refresh };
+}
+
+/**
+ * Poll interval of the customer API worker (MS_SOURCE_POLL_S default, 30 s).
+ * Limit: /live/status does not expose the configured interval, so the pill assumes the default;
+ * a worker started with another MS_SOURCE_POLL_S can show a wrong ok/warn state.
+ */
+export const LIVE_POLL_S = 30;
+
+const EMPTY_LIVE: LiveBundle = {
+  reachable: false,
+  status: null,
+  recent: [],
+  paper: null,
+  loaded: false,
+  checkedAt: null,
+};
+
+export function useLiveBundle(pollMs = 5000) {
+  const [live, setLive] = useState<LiveBundle>(EMPTY_LIVE);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function getJson<T>(path: string): Promise<T | null> {
+      try {
+        const res = await fetch(path, { signal: AbortSignal.timeout(3000) });
+        return res.ok ? ((await res.json()) as T) : null;
+      } catch {
+        return null;
+      }
+    }
+    async function refresh() {
+      const [status, recent, paper] = await Promise.all([
+        getJson<LiveStatus>("/live/status"),
+        getJson<LiveRecentItem[]>("/live/recent?limit=500"),
+        getJson<LivePaper>("/live/paper"),
+      ]);
+      if (cancelled) return;
+      setLive({
+        reachable: status !== null,
+        status,
+        recent: Array.isArray(recent) ? recent : [],
+        paper,
+        loaded: true,
+        checkedAt: new Date().toLocaleTimeString("ru-RU"),
+      });
+    }
+    refresh();
+    const id = window.setInterval(refresh, pollMs);
+    return () => {
+      cancelled = true;
+      window.clearInterval(id);
+    };
+  }, [pollMs]);
+
+  return live;
+}
+
+/** Pill state for "API заказчика": off/err/warn/ok, `mock` is never shown as customer data. */
+export function livePill(live: LiveBundle): { kind: LivePillKind; text: string } {
+  const st = live.status;
+  if (!live.loaded) return { kind: "off", text: "загрузка" };
+  if (!live.reachable || st === null) return { kind: "err", text: "воркер выключен" };
+  if (st.source === "mock") return { kind: "mock", text: "MOCK" };
+  const poll = st.poll;
+  if (poll === null) return { kind: "warn", text: "нет данных опроса" };
+  if (poll.auth_ok === false) return { kind: "err", text: "авторизация отклонена" };
+  const last = poll.last_poll_ts_ms;
+  const status = poll.last_http_status;
+  const fresh = last !== null && st.now_ms - last < 2 * LIVE_POLL_S * 1000;
+  if (fresh && status !== null && status >= 200 && status < 300) return { kind: "ok", text: "OK" };
+  if (status === null) return { kind: "warn", text: "опрос не удался" };
+  if (status >= 200 && status < 300) return { kind: "warn", text: "опрос устарел" };
+  return { kind: "warn", text: `HTTP ${status}` };
 }

@@ -1,11 +1,14 @@
 import { useEffect, useState } from "react";
-import { useDashboardData, useServiceStatus } from "./hooks/useDashboardData";
+import { livePill, useDashboardData, useLiveBundle, useServiceStatus } from "./hooks/useDashboardData";
 import { OverviewScreen } from "./screens/OverviewScreen";
 import { DataScreen } from "./screens/DataScreen";
 import { LabelingScreen } from "./screens/LabelingScreen";
 import { ValidationScreen } from "./screens/ValidationScreen";
 import { ResultsScreen } from "./screens/ResultsScreen";
 import { LiveServiceScreen } from "./screens/LiveServiceScreen";
+import { ErrorBoundary } from "./components/ErrorBoundary";
+import { PaperScreen } from "./screens/PaperScreen";
+import { OnlineScreen } from "./screens/OnlineScreen";
 import { ContourScreen } from "./screens/ContourScreen";
 import { ReproducibilityScreen } from "./screens/ReproducibilityScreen";
 import type { ScreenId } from "./types/data";
@@ -16,9 +19,11 @@ const TABS: { id: ScreenId; num: string; label: string }[] = [
   { id: "labeling", num: "3", label: "Разметка" },
   { id: "validation", num: "4", label: "Валидация" },
   { id: "results", num: "5", label: "Результаты" },
-  { id: "live", num: "6", label: "Живой сервис" },
-  { id: "contour", num: "7", label: "Контур доставки" },
-  { id: "repro", num: "8", label: "Воспроизводимость" },
+  { id: "paper", num: "6", label: "Эмуляция торгов" },
+  { id: "live", num: "7", label: "Живой сервис" },
+  { id: "online", num: "8", label: "Онлайн (API заказчика)" },
+  { id: "contour", num: "9", label: "Контур доставки" },
+  { id: "repro", num: "10", label: "Воспроизводимость" },
 ];
 
 export default function App() {
@@ -26,6 +31,8 @@ export default function App() {
   const [lastValidPayload, setLastValidPayload] = useState<Record<string, unknown> | null>(null);
   const { data, error } = useDashboardData();
   const { status, refresh } = useServiceStatus(10_000);
+  const live = useLiveBundle(5_000);
+  const apiPill = livePill(live);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -67,6 +74,13 @@ export default function App() {
               <span className="dot" />
               RX :9000 {status.rxOnline ? `${status.rxCount ?? 0} (dup ${status.rxDuplicates ?? 0})` : "OFF"}
             </span>
+            <span
+              className={`pill ${apiPill.kind === "ok" || apiPill.kind === "warn" || apiPill.kind === "err" ? apiPill.kind : ""}`}
+              title="/live/status воркера, прокси на :8100"
+            >
+              <span className="dot" />
+              API заказчика: {apiPill.text}
+            </span>
           </div>
         </div>
 
@@ -101,6 +115,7 @@ export default function App() {
           </div>
         )}
 
+        <ErrorBoundary resetKey={screen}>
         {data && screen === "overview" && (
           <OverviewScreen data={data.overview} status={status} onNavigate={setScreen} />
         )}
@@ -110,6 +125,8 @@ export default function App() {
         {data && screen === "results" && (
           <ResultsScreen data={data.results} testCandles={data.testCandles} />
         )}
+        {data && screen === "paper" && <PaperScreen data={data.paper} testCandles={data.testCandles} />}
+        {screen === "online" && <OnlineScreen live={live} />}
         {data && screen === "live" && (
           <LiveServiceScreen
             testCandles={data.testCandles}
@@ -130,6 +147,7 @@ export default function App() {
           />
         )}
         {data && screen === "repro" && <ReproducibilityScreen onNavigate={setScreen} />}
+        </ErrorBoundary>
       </main>
     </div>
   );

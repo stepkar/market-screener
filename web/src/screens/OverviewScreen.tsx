@@ -12,9 +12,9 @@ const PIPELINE: { id: ScreenId; step: string; title: string; desc: string }[] = 
   { id: "labeling", step: "03", title: "Разметка и 56 фич", desc: "H=15, k=0.5, ρ=0.6, m=3; 64×6 → 56 (RD лаг 5)" },
   { id: "validation", step: "04", title: "Валидация и Zoo", desc: "Split + purge 17 + embargo 64, 6 семейств, ablation" },
   { id: "results", step: "05", title: "Test holdout", desc: "macro-F1 0.4057, 94 монеты вне universe 0.4060" },
-  { id: "live", step: "06", title: "FastAPI сервис", desc: "POST /v1/windows, p95 0.61 мс, все отказы" },
-  { id: "contour", step: "07", title: "Контур доставки", desc: "Outbox + retry + mock-receiver (0 дублей)" },
-  { id: "repro", step: "08", title: "Воспроизводимость", desc: "Docker clean-room 5м 57с, 2 558 тестов" },
+  { id: "live", step: "07", title: "FastAPI сервис", desc: "POST /v1/windows, p95 0.61 мс, все отказы" },
+  { id: "contour", step: "09", title: "Контур доставки", desc: "Outbox + retry + mock-receiver (0 дублей)" },
+  { id: "repro", step: "10", title: "Воспроизводимость", desc: "Docker clean-room 5м 57с, 2 558 тестов" },
 ];
 
 export function OverviewScreen({ data, status, onNavigate }: Props) {

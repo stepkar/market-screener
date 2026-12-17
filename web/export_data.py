@@ -750,6 +750,50 @@ def _export_test_candles() -> None:
     )
 
 
+def _export_paper_trading() -> None:
+    """Copy the paper-trading report slices the web needs; no number is recomputed here."""
+    rep = _read_json(ROOT / "reports" / "paper-trading.json")
+    cfg = rep["config"]
+    parts: dict[str, Any] = {}
+    for name, part in rep["parts"].items():
+        eq = part["equity"]
+        parts[name] = {
+            "window": part["window"],
+            "days": part["days"],
+            "symbols": part["symbols"],
+            "bars": part["bars"],
+            "prediction_rows": part["prediction_rows"],
+            "step_min": eq["step_min"],
+            "ts_ms": eq["ts_ms"],
+            "curves": eq["curves"],
+            "results": part["results"],
+            "paired": part["paired"],
+            "rule_based": part["rule_based"],
+            "per_symbol_bps": {
+                delay: {
+                    strat: {sym: by_sym[sym] for sym in TEST_SYMBOLS if sym in by_sym}
+                    for strat, by_sym in strategies.items()
+                }
+                for delay, strategies in part["per_symbol_bps"].items()
+            },
+        }
+    _write_json(
+        "paper.json",
+        {
+            "disclaimer": rep["disclaimer"],
+            "config": {
+                "cost_grid_bps": cfg["cost_grid_bps"],
+                "entry_delay_bars": cfg["entry_delay_bars"],
+                "fee_bps": cfg["fee_bps"],
+                "slippage_bps": cfg["slippage_bps"],
+                "alpha": cfg["alpha"],
+            },
+            "config_sha256": rep["config_sha256"],
+            "parts": parts,
+        },
+    )
+
+
 def _export_fixtures() -> None:
     fw = ROOT / "fixtures" / "windows"
     # Read real fixtures as text/json for Screen 6 scenario buttons
@@ -778,6 +822,7 @@ def main() -> None:
     _export_ml()
     _export_results(ev)
     _export_test_candles()
+    _export_paper_trading()
     _export_fixtures()
 
 

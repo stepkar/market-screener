@@ -4,7 +4,9 @@ export type ScreenId =
   | "labeling"
   | "validation"
   | "results"
+  | "paper"
   | "live"
+  | "online"
   | "contour"
   | "repro";
 
@@ -368,4 +370,145 @@ export interface RxReceivedResponse {
     prediction?: { label?: string; confidence?: number } | null;
     [k: string]: unknown;
   }[];
+}
+
+// ---- W1: paper trading (web/public/data/paper.json, copied from reports/paper-trading.json) ----
+
+export interface PaperMetrics {
+  cost_bps: number;
+  exposure_pct: number | null;
+  hit_rate_pct: number | null;
+  long_gross_bps: number | null;
+  short_gross_bps: number | null;
+  max_drawdown_bps: number | null;
+  mean_per_day_bps: number | null;
+  mean_trade_bars: number | null;
+  per_day_bps: Record<string, number>;
+  total_bps: number | null;
+  trades: number | null;
+  turnover_per_1000_bars: number | null;
+}
+
+export interface PaperPaired {
+  alpha: number | null;
+  block_minutes: number | null;
+  ci_low_bps: number | null;
+  ci_high_bps: number | null;
+  daily_ci_low_bps: number | null;
+  daily_ci_high_bps: number | null;
+  mean_daily_diff_bps: number | null;
+  n_blocks: number | null;
+  n_boot: number | null;
+  n_days: number | null;
+  total_diff_bps: number | null;
+}
+
+/** delay -> strategy -> cost -> value */
+export type PaperByDelay<T> = Record<string, Record<string, Record<string, T>>>;
+
+export interface PaperPart {
+  window: { start: string; end: string };
+  days: string[];
+  symbols: number;
+  bars: number;
+  prediction_rows: number;
+  step_min: number;
+  ts_ms: number[];
+  curves: PaperByDelay<number[]>;
+  results: PaperByDelay<PaperMetrics>;
+  paired: Record<string, { model_vs_buy_and_hold: PaperPaired; model_vs_flat: PaperPaired }>;
+  rule_based: { included: boolean; reason: string | null };
+  per_symbol_bps: Record<string, Record<string, Record<string, number>>>;
+}
+
+export interface PaperData {
+  disclaimer: string;
+  config: {
+    cost_grid_bps: number[];
+    entry_delay_bars: number[];
+    fee_bps: number;
+    slippage_bps: number;
+    alpha: number;
+  };
+  config_sha256: string;
+  parts: Record<"val" | "test", PaperPart>;
+}
+
+// ---- W2: live worker status (/live/status, /live/recent, /live/paper) ----
+
+export interface LiveAgeStats {
+  n: number;
+  median_ms: number | null;
+  p95_ms: number | null;
+  max_ms: number | null;
+  share_over_15min: number | null;
+}
+
+export interface LiveStatus {
+  source: string;
+  api_host: string | null;
+  model_version: string | null;
+  uptime_s: number;
+  now_ms: number;
+  last_envelope_ms: number | null;
+  envelopes: number;
+  envelopes_rejected: Record<string, number>;
+  items_by_state: Record<string, number>;
+  warmup_reasons: Record<string, number>;
+  results: Record<string, number>;
+  age_from_close: LiveAgeStats;
+  poll: {
+    last_poll_ts_ms: number | null;
+    last_http_status: number | null;
+    last_latency_ms: number | null;
+    polls_ok: number;
+    polls_failed: number;
+    auth_ok: boolean | null;
+  } | null;
+}
+
+export interface LiveRecentItem {
+  symbol: string;
+  window_end_ts: number | null;
+  receive_ts: number;
+  age_from_close_ms: number | null;
+  status: string;
+  reason: string | null;
+  label: string | null;
+  probabilities: Record<string, number> | null;
+  confidence: number | null;
+}
+
+export interface LivePaper {
+  source: string;
+  disclaimer: string;
+  entry_rule: string;
+  generated_at_ms: number;
+  cost_bps_per_side: number | null;
+  symbols: number | null;
+  bars: number | null;
+  settled_bars: number | null;
+  pending_signals: number | null;
+  portfolio: {
+    total_bps: number | null;
+    gross_bps: number | null;
+    cost_bps: number | null;
+    trades: number | null;
+    exposure_pct: number | null;
+    equity: { step_min: number; ts_ms: number[]; bps: (number | null)[] };
+  };
+  per_symbol: Record<string, { pnl_bps: number | null; trades: number }>;
+  positions: Record<string, { position: number; signal_window_end_ts: number | null }>;
+}
+
+export type LivePillKind = "ok" | "warn" | "err" | "off" | "mock";
+
+export interface LiveBundle {
+  reachable: boolean;
+  status: LiveStatus | null;
+  recent: LiveRecentItem[];
+  paper: LivePaper | null;
+  /** false until the first /live fetch round has finished */
+  loaded: boolean;
+  checkedAt: string | null;
 }
