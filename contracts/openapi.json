@@ -209,6 +209,7 @@
           "INVALID_VALUES",
           "UNKNOWN_SYMBOL",
           "GAP",
+          "UNCLOSED_BAR",
           "STALE",
           "DUPLICATE",
           "MODEL_UNAVAILABLE",

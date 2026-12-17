@@ -6,6 +6,8 @@ import importlib
 import re
 from pathlib import Path
 
+import yaml
+
 ROOT = Path(__file__).resolve().parents[2]
 DOCKERFILE = (ROOT / "deployment" / "Dockerfile").read_text(encoding="utf-8")
 COMPOSE = (ROOT / "deployment" / "docker-compose.yml").read_text(encoding="utf-8")
@@ -52,8 +54,9 @@ TRAIN = (ROOT / "deployment" / "Dockerfile.train").read_text(encoding="utf-8")
 def test_train_image_is_cpu_only_and_locked() -> None:
     assert TRAIN.startswith("# ") or "FROM python:3.12-slim" in TRAIN
     assert re.search(r"^FROM python:3\.12-slim", TRAIN, re.MULTILINE)
-    assert "uv sync --locked" in TRAIN
-    assert "--extra train" in TRAIN
+    assert "--require-hashes" in TRAIN
+    assert "requirements-train.txt" in TRAIN
+    assert "uv sync" not in TRAIN
     assert "libgomp1" in TRAIN
     for gpu in ("cuda", "nvidia"):
         assert gpu not in TRAIN.lower().replace("no gpu", "")
@@ -74,3 +77,127 @@ def test_train_image_copies_what_the_chain_reads() -> None:
         assert needed in copied, needed
     for rel in ("configs", "fixtures", "manifests", "Makefile", "src", "uv.lock", "README.md"):
         assert (ROOT / rel).exists(), rel
+
+
+MOCK_RECEIVER = (ROOT / "deployment" / "mock_receiver" / "Dockerfile").read_text(encoding="utf-8")
+SERVICE_BUILDER = DOCKERFILE.split("AS runtime", 1)[0]
+DIGEST = re.compile(r"^FROM python:3\.12-slim@sha256:[0-9a-f]{64}( AS \w+)?$", re.MULTILINE)
+SERVICES = yaml.safe_load(COMPOSE)["services"]
+
+
+def test_base_images_are_pinned_by_digest() -> None:
+    for text, count in ((DOCKERFILE, 2), (TRAIN, 1), (MOCK_RECEIVER, 1)):
+        assert len(DIGEST.findall(text)) == count
+        assert not re.search(r"^FROM [^@\n]+$", text.replace("FROM scratch", ""), re.MULTILINE)
+        assert ":latest" not in text
+    for text in (DOCKERFILE, TRAIN):
+        assert re.search(r"--from=ghcr\.io/astral-sh/uv:\d+\.\d+\.\d+@sha256:[0-9a-f]{64} ", text)
+
+
+def test_dependencies_install_from_hashed_requirements() -> None:
+    assert "--require-hashes" in SERVICE_BUILDER
+    assert "requirements.txt" in SERVICE_BUILDER
+    requirements = (ROOT / "requirements.txt").read_text(encoding="utf-8")
+    train_requirements = (ROOT / "requirements-train.txt").read_text(encoding="utf-8")
+    for text in (requirements, train_requirements):
+        assert "--hash=sha256:" in text
+    packages = [ln for ln in requirements.splitlines() if re.match(r"^[A-Za-z0-9_.\-\[\]]+==", ln)]
+    assert packages
+    assert all("\\" in ln for ln in packages)  # every pin is followed by hashes
+    assert not re.search(
+        r"^(xgboost|catboost|torch)==", requirements, re.MULTILINE
+    )  # LightGBM only
+    assert re.search(r"^lightgbm==", requirements, re.MULTILINE)
+
+
+def test_dockerignore_keeps_requirements_and_data_out() -> None:
+    ignored = (ROOT / ".dockerignore").read_text(encoding="utf-8").split()
+    for kept in ("requirements.txt", "requirements-train.txt", "requirements-build.txt"):
+        assert kept not in ignored
+    for name in ("data", "artifacts", ".git", "dist", "build", "runs", ".env", "**/.env"):
+        assert name in ignored, name
+
+
+def test_project_wheel_is_built_by_a_hash_pinned_hatchling() -> None:
+    build = (ROOT / "requirements-build.txt").read_text(encoding="utf-8")
+    pin = re.search(r"^hatchling==(\S+) \\$", build, re.MULTILINE)
+    assert pin
+    assert f'requires = ["hatchling=={pin.group(1)}"]' in (ROOT / "pyproject.toml").read_text(
+        encoding="utf-8"
+    )
+    assert f"HATCHLING_VERSION := {pin.group(1)}" in (ROOT / "Makefile").read_text(encoding="utf-8")
+    packages = [ln for ln in build.splitlines() if re.match(r"^[A-Za-z0-9_.\-]+==", ln)]
+    assert all(ln.endswith("\\") for ln in packages)  # every pin is followed by hashes
+    for dockerfile in (SERVICE_BUILDER, TRAIN):
+        assert "--require-hashes --no-deps -r requirements-build.txt" in dockerfile
+        assert "-m hatchling build -t wheel" in dockerfile
+        assert not re.search(r"uv pip install [^\n]*--no-deps \.\s*$", dockerfile, re.MULTILINE)
+
+
+def test_train_profile_writes_only_to_its_output_directory() -> None:
+    train = SERVICES["train"]
+    targets = {v.split("}:")[1].removesuffix(":ro") for v in train["volumes"]}
+    assert targets == {"/app/data/marketscreener-2026-10-v1", "/app/out"}
+    assert "WORKDIR=/app/out" in train["command"]
+    assert "${MS_TRAIN_OUT_HOST:-../build/train-out}:/app/out" in train["volumes"]
+    # the frozen split and the reference baked into the image stay read-only for the app user
+    chowned = re.search(r"chown -R app:app ([^\n]+)", TRAIN)
+    assert chowned
+    assert "/app/manifests" not in chowned.group(1)
+
+
+def test_live_worker_keeps_state_across_restarts() -> None:
+    worker = SERVICES["api-worker"]
+    assert "tmpfs" not in worker
+    assert "live-state:/app/state" in worker["volumes"]
+    assert worker["environment"]["MS_STATE_DB"] == "/app/state/ms.sqlite"
+    assert "live-state" in yaml.safe_load(COMPOSE)["volumes"]
+
+
+def test_compose_profiles() -> None:
+    profiles = {name: set(service["profiles"]) for name, service in SERVICES.items()}
+    assert profiles == {
+        "mock-receiver": {"contour"},
+        "service": {"contour", "live"},
+        "fixture-source": {"contour"},
+        "api-worker": {"live"},
+        "train": {"train"},
+    }
+
+
+def test_compose_mounts_data_and_artifacts_not_copies() -> None:
+    for name in ("service", "fixture-source", "api-worker"):
+        assert any(v.endswith("/artifacts:ro") for v in SERVICES[name]["volumes"]), name
+    raw = [v for v in SERVICES["train"]["volumes"] if "marketscreener-2026-10-v1" in v]
+    assert len(raw) == 1
+    assert raw[0].endswith(":ro")
+    for dockerfile in (DOCKERFILE, TRAIN):
+        copied = " ".join(re.findall(r"^COPY (?:--\S+ )*(.+)$", dockerfile, re.MULTILINE))
+        assert "data" not in copied.split()
+        assert "artifacts" not in copied.split()
+
+
+def test_compose_keeps_wildcard_symbols_and_staleness_defaults() -> None:
+    environment = SERVICES["service"]["environment"]
+    assert environment["MS_ALLOWED_SYMBOLS"] == "${MS_ALLOWED_SYMBOLS:-*}"
+    assert environment["MS_MAX_STALENESS_S"] == "${MS_MAX_STALENESS_S:-900}"
+
+
+def test_env_example_has_no_secrets_and_covers_compose_variables() -> None:
+    example = (ROOT / "deployment" / ".env.example").read_text(encoding="utf-8")
+    values = dict(
+        line.split("=", 1) for line in example.splitlines() if line and not line.startswith("#")
+    )
+    for token in ("MS_PUBLISHER_TOKEN", "MS_SOURCE_TOKEN"):
+        assert values[token] == ""
+    for variable in set(re.findall(r"\$\{(MS_[A-Z_]+)[:}]", COMPOSE)):
+        assert variable in values, variable
+
+
+def test_images_are_tagged_by_git_sha_or_version() -> None:
+    assert SERVICES["service"]["image"] == "ms-trend-service:${MS_IMAGE_TAG:-dev}"
+    assert SERVICES["train"]["image"] == "ms-trend-train:${MS_IMAGE_TAG:-dev}"
+    assert SERVICES["mock-receiver"]["image"] == "ms-mock-receiver:${MS_RECEIVER_VERSION:-2.0}"
+    makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
+    assert "MS_IMAGE_TAG=$(GIT_SHA)" in makefile
+    assert "linux/amd64,linux/arm64" in makefile

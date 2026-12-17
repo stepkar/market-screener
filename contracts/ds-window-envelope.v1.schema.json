@@ -4,6 +4,11 @@
       "additionalProperties": false,
       "description": "One symbol window of the DS envelope.",
       "properties": {
+        "expectedPoints": {
+          "minimum": 0,
+          "title": "Expectedpoints",
+          "type": "integer"
+        },
         "features": {
           "items": {
             "items": {
@@ -14,9 +19,9 @@
           "title": "Features",
           "type": "array"
         },
-        "pointCount": {
+        "pointsCollected": {
           "minimum": 0,
-          "title": "Pointcount",
+          "title": "Pointscollected",
           "type": "integer"
         },
         "reason": {
@@ -51,7 +56,8 @@
         "symbol",
         "state",
         "reason",
-        "pointCount",
+        "pointsCollected",
+        "expectedPoints",
         "windowStartTimestamp",
         "windowEndTimestamp",
         "features"
@@ -88,6 +94,11 @@
   "additionalProperties": false,
   "description": "Structural contract. Semantic invariants (status/prediction consistency, label and probability checks, model name) are enforced by the reference implementation (see ms_trend/service/contract.py).",
   "properties": {
+    "contractVersion": {
+      "const": "model-window-64x6-v1",
+      "title": "Contractversion",
+      "type": "string"
+    },
     "featureColumns": {
       "items": {
         "type": "string"
@@ -117,6 +128,7 @@
     }
   },
   "required": [
+    "contractVersion",
     "timeframe",
     "lookbackSteps",
     "featureColumns",

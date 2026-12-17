@@ -1,6 +1,6 @@
 # RUNBOOK — сервис инференса ms-trend
 
-Сервис принимает DS-окна (`ds-window-envelope.v1`), отдаёт и публикует `ms-result.v1`. Ордеров не отправляет. Режимов «production» нет: `dry_run` (только файл) и `shadow` (тестовый получатель).
+Сервис принимает DS-окна (конверт заказчика `contractVersion: model-window-64x6-v1`; схема — `contracts/ds-window-envelope.v1.schema.json`), отдаёт и публикует `ms-result.v1`. Ордеров не отправляет. Режимов «production» нет: `dry_run` (только файл) и `shadow` (тестовый получатель).
 
 Требуется: Docker ≥ 24 с `docker compose`; для сборки артефактов и `make` — Python 3.12 + uv (или тот же образ, см. §3).
 
@@ -25,12 +25,14 @@ docker build -f deployment/Dockerfile -t ms-trend:local .
 | `MS_ARTIFACTS_DIR` | `artifacts` (в образе `/app/artifacts`) | каталог с `registry.json` и версиями моделей |
 | `MS_STATE_DB` | `state/ms.sqlite` (в образе `/app/state/ms.sqlite`) | идемпотентность; рядом `ms.outbox.sqlite` |
 | `MS_ENABLED_TASKS` | `direction_state:1m` | через запятую `<task>:<tf>` |
-| `MS_ALLOWED_SYMBOLS` | пусто | инструменты **без суффикса**: `ASTR,1000PEPE,0G`. Пусто и нет файла → все окна `UNKNOWN_SYMBOL` |
+| `MS_ALLOWED_SYMBOLS` | пусто (в `configs/service.example.env` — `*`) | инструменты **без суффикса**: `ASTR,1000PEPE,0G`; `*` — любой инструмент (список наблюдения динамический; `*` нельзя смешивать с именами). Пусто и нет файла → все окна `UNKNOWN_SYMBOL` |
 | `MS_ALLOWED_SYMBOLS_FILE` | пусто | список из файла: JSON (`["A","B"]`, `{"symbols":[...]}`, `{"universe":[{"symbol":"A"}]}`) или текст (запятые/строки, `#` — комментарий). Явный `MS_ALLOWED_SYMBOLS` приоритетнее. Боевой список — `manifests/universe-v1.json` (после S1.7; до этого в примере 5 реальных имён) |
-| `MS_MAX_STALENESS_S` | `120` | порог `STALE` |
+| `MS_MAX_STALENESS_S` | `900` | порог `STALE`: строго `>` от времени ОТКРЫТИЯ последнего бара (правило заказчика: 15 мин) |
+| `MS_CLOCK_SKEW_S` | `0` | допуск проверки `UNCLOSED_BAR` (расхождение часов), секунды |
 | `MS_SOURCE`, `MS_SOURCE_URL`, `MS_SOURCE_TOKEN` | `fixture`, —, — | `api` — заглушка (`NotImplementedError`) до выдачи API |
 | `MS_PUBLISHER` | `file` | `file` / `http` / `null`; `http` только вместе с `shadow` |
 | `MS_PUBLISHER_URL`, `MS_PUBLISHER_TOKEN` | —, — | получатель; токен — секрет (в логи не попадает); URL без `user:pass@` |
+| `MS_OUTPUT_FORMAT` | `ms-result.v1` | формат публикуемых сообщений: `ms-result.v1` или черновик `mifi-signal.v0` (поля заказчика; публикуются только `OK`-результаты direction, `NO_SIGNAL` не публикуется). Ключ идемпотентности от формата не зависит. Mock-receiver принимает оба (заголовок `X-Schema-Version`), версия — в `GET /health` |
 | `MS_RETRY_MAX_ATTEMPTS`, `MS_RETRY_MAX_ELAPSED_S` | `5`, `30` | retry публикации (5xx/429/сеть; прочие 4xx — без повтора) |
 | `MS_LATENCY_BUDGET_MS` | `100` | бюджет латентности окна; превышение — метрика + warning |
 | `MS_LOG_LEVEL`, `MS_LOG_FORMAT` | `INFO`, `json` | |
@@ -88,18 +90,28 @@ curl -s -w ' %{http_code}\n' localhost:8000/ready # {"ready":true,"reasons":[]} 
 
 ## 4. Запуск тестового контура (mock-receiver + service + fixture-source)
 
+Профили compose: `contour` (mock-receiver + service + fixture-source), `live` (service + api-worker, заблокирован до F8), `train` (разовый `make reproduce-part1`). Настройки — `deployment/.env` (копия `deployment/.env.example`, в git не попадает); активный артефакт монтируется read-only из `MS_ARTIFACTS_HOST` (по умолчанию `artifacts/`).
+
 ```bash
-export MS_E2E_ARTIFACTS="$PWD/artifacts"     # каталог с активной моделью (§3); по умолчанию .e2e/artifacts
-export MS_RECEIVER_PORT=9000                 # порт получателя на хосте (по умолчанию 9000)
-dc() { docker compose -f deployment/docker-compose.yml "$@"; }
+make demo        # контур на реальной модели: up, проигрыш contour.jsonl, сводка получателя
+make up          # только mock-receiver + service (detached, ждёт healthy)
+make down        # остановить все профили
+make docker-train   # clean-room части 1 в Dockerfile.train: всё пишется в build/train-out, итог в reproduce-check.json (сырые данные read-only, Docker >= 32 GB RAM)
+```
+
+Вручную:
+
+```bash
+dc() { docker compose --env-file deployment/.env.example -f deployment/docker-compose.yml --profile contour "$@"; }
 
 dc up -d --build mock-receiver service
 curl -s -w ' %{http_code}\n' localhost:8000/ready          # 200 {"ready":true,...}
 dc run --rm fixture-source                                 # проигрывает fixtures/streams/contour.jsonl
-# processed=9 items=12 published=11 duplicates=1 no_signal=8 pending=0
-curl -s localhost:9000/received                            # count=9, duplicates=0, conflicts=0, rejected=0
-dc down -v
+curl -s localhost:9000/received                            # count, duplicates, conflicts, rejected
+dc down
 ```
+
+Упаковка и установка артефакта: `make package-artifact VERSION=<версия>` -> `dist/<версия>.tar.gz` + `.sha256`; `make install-artifact VERSION=<версия>` проверяет хэши и ставит версию в `artifacts/` (активирует). Образы: `ms-trend-service:<git-sha>`, `ms-trend-train:<git-sha>`, `ms-mock-receiver:<версия>`; `make docker-buildx` собирает linux/amd64 + linux/arm64. Протокол чистой сборки: `reports/reproducibility.md`.
 
 Автоматически (поднимает контур сам, ~1 мин): `make e2e`. Без Docker: тот же сценарий in-process входит в `make check`.
 
@@ -123,14 +135,15 @@ dc down -v
 
 | Код | Причина | Что делать |
 |---|---|---|
-| `NOT_READY` / `WARMUP` | окно не готово у источника | ждать; для 1m нужно 64 закрытых бара |
-| `SCHEMA_ERROR` | конверт не по схеме, порядок `featureColumns`, неподдерживаемый `timeframe`, невалидный JSON; **также** сбой хука дубликатов/часов (ищите в логах `pipeline.hook_failure`, `ms_service_faults_total` > 0) | сверить с `contracts/ds-window-envelope.v1.schema.json` |
+| `NOT_READY` / `WARMUP` | окно не готово у источника; причина заказчика (`missing_joined_rows`, `gap_detected`, `stale_data`, `not_enough_points`, прочие строки допускаются) — в логе `pipeline.warmup` и в `detail` вердикта; `features` может быть `[]` | ждать; для 1m нужно 64 подряд идущих бара |
+| `SCHEMA_ERROR` | конверт не по схеме, `contractVersion` ≠ `model-window-64x6-v1` (отказ всего конверта), порядок `featureColumns`, неподдерживаемый `timeframe`, невалидный JSON; **также** сбой хука дубликатов/часов (ищите в логах `pipeline.hook_failure`, `ms_service_faults_total` > 0) | сверить с `contracts/ds-window-envelope.v1.schema.json` |
 | `WRONG_SHAPE` | форма `features` ≠ 64×6 | источник шлёт не то окно |
 | `NON_FINITE` | NaN/inf/нечисла | дефект источника |
 | `INVALID_VALUES` | цена ≤ 0, объём < 0, нарушен OHLC | дефект данных источника |
 | `UNKNOWN_SYMBOL` | инструмент не в `MS_ALLOWED_SYMBOLS(_FILE)` | проверить имя (без `USDT`) и список |
-| `GAP` | `pointCount ≠ 64` или границы ≠ 63 мин | разрыв в данных; прогноз не строится |
-| `STALE` | `now − windowEnd > MS_MAX_STALENESS_S` | задержка источника или часы сервера |
+| `GAP` | `pointsCollected ≠ 64` или `expectedPoints ≠ 64` или границы ≠ 63 мин | разрыв в данных; прогноз не строится |
+| `UNCLOSED_BAR` | `now < windowEnd + 60 с` (последний бар ещё не закрыт; `now == windowEnd + 60 с` проходит) | дождаться закрытия бара; последнюю строку не отбрасывать; при расхождении часов — `MS_CLOCK_SKEW_S` |
+| `STALE` | `now − windowEnd > MS_MAX_STALENESS_S` (от открытия последнего бара) | задержка источника или часы сервера |
 | `DUPLICATE` | окно уже обработано (та же модель); не публикуется повторно | штатно |
 | `MODEL_UNAVAILABLE` | нет активной модели **или сбой SQLite-состояния** | `/ready`, `models list`, права на `/app/state` |
 | `MODEL_INCOMPATIBLE` | хэш схемы признаков/версии контрактов не совпали | `models verify`, откат (§3) |

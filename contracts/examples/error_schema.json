@@ -1,0 +1,24 @@
+{
+  "description": "Envelope with a wrong contractVersion -> HTTP 200 with envelope_reason SCHEMA_ERROR and no results. Nothing is published.",
+  "http_response": {
+    "envelope_reason": "SCHEMA_ERROR",
+    "items": [],
+    "results": []
+  },
+  "input": {
+    "contractVersion": "model-window-64x6-v0",
+    "featureColumns": [
+      "rd_value",
+      "open",
+      "high",
+      "low",
+      "close",
+      "volume"
+    ],
+    "generatedAt": "2026-01-01T01:23:00Z",
+    "items": [],
+    "lookbackSteps": 64,
+    "timeframe": "1m"
+  },
+  "published": null
+}

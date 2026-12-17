@@ -73,7 +73,7 @@ def _settings(artifacts: Path, state: Path) -> ServiceSettings:
         artifacts_dir=artifacts,
         state_db=state / "ms.sqlite",
         allowed_symbols=("BTCUSDT", "ETHUSDT"),
-        max_staleness_s=120.0,
+        max_staleness_s=900.0,
         publisher="http",
         publisher_url="http://mock-receiver:9000/results",
         retry_max_attempts=3,
@@ -129,7 +129,7 @@ def _run_contour(
     items = {
         (item["symbol"], contour.window_end_iso(item)): item
         for _, item in contour.stream_items()
-        if item["state"] == "READY" and len(item["features"]) == item["pointCount"] == 64
+        if item["state"] == "READY" and len(item["features"]) == item["pointsCollected"] == 64
     }
     for message in messages:
         if message["status"] != "OK":

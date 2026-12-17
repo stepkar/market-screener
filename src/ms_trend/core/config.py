@@ -24,7 +24,7 @@ from pydantic import (
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from ms_trend.core.errors import ConfigError
-from ms_trend.core.types import LOOKBACK_STEPS, RunMode, Task, Timeframe
+from ms_trend.core.types import ALL_SYMBOLS, LOOKBACK_STEPS, RunMode, Task, Timeframe
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -139,6 +139,12 @@ class FeatureSetConfig(FrozenModel):
     groups: Annotated[tuple[str, ...], Field(min_length=1)]
     rd_lag_bars: Annotated[int, Field(ge=0)] = 0
     include_time: bool = False
+    rd_mask_hours: Literal[24, 4] = 24
+    """The rd step is masked on rows whose open time is a multiple of this many hours (UTC).
+
+    24 is the 00:00 UTC reset only; 4 also masks the 04/08/12/16/20 UTC boundaries where the
+    customer reports rd jumps. Part of the feature schema only when it is not 24.
+    """
 
     @field_validator("groups")
     @classmethod
@@ -348,13 +354,15 @@ class ServiceSettings(BaseSettings):
     enabled_tasks: Annotated[tuple[str, ...], NoDecode] = ("direction_state:1m",)
     allowed_symbols: Annotated[tuple[str, ...], NoDecode] = ()
     allowed_symbols_file: Path | None = None
-    max_staleness_s: Annotated[float, Field(gt=0.0)] = 120.0
+    max_staleness_s: Annotated[float, Field(gt=0.0)] = 900.0
+    clock_skew_s: Annotated[float, Field(ge=0.0)] = 0.0
     source: Literal["fixture", "api"] = "fixture"
     source_url: str | None = None
     source_token: SecretStr | None = None
     publisher: Literal["file", "http", "null"] = "file"
     publisher_url: str | None = None
     publisher_token: SecretStr | None = None
+    output_format: Literal["ms-result.v1", "mifi-signal.v0"] = "ms-result.v1"
     retry_max_attempts: Annotated[int, Field(ge=1)] = 5
     retry_max_elapsed_s: Annotated[float, Field(gt=0.0)] = 30.0
     latency_budget_ms: Annotated[float, Field(gt=0.0)] = 100.0
@@ -418,6 +426,9 @@ class ServiceSettings(BaseSettings):
     def _unique_symbols(cls, value: tuple[str, ...]) -> tuple[str, ...]:
         if len(set(value)) != len(value):
             msg = "allowed_symbols must not contain duplicates"
+            raise ValueError(msg)
+        if ALL_SYMBOLS in value and len(value) > 1:
+            msg = f"allowed_symbols wildcard {ALL_SYMBOLS!r} must be the only entry"
             raise ValueError(msg)
         return value
 

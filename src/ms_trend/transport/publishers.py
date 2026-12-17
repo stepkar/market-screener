@@ -1,7 +1,9 @@
 """Result publishers: file (dry run), HTTP (shadow), null.
 
-All publishers are synchronous and take the canonical ``ms-result.v1`` JSON of a result
-(``MsResult.model_dump_json()``, the same form ``StateStore`` keeps). A failure is a
+All publishers are synchronous and take an ``MsResult`` (the canonical ``ms-result.v1`` form
+``StateStore`` keeps). File and HTTP publishers render it in ``MS_OUTPUT_FORMAT``
+(``ms-result.v1`` or the draft view ``mifi-signal.v0``, see ``transport.formats``); the
+idempotency key never depends on the format. A failure is a
 :class:`PublishError`; secrets (the bearer token, URLs with credentials) never reach messages,
 ``repr`` or logs. ``MS_MODE=dry_run`` always writes to a file, never to the network.
 """
@@ -19,6 +21,8 @@ import httpx
 
 from ms_trend.core.errors import ConfigError, PublishError
 from ms_trend.core.types import RunMode
+from ms_trend.service.contract import MS_RESULT_VERSION
+from ms_trend.transport.formats import render_output
 from ms_trend.transport.outbox import delivery_key
 from ms_trend.transport.retry import (
     FatalPublishError,
@@ -40,7 +44,6 @@ if TYPE_CHECKING:
 
 _log = logging.getLogger(__name__)
 
-SCHEMA_VERSION_HEADER: Final = "ms-result.v1"
 DRY_RUN_FILE: Final = "dry_run_results.jsonl"
 DEFAULT_TIMEOUT_S: Final = 5.0
 
@@ -61,8 +64,9 @@ class ResultPublisher(Protocol):
 class FilePublisher:
     """Append one canonical JSON line per result (a log; no dedup, the outbox dedups)."""
 
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, *, output_format: str = MS_RESULT_VERSION) -> None:
         self._path = path
+        self._format = output_format
         self._lock = threading.Lock()
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -76,8 +80,11 @@ class FilePublisher:
         return self._path
 
     def publish(self, result: MsResult) -> None:
-        """Append and fsync one line."""
-        line = result.model_dump_json() + "\n"
+        """Append and fsync one line; a result with no form in the output format is skipped."""
+        text = render_output(result, self._format)
+        if text is None:
+            return
+        line = text + "\n"
         with self._lock:
             try:
                 with self._path.open("a", encoding="utf-8", newline="\n") as handle:
@@ -137,6 +144,7 @@ class HttpPublisher:
         policy: RetryPolicy | None = None,
         timeout_s: float = DEFAULT_TIMEOUT_S,
         sleep: Callable[[float], None] = time.sleep,
+        output_format: str = MS_RESULT_VERSION,
     ) -> None:
         if not url:
             msg = "publisher url is required"
@@ -145,6 +153,7 @@ class HttpPublisher:
             msg = "timeout_s must be a positive finite number"
             raise ConfigError(msg)
         self._url = url
+        self._format = output_format
         self._token = token
         self._policy = RetryPolicy() if policy is None else policy
         self._timeout_s = timeout_s
@@ -156,8 +165,15 @@ class HttpPublisher:
         return f"HttpPublisher(token={'set' if self._token is not None else 'unset'})"
 
     def publish(self, result: MsResult) -> None:
-        """POST the result; raises :class:`PublishError` (fatal 4xx or retries exhausted)."""
-        body = result.model_dump_json().encode("utf-8")
+        """POST the result; raises :class:`PublishError` (fatal 4xx or retries exhausted).
+
+        A result with no form in the output format (``NO_SIGNAL`` in ``mifi-signal.v0``) is not
+        sent; the caller treats it as delivered.
+        """
+        text = render_output(result, self._format)
+        if text is None:
+            return
+        body = text.encode("utf-8")
         headers = self._headers(delivery_key(result))
         call_with_retry(
             lambda: self._attempt(body, headers, result.processing_id),
@@ -185,7 +201,7 @@ class HttpPublisher:
         headers = {
             "Content-Type": "application/json",
             "Idempotency-Key": key,
-            "X-Schema-Version": SCHEMA_VERSION_HEADER,
+            "X-Schema-Version": self._format,
         }
         if self._token is not None:
             headers["Authorization"] = f"Bearer {self._token.get_secret_value()}"
@@ -251,11 +267,17 @@ def build_publisher(
     ``shadow`` follows ``MS_PUBLISHER``; ``http`` without a URL is a :class:`ConfigError`.
     """
     if settings.mode is RunMode.DRY_RUN:
-        return FilePublisher(dry_run_file if dry_run_file is not None else dry_run_path(settings))
+        return FilePublisher(
+            dry_run_file if dry_run_file is not None else dry_run_path(settings),
+            output_format=settings.output_format,
+        )
     if settings.publisher == "null":
         return NullPublisher()
     if settings.publisher == "file":
-        return FilePublisher(dry_run_file if dry_run_file is not None else dry_run_path(settings))
+        return FilePublisher(
+            dry_run_file if dry_run_file is not None else dry_run_path(settings),
+            output_format=settings.output_format,
+        )
     if not settings.publisher_url:
         msg = "MS_PUBLISHER_URL is required when MS_PUBLISHER=http"
         raise ConfigError(msg)
@@ -268,4 +290,5 @@ def build_publisher(
         client=client,
         policy=policy,
         sleep=sleep,
+        output_format=settings.output_format,
     )

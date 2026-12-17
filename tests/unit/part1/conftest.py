@@ -34,7 +34,7 @@ LABELER = ROOT / "configs" / "labels" / "direction_state" / "1m.yaml"
 LABEL_VERSION = load_config(LABELER, DirectionStateLabelerConfig).label_version
 FEATURES_VERSION = load_config(CONFIG, TaskConfig).features.version
 READY = ROOT / "fixtures" / "windows" / "ready.json"
-NOW_OF_READY = "2026-01-01T03:29:00Z"
+NOW_OF_READY = "2026-01-01T01:23:00Z"
 
 
 @contextmanager

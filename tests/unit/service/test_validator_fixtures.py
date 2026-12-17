@@ -54,7 +54,7 @@ ALLOWED = ("BTCUSDT", "ETHUSDT")
 def make_validator(now_ms: int = NOW_MS, seen: set[WindowKey] | None = None) -> WindowValidator:
     return WindowValidator(
         allowed_symbols=ALLOWED,
-        max_staleness_s=120,
+        max_staleness_s=900,
         clock=FixedClock(ms_to_datetime(now_ms)),
         is_duplicate=(lambda k: k in seen) if seen is not None else None,
     )
@@ -105,6 +105,7 @@ def test_reason_coverage() -> None:
         ReasonCode.INVALID_VALUES,
         ReasonCode.UNKNOWN_SYMBOL,
         ReasonCode.GAP,
+        ReasonCode.UNCLOSED_BAR,
         ReasonCode.STALE,
         ReasonCode.DUPLICATE,
     }
@@ -159,7 +160,7 @@ def test_ready_sequence_all_ok_with_replay_clock() -> None:
     seen: set[WindowKey] = set()
     validator = WindowValidator(
         allowed_symbols=ALLOWED,
-        max_staleness_s=120,
+        max_staleness_s=900,
         clock=clock,
         is_duplicate=lambda k: k in seen,
     )

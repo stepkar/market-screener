@@ -33,7 +33,7 @@ class InferRequest:
     artifacts_dir: Path
     symbols: tuple[str, ...] | None = None
     now: dt.datetime | None = None
-    max_staleness_s: float = 120.0
+    max_staleness_s: float = 900.0
     state_db: Path | None = None
 
 

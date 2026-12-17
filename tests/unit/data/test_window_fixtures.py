@@ -28,8 +28,8 @@ STREAMS = FIXTURES / "streams"
 RAW_CSV = RAW_DIR / "sample_minutes.csv"
 MINUTE = 60_000
 SPAN = 63 * MINUTE
-STALE_LAG = 10 * MINUTE
-MAX_STALENESS_MS = 120_000
+STALE_LAG = 20 * MINUTE
+MAX_STALENESS_MS = 900_000
 ALLOWED = frozenset({"BTCUSDT", "ETHUSDT"})
 CONTOUR = (
     "ready",
@@ -51,6 +51,7 @@ EXPECTED_ROWS: tuple[_Row, ...] = (
     ("ready", "0", "BTCUSDT", "READY", "OK", "", "yes"),
     ("warmup", "0", "BTCUSDT", "WARMUP", "NO_SIGNAL", "WARMUP", "yes"),
     ("not_ready", "0", "BTCUSDT", "NOT_READY", "NO_SIGNAL", "NOT_READY", "yes"),
+    ("unclosed_bar", "0", "BTCUSDT", "READY", "NO_SIGNAL", "UNCLOSED_BAR", "yes"),
     ("stale", "0", "BTCUSDT", "READY", "NO_SIGNAL", "STALE", "yes"),
     ("gap_point_count", "0", "BTCUSDT", "READY", "NO_SIGNAL", "GAP", "yes"),
     ("gap_bounds", "0", "BTCUSDT", "READY", "NO_SIGNAL", "GAP", "yes"),
@@ -343,7 +344,7 @@ def test_expected_notes_and_streams_section() -> None:
     text = (WINDOWS / "EXPECTED.md").read_text(encoding="utf-8")
     now = _now_ms(_windows())
     assert "MS_ALLOWED_SYMBOLS=BTCUSDT,ETHUSDT" in text
-    assert "MS_MAX_STALENESS_S=120" in text
+    assert "MS_MAX_STALENESS_S=900" in text
     assert f"now={now}" in text
     assert "task `direction_state`" in text
     assert "timeframe `1m`" in text
@@ -385,6 +386,7 @@ def test_clock_and_envelope_shape() -> None:
     text = (WINDOWS / "EXPECTED.md").read_text(encoding="utf-8")
     assert f"now={now}" in text
     for name, payload in windows.items():
+        assert payload["contractVersion"] == "model-window-64x6-v1"
         assert payload["timeframe"] == "1m"
         assert payload["lookbackSteps"] == 64
         if name == "wrong_columns_order":
@@ -403,8 +405,11 @@ def test_clock_and_envelope_shape() -> None:
             if name == "stale":
                 assert end == now - STALE_LAG
                 assert now - end > MAX_STALENESS_MS
+            elif name == "unclosed_bar":
+                assert end == now
+                assert now < end + MINUTE
             else:
-                assert abs(now - end) <= MAX_STALENESS_MS
+                assert MINUTE <= now - end <= MAX_STALENESS_MS
 
 
 def test_ready_warmup_not_ready_and_stale() -> None:
@@ -413,7 +418,8 @@ def test_ready_warmup_not_ready_and_stale() -> None:
     assert ready["symbol"] == "BTCUSDT"
     assert ready["state"] == "READY"
     assert ready["reason"] is None
-    assert ready["pointCount"] == 64
+    assert ready["pointsCollected"] == 64
+    assert ready["expectedPoints"] == 64
     features = ready["features"]
     assert isinstance(features, list)
     assert len(features) == 64
@@ -423,8 +429,9 @@ def test_ready_warmup_not_ready_and_stale() -> None:
 
     warmup = _item(windows["warmup"])
     assert warmup["state"] == "WARMUP"
-    assert warmup["reason"] == "warmup"
-    assert warmup["pointCount"] == 40
+    assert warmup["reason"] == "not_enough_points"
+    assert warmup["pointsCollected"] == 40
+    assert warmup["expectedPoints"] == 64
     assert warmup["symbol"] == "BTCUSDT"
     assert warmup["features"] == features[-40:]
     assert warmup["windowEndTimestamp"] == ready["windowEndTimestamp"]
@@ -434,19 +441,27 @@ def test_ready_warmup_not_ready_and_stale() -> None:
     not_ready = _item(windows["not_ready"])
     assert not_ready["state"] == "NOT_READY"
     assert not_ready["reason"] == "not_ready"
-    assert not_ready["pointCount"] == 0
+    assert not_ready["pointsCollected"] == 0
+    assert not_ready["expectedPoints"] == 64
     assert not_ready["features"] == []
-    assert _without(not_ready, "state", "reason", "pointCount", "features") == _without(
-        ready, "state", "reason", "pointCount", "features"
+    assert _without(not_ready, "state", "reason", "pointsCollected", "features") == _without(
+        ready, "state", "reason", "pointsCollected", "features"
     )
 
     stale = _item(windows["stale"])
     assert stale["state"] == "READY"
     assert stale["reason"] is None
-    assert stale["pointCount"] == 64
+    assert stale["pointsCollected"] == stale["expectedPoints"] == 64
     assert int(stale["windowEndTimestamp"]) - int(stale["windowStartTimestamp"]) == SPAN
     _assert_matches_csv(stale, "BTCUSDT")
     assert stale["windowEndTimestamp"] != ready["windowEndTimestamp"]
+
+    unclosed = _item(windows["unclosed_bar"])
+    assert unclosed["state"] == "READY"
+    assert unclosed["pointsCollected"] == unclosed["expectedPoints"] == 64
+    assert int(unclosed["windowEndTimestamp"]) - int(unclosed["windowStartTimestamp"]) == SPAN
+    assert int(unclosed["windowEndTimestamp"]) == int(ready["windowEndTimestamp"]) + MINUTE
+    _assert_matches_csv(unclosed, "BTCUSDT")
 
 
 def test_broken_fixtures_differ_only_as_intended() -> None:
@@ -455,13 +470,14 @@ def test_broken_fixtures_differ_only_as_intended() -> None:
     ready_features = ready["features"]
 
     gap_count = _item(windows["gap_point_count"])
-    assert gap_count["pointCount"] == 63
+    assert gap_count["pointsCollected"] == 63
+    assert gap_count["expectedPoints"] == 64
     assert len(gap_count["features"]) == 64
     assert all(len(row) == 6 for row in gap_count["features"])
-    assert _without(gap_count, "pointCount") == _without(ready, "pointCount")
+    assert _without(gap_count, "pointsCollected") == _without(ready, "pointsCollected")
 
     gap_bounds = _item(windows["gap_bounds"])
-    assert gap_bounds["pointCount"] == 64
+    assert gap_bounds["pointsCollected"] == 64
     assert len(gap_bounds["features"]) == 64
     end = int(gap_bounds["windowEndTimestamp"])
     assert gap_bounds["windowStartTimestamp"] == end - 64 * MINUTE
@@ -479,7 +495,7 @@ def test_broken_fixtures_differ_only_as_intended() -> None:
     _assert_one_cell(inf["features"], ready_features, math.isinf)
 
     wrong_shape = _item(windows["wrong_shape"])
-    assert wrong_shape["pointCount"] == 64
+    assert wrong_shape["pointsCollected"] == 64
     assert wrong_shape["features"] == ready_features[:63]
     assert len(wrong_shape["features"]) == 63
     assert _without(wrong_shape, "features") == _without(ready, "features")
@@ -566,7 +582,7 @@ def test_multi_mixed() -> None:
     assert eth["symbol"] == "ETHUSDT"
     assert eth["state"] == "READY"
     assert eth["reason"] is None
-    assert eth["pointCount"] == 64
+    assert eth["pointsCollected"] == 64
     assert int(eth["windowEndTimestamp"]) - int(eth["windowStartTimestamp"]) == SPAN
     _assert_matches_csv(eth, "ETHUSDT")
     assert abs(now - int(eth["windowEndTimestamp"])) <= MAX_STALENESS_MS
@@ -575,7 +591,7 @@ def test_multi_mixed() -> None:
 
     assert invalid["symbol"] == "ETHUSDT"
     assert invalid["state"] == "READY"
-    assert invalid["pointCount"] == 64
+    assert invalid["pointsCollected"] == 64
     assert invalid["windowEndTimestamp"] != eth["windowEndTimestamp"]
     assert abs(now - int(invalid["windowEndTimestamp"])) <= MAX_STALENESS_MS
     assert int(invalid["windowEndTimestamp"]) - int(invalid["windowStartTimestamp"]) == SPAN
@@ -648,7 +664,7 @@ def test_streams_strict_and_sliding() -> None:
         assert item["symbol"] == "BTCUSDT"
         assert item["state"] == "READY"
         assert item["reason"] is None
-        assert item["pointCount"] == 64
+        assert item["pointsCollected"] == 64
         assert int(item["windowEndTimestamp"]) - int(item["windowStartTimestamp"]) == SPAN
         _assert_matches_csv(item, "BTCUSDT")
         end = int(item["windowEndTimestamp"])
@@ -666,7 +682,8 @@ def test_streams_strict_and_sliding() -> None:
 def test_contour_idempotency_keys_are_first_seen() -> None:
     """OK/DUPLICATE items reach idempotency; DUPLICATE iff the key was already seen.
 
-    Stale iff ``now - windowEnd > 120 s`` (strict). ``ready_sequence.jsonl`` keys are unique.
+    Stale iff ``now - windowEnd > 900 s`` (strict); unclosed iff ``now < windowEnd + 60 s``.
+    ``ready_sequence.jsonl`` keys are unique.
     """
     windows = _windows()
     now = _now_ms(windows)
@@ -697,10 +714,12 @@ def test_contour_idempotency_keys_are_first_seen() -> None:
             end = int(item["windowEndTimestamp"])
             if reason == ReasonCode.STALE.value:
                 assert now - end > MAX_STALENESS_MS
+            if reason == ReasonCode.UNCLOSED_BAR.value:
+                assert now < end + MINUTE
             reaches = status == ResultStatus.OK.value or reason == ReasonCode.DUPLICATE.value
             if not reaches:
                 continue
-            assert now - end <= MAX_STALENESS_MS
+            assert MINUTE <= now - end <= MAX_STALENESS_MS
             key = (str(item["symbol"]), timeframe, end)
             assert (reason == ReasonCode.DUPLICATE.value) is (key in seen)
             seen.add(key)

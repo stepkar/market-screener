@@ -43,13 +43,22 @@ FEATURE_SCHEMA_NAME: Final = "feature-schema.json"
 LABEL_DEFINITION_NAME: Final = "label-definition.json"
 METRICS_NAME: Final = "metrics.json"
 
-ModelFormat = Literal["lightgbm-text", "dummy-json", "baseline-json", "logreg-json"]
+ModelFormat = Literal[
+    "lightgbm-text",
+    "dummy-json",
+    "baseline-json",
+    "logreg-json",
+    "xgboost-json",
+    "catboost-cbm",
+]
 
 MODEL_FILES: Final[Mapping[str, str]] = {
     "lightgbm-text": "model.lgb.txt",
     "dummy-json": "model.dummy.json",
     "baseline-json": "model.baseline.json",
     "logreg-json": "model.logreg.json",
+    "xgboost-json": "model.xgb.json",
+    "catboost-cbm": "model.cat.cbm",
 }
 _SIDE_FILES: Final = (
     CALIBRATOR_NAME,
@@ -76,6 +85,8 @@ class TrainingEnv(FrozenModel):
     python: str
     lightgbm: str | None
     platform: str
+    xgboost: str | None = None
+    catboost: str | None = None
 
 
 class Period(FrozenModel):
@@ -663,6 +674,18 @@ def _instantiate(manifest: ModelManifest, contents: Mapping[str, bytes]) -> Mode
         logreg = LogRegDirection.from_bytes(contents[MODEL_FILES[manifest.model_format]])
         _check_direction_model(manifest, contents, logreg.feature_names_, logreg.classes_)
         return logreg
+    if manifest.model_format == "xgboost-json":
+        from ms_trend.research.xgb import XgbDirection  # noqa: PLC0415  # research extra
+
+        xgboost = XgbDirection.from_bytes(contents[MODEL_FILES[manifest.model_format]])
+        _check_direction_model(manifest, contents, xgboost.feature_names_, xgboost.classes_)
+        return xgboost
+    if manifest.model_format == "catboost-cbm":
+        from ms_trend.research.cat import CatDirection  # noqa: PLC0415  # research extra
+
+        catboost = CatDirection.from_bytes(contents[MODEL_FILES[manifest.model_format]])
+        _check_direction_model(manifest, contents, catboost.feature_names_, catboost.classes_)
+        return catboost
     assert_never(manifest.model_format)
 
 

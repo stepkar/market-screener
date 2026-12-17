@@ -127,6 +127,7 @@ class ReasonCode(StrEnum):
     INVALID_VALUES = "INVALID_VALUES"
     UNKNOWN_SYMBOL = "UNKNOWN_SYMBOL"
     GAP = "GAP"
+    UNCLOSED_BAR = "UNCLOSED_BAR"
     STALE = "STALE"
     DUPLICATE = "DUPLICATE"
     MODEL_UNAVAILABLE = "MODEL_UNAVAILABLE"
@@ -156,6 +157,7 @@ TIMESTAMP: Final = "timestamp"
 DS_COLUMNS: Final = ("rd_value", "open", "high", "low", "close", "volume")
 OHLCV_COLUMNS: Final = ("open", "high", "low", "close", "volume")
 LOOKBACK_STEPS: Final = 64
+ALL_SYMBOLS: Final = "*"  # allowed-symbols wildcard: the watchlist is dynamic
 RAW_COLUMNS: Final = (
     "timestamp",
     "symbol",

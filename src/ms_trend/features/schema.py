@@ -44,6 +44,7 @@ if TYPE_CHECKING:
 SCHEMA_VERSION: Final = 1
 HASH_KEY: Final = "schema_hash"
 _FILE_MODE: Final = 0o644
+_DAILY_MASK_HOURS: Final = 24
 
 
 _FINGERPRINT_SEED: Final = 20_261_209
@@ -125,6 +126,11 @@ def build_feature_schema(config: FeatureSetConfig | None = None) -> dict[str, An
             for s in specs
         ],
     }
+    if cfg.rd_mask_hours != _DAILY_MASK_HOURS:
+        schema["rd_boundary_mask"] = {
+            "period_hours": cfg.rd_mask_hours,
+            "masked_row": "ts % (period_hours * 3_600_000) == 0",
+        }
     schema[HASH_KEY] = schema_hash(schema)
     return schema
 

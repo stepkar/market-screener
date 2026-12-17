@@ -33,7 +33,8 @@ class WindowMeta:
     window_start_ts_ms: int
     window_end_ts_ms: int
     generated_at: dt.datetime
-    point_count: int
+    points_collected: int
+    expected_points: int
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -90,6 +91,7 @@ def to_validated_window(
         window_start_ts_ms=int(item_raw["windowStartTimestamp"]),
         window_end_ts_ms=int(item_raw["windowEndTimestamp"]),
         generated_at=generated_at,
-        point_count=int(item_raw["pointCount"]),
+        points_collected=int(item_raw["pointsCollected"]),
+        expected_points=int(item_raw["expectedPoints"]),
     )
     return ValidatedWindow(meta=meta, array=array)

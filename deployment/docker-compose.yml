@@ -1,17 +1,33 @@
-# Test contour (arch 11.11). Prepare artifacts first: `make e2e` (or tests/e2e/test_contour.py).
-# Host paths are overridable: MS_E2E_ARTIFACTS (default ../.e2e/artifacts), MS_RECEIVER_PORT.
+# Compose profiles (run from the repo root; `make up|demo|down|docker-train` wrap them).
+#   contour  mock-receiver + service + fixture-source on the real active artifact (read-only mount)
+#   live     service + api-worker (the API client lands in plan2 F8: the worker exits non-zero until then);
+#            the worker keeps state + outbox in the named volume live-state, the HTTP service in tmpfs
+#            (it is shared with `contour`, whose demo must start from empty state every time)
+#   train    one-shot clean-room `make reproduce-part1` in Dockerfile.train into build/train-out,
+#            raw data mounted read-only
+# Settings come from deployment/.env (copy deployment/.env.example); no secrets in the repo.
+# Host paths below are relative to this file.
+name: ms-trend
+
 x-ms-env: &ms-env
-  MS_MODE: shadow
+  MS_MODE: ${MS_MODE:-shadow}
   MS_ARTIFACTS_DIR: /artifacts
   MS_STATE_DB: /state/ms.sqlite
-  MS_ALLOWED_SYMBOLS: BTCUSDT,ETHUSDT
-  MS_MAX_STALENESS_S: "120"
+  MS_ALLOWED_SYMBOLS: ${MS_ALLOWED_SYMBOLS:-*}
+  MS_MAX_STALENESS_S: ${MS_MAX_STALENESS_S:-900}
+  MS_OUTPUT_FORMAT: ${MS_OUTPUT_FORMAT:-ms-result.v1}
   MS_PUBLISHER: http
-  MS_PUBLISHER_URL: http://mock-receiver:9000/results
-  MS_RETRY_MAX_ELAPSED_S: "20"
+  MS_PUBLISHER_URL: ${MS_PUBLISHER_URL:-http://mock-receiver:9000/results}
+  MS_PUBLISHER_TOKEN: ${MS_PUBLISHER_TOKEN:-}
+  MS_RETRY_MAX_ELAPSED_S: ${MS_RETRY_MAX_ELAPSED_S:-20}
+
+x-artifacts: &artifacts
+  ${MS_ARTIFACTS_HOST:-../artifacts}:/artifacts:ro
 
 services:
   mock-receiver:
+    profiles: [contour]
+    image: ms-mock-receiver:${MS_RECEIVER_VERSION:-2.0}
     build:
       context: ..
       dockerfile: deployment/mock_receiver/Dockerfile
@@ -26,28 +42,33 @@ services:
       retries: 15
 
   service:
+    profiles: [contour, live]
+    image: ms-trend-service:${MS_IMAGE_TAG:-dev}
     build:
       context: ..
       dockerfile: deployment/Dockerfile
     ports:
-      - "8000:8000"
+      - "${MS_SERVICE_PORT:-8000}:8000"
     environment: *ms-env
     volumes:
-      - ${MS_E2E_ARTIFACTS:-../.e2e/artifacts}:/artifacts:ro
+      - *artifacts
     tmpfs:
       - /state:uid=10001
     depends_on:
       mock-receiver:
         condition: service_healthy
+        required: false
 
   fixture-source:
+    profiles: [contour]
+    image: ms-trend-service:${MS_IMAGE_TAG:-dev}
     build:
       context: ..
       dockerfile: deployment/Dockerfile
     command: ["ms-trend", "serve", "--source", "fixture", "--stream", "/streams/contour.jsonl", "--once"]
     environment: *ms-env
     volumes:
-      - ${MS_E2E_ARTIFACTS:-../.e2e/artifacts}:/artifacts:ro
+      - *artifacts
       - ../fixtures/streams:/streams:ro
     tmpfs:
       - /state:uid=10001
@@ -57,3 +78,50 @@ services:
     depends_on:
       mock-receiver:
         condition: service_healthy
+
+  # Blocked by the NDA (plan2 F8): `serve --source api` raises until the client exists.
+  api-worker:
+    profiles: [live]
+    image: ms-trend-service:${MS_IMAGE_TAG:-dev}
+    build:
+      context: ..
+      dockerfile: deployment/Dockerfile
+    command: ["ms-trend", "serve", "--source", "api", "--loop"]
+    environment:
+      <<: *ms-env
+      MS_STATE_DB: /app/state/ms.sqlite
+      MS_SOURCE: api
+      MS_SOURCE_URL: ${MS_SOURCE_URL:-}
+      MS_SOURCE_TOKEN: ${MS_SOURCE_TOKEN:-}
+    volumes:
+      - *artifacts
+      # idempotency state + outbox must survive restarts (tmpfs would re-send or lose results);
+      # /app/state is owned by the app user in the image, so the new volume inherits that owner
+      - live-state:/app/state
+    restart: "no"
+    healthcheck:
+      disable: true
+
+  # Clean-room: every output (data, manifests, artifacts, runs, reports, reproduce-check.json) goes
+  # to MS_TRAIN_OUT_HOST; the repo's manifests/, reports/ and artifacts/ are not mounted, the frozen
+  # split and the reference come from the copy baked into the image. Serve the result with
+  # MS_ARTIFACTS_HOST=../build/train-out/artifacts make demo
+  train:
+    profiles: [train]
+    image: ms-trend-train:${MS_IMAGE_TAG:-dev}
+    build:
+      context: ..
+      dockerfile: deployment/Dockerfile.train
+    user: "${MS_TRAIN_UID:-10001}:${MS_TRAIN_GID:-10001}"
+    command:
+      - make
+      - reproduce-part1
+      - RAW_DIR=data/marketscreener-2026-10-v1/raw/marketscreener
+      - WORKDIR=/app/out
+    volumes:
+      - ${MS_RAW_HOST_DIR:-../data/marketscreener-2026-10-v1}:/app/data/marketscreener-2026-10-v1:ro
+      - ${MS_TRAIN_OUT_HOST:-../build/train-out}:/app/out
+    restart: "no"
+
+volumes:
+  live-state:

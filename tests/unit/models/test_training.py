@@ -170,6 +170,8 @@ def _poison(matrix: DirectionMatrix, mask: Array, *, keys: bool) -> DirectionMat
 
 def _assert_same(first: TrainResult, second: TrainResult) -> None:
     assert first.model_sha256 == second.model_sha256
+    assert isinstance(first.model, LgbmDirection | LogRegDirection)
+    assert isinstance(second.model, LgbmDirection | LogRegDirection)
     assert first.model.to_bytes() == second.model.to_bytes()
     assert first.metrics == second.metrics
     assert first.model.class_weights_ == second.model.class_weights_
@@ -560,8 +562,8 @@ def test_the_parts_and_the_kind_are_checked(
         return dataclasses.replace(direction_split, parts={**parts, "val": selection})
 
     spec = SPECS["logreg"]
-    unknown = spec.model_copy(update={"kind": "xgboost"})
-    with pytest.raises(ConfigError, match="unknown model kind 'xgboost'"):
+    unknown = spec.model_copy(update={"kind": "svm"})
+    with pytest.raises(ConfigError, match="unknown model kind 'svm'"):
         train_direction(direction_matrix, direction_split, unknown)
     with pytest.raises(DataValidationError, match="must cover"):
         train_direction(direction_matrix, with_val(Selection(np.ones(n - 1, bool), 0, 0)), spec)

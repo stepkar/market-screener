@@ -86,10 +86,10 @@ No keys or tokens are needed for part 1. Optional service settings (`MS_SOURCE_T
 
 `make reproduce-part2` ... `make reproduce-part5` are stubs (parts 2-5 are not implemented).
 
-One window through the active model (the fixture window ends at 03:28 UTC; without `--now` the wall clock makes it `STALE`):
+One window through the active model (the fixture window ends at 01:22 UTC; without `--now` the wall clock makes it `STALE`):
 
 ```bash
-uv run ms-trend infer --window fixtures/windows/ready.json --now 2026-01-01T03:29:00Z
+uv run ms-trend infer --window fixtures/windows/ready.json --now 2026-01-01T01:23:00Z
 ```
 
 The result carries the label, the probabilities and `confidence` (the probability of the chosen class). The label is the post-processed decision tuned for macro-F1; the probabilities are calibrated to the class shares (`prior_shift` calibration), so a `BUY_HOLD` label can come with `P(BUY_HOLD)` below `P(NEUTRAL)`: compare it with the share of the class (about 15%), not with 0.5.
@@ -99,6 +99,12 @@ Research commands (run by hand, see the reports for what they produced): `uv run
 **`ms-trend evaluate --final` opens the test part and is journaled** in [reports/test-access-log.json](reports/test-access-log.json) (three entries: two for the lag-0 model `ds-1m-20261213-7f55f9f1`, the second rebuilt the report; the third for the current model after the `rd_value` lead was found on train data). Do not run it again; use `make model-card` to rebuild the card.
 
 Running the service and rolling a model back: [deployment/RUNBOOK.md](deployment/RUNBOOK.md). Contracts, contour, what is not proven: [reports/integration.md](reports/integration.md).
+
+## Output format `mifi-signal.v0` (draft)
+
+`MS_OUTPUT_FORMAT=ms-result.v1` (default, internal) or `mifi-signal.v0`: a view with the customer's field names (`symbol`, `windowEndTimestamp`, `predicted_turn_event`, `event_probabilities`, `predicted_turn_state`, `state_probabilities`, `model_version`, `feature_schema_version`, plus `contract_version`, `processing_id`, `generated_at`, `status`). Only `OK` direction results are published in it; `NO_SIGNAL` (warm-up, rejected, failed windows) publishes nothing. `predicted_turn_event` / `event_probabilities` are always `null` (turn detection is not delivered); `predicted_turn_state` is the direction class (`SELL_HOLD|NEUTRAL|BUY_HOLD`). An abstained prediction is published as `NEUTRAL`. The state store, the outbox and the `Idempotency-Key` stay `ms-result.v1`. Schema: `contracts/mifi-signal.v0.schema.json` (draft until the organizer's final contract). Examples (success, skip, error): `contracts/examples/`.
+
+How to reproduce (mock receiver, no Docker): `uv run pytest tests/e2e/test_contour_inprocess.py -k mifi -q`. The mock receiver (`deployment/mock_receiver/`, `GET /health` shows its version and the accepted contract versions) validates every message by `X-Schema-Version`.
 
 ## Spec item → path
 

@@ -1,19 +1,32 @@
-FROM python:3.12-slim AS builder
+# Service image. Build context: repository root.
+#   docker buildx build -f deployment/Dockerfile -t ms-trend-service:$(git rev-parse --short HEAD) .
+# Base images are pinned by digest (multi-arch index: linux/amd64 and linux/arm64). Dependencies
+# come from requirements.txt (`make export-requirements`, exported from uv.lock with hashes) and
+# are installed with --require-hashes; only the runtime learner library (LightGBM) is included.
+FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS builder
 
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
+COPY --from=ghcr.io/astral-sh/uv:0.13.13@sha256:b22461f453ec935bce4a4c3f81f6a0b108868936a28d19ba268187a561bb27af /uv /uvx /bin/
 
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy
 
 WORKDIR /app
 
-COPY pyproject.toml uv.lock README.md ./
-RUN uv sync --locked --no-dev --no-install-project
+RUN uv venv /app/.venv
+COPY requirements.txt ./
+RUN uv pip install --python /app/.venv/bin/python --require-hashes --no-deps -r requirements.txt
 
+# The project wheel is built offline by a hash-pinned hatchling in its own venv (no build isolation,
+# so nothing unpinned is fetched); the runtime venv gets only the wheel.
+COPY requirements-build.txt ./
+RUN uv venv /opt/build \
+    && uv pip install --python /opt/build/bin/python --require-hashes --no-deps -r requirements-build.txt
+COPY pyproject.toml README.md ./
 COPY src ./src
-RUN uv sync --locked --no-dev
+RUN /opt/build/bin/python -m hatchling build -t wheel -d /tmp/wheel \
+    && uv pip install --python /app/.venv/bin/python --no-deps /tmp/wheel/*.whl
 
-FROM python:3.12-slim AS runtime
+FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS runtime
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends libgomp1 curl \
@@ -26,7 +39,6 @@ RUN useradd --create-home --uid 10001 app \
 WORKDIR /app
 
 COPY --from=builder --chown=app:app /app/.venv /app/.venv
-COPY --from=builder --chown=app:app /app/src /app/src
 
 ENV PATH=/app/.venv/bin:$PATH \
     PYTHONUNBUFFERED=1 \

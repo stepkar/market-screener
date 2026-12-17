@@ -65,8 +65,12 @@ def final_evaluation[T](  # noqa: PLR0913
     model: str,
     split_config: Path | None = None,
     now: dt.datetime | None = None,
+    compared: tuple[str, ...] = (),
 ) -> T:
     """Run ``evaluate(manifest)`` on the frozen split, then journal the access.
+
+    ``compared``: other models scored in the same access (``name=version``); recorded in the one
+    entry as ``compared`` (absent when empty, so older entries keep their layout).
 
     Raises ``SplitNotFrozenError`` before anything runs when the manifest is missing or invalid,
     ``SplitError`` when ``split_config`` no longer matches it, and ``DataValidationError`` when
@@ -80,16 +84,16 @@ def final_evaluation[T](  # noqa: PLR0913
     read_access_log(log_path)  # an unreadable journal stops the run before test is touched
     result = evaluate(manifest)
     moment = now if now is not None else dt.datetime.now(dt.UTC)
-    _append(
-        log_path,
-        {
-            "accessed_at": iso_utc_ms(to_ms(moment)),
-            "user": _user(),
-            "model": model,
-            "test_start": manifest.boundaries.test_start.iso,
-            "split_manifest_sha256": sha256_file(manifest_path),
-            "split_frozen_at": manifest.frozen_at,
-            "code_version": git_sha(),
-        },
-    )
+    entry: dict[str, Any] = {
+        "accessed_at": iso_utc_ms(to_ms(moment)),
+        "user": _user(),
+        "model": model,
+        "test_start": manifest.boundaries.test_start.iso,
+        "split_manifest_sha256": sha256_file(manifest_path),
+        "split_frozen_at": manifest.frozen_at,
+        "code_version": git_sha(),
+    }
+    if compared:
+        entry["compared"] = list(compared)
+    _append(log_path, entry)
     return result

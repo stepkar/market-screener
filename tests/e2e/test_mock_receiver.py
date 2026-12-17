@@ -42,6 +42,38 @@ def test_golden_payloads_are_schema_valid(contour: type[Contour]) -> None:
     assert receiver.received()["count"] == len(contour.golden())
 
 
+def _mifi(contour: type[Contour]) -> dict[str, Any]:
+    from ms_trend.service.contract import MsResult  # noqa: PLC0415
+    from ms_trend.transport.formats import to_mifi_signal  # noqa: PLC0415
+
+    message = to_mifi_signal(MsResult.model_validate(_ok(contour)))
+    assert message is not None
+    return message
+
+
+def test_mifi_signal_is_validated_by_its_version(contour: type[Contour]) -> None:
+    receiver = contour.make_receiver()
+    message = _mifi(contour)
+    headers = _headers(PID, **{"X-Schema-Version": "mifi-signal.v0"})
+    assert receiver.handle_post(headers, _body(message))[0] == 200
+    assert receiver.handle_post(headers, _body(message))[1]["result"] == "duplicate"
+    # the body of one contract under the header of the other is a schema violation
+    assert receiver.handle_post(_headers("x"), _body(message))[0] == 422
+    other = {**_ok(contour)}
+    assert receiver.handle_post({**headers, "Idempotency-Key": "y"}, _body(other))[0] == 422
+    broken = {**message, "predicted_turn_state": "BUY"}
+    assert receiver.handle_post({**headers, "Idempotency-Key": "z"}, _body(broken))[0] == 422
+    report = receiver.received()
+    assert (report["count"], report["duplicates"], report["rejected"]) == (1, 1, 3)
+
+
+def test_health_reports_receiver_and_contract_versions(contour: type[Contour]) -> None:
+    health = contour.make_receiver().health()
+    assert health["status"] == "ok"
+    assert health["receiver_version"].startswith("mock-receiver/")
+    assert health["accepts"] == ["mifi-signal.v0", "ms-result.v1"]
+
+
 def test_dedup_by_idempotency_key_not_processing_id(contour: type[Contour]) -> None:
     """NO_SIGNAL and a later OK of one window share ``processing_id``; both must be kept."""
     receiver = contour.make_receiver()
@@ -170,7 +202,7 @@ def test_http_front(contour: type[Contour]) -> None:
     base = f"http://127.0.0.1:{server.server_address[1]}"
     try:
         with urllib.request.urlopen(f"{base}/health") as health:  # noqa: S310
-            assert health.read() == b"ok"
+            assert json.loads(health.read())["status"] == "ok"
         request = urllib.request.Request(  # noqa: S310
             f"{base}/results", data=_body(_ok(contour)), headers=_headers(), method="POST"
         )

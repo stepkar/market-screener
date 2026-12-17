@@ -199,6 +199,7 @@ def validated_window() -> Callable[..., tuple[np.ndarray[Any, Any], np.ndarray[A
         first = end_row - (length - 1)
         end_ts = int(frame["timestamp"].iloc[end_row])
         envelope = {
+            "contractVersion": "model-window-64x6-v1",
             "timeframe": "1m",
             "lookbackSteps": length,
             "featureColumns": list(DS_COLUMNS),
@@ -208,7 +209,8 @@ def validated_window() -> Callable[..., tuple[np.ndarray[Any, Any], np.ndarray[A
                     "symbol": symbol,
                     "state": "READY",
                     "reason": None,
-                    "pointCount": length,
+                    "pointsCollected": length,
+                    "expectedPoints": length,
                     "windowStartTimestamp": int(frame["timestamp"].iloc[first]),
                     "windowEndTimestamp": end_ts,
                     "features": frame.iloc[first : end_row + 1][list(DS_COLUMNS)]
@@ -219,7 +221,7 @@ def validated_window() -> Callable[..., tuple[np.ndarray[Any, Any], np.ndarray[A
         }
         validator = WindowValidator(
             allowed_symbols=[symbol],
-            max_staleness_s=120,
+            max_staleness_s=900,
             clock=FixedClock(ms_to_datetime(end_ts + minute)),
         )
         verdict = validator.validate_envelope(json.dumps(envelope)).verdicts[0]

@@ -1,12 +1,14 @@
-"""Mock receiver core: validates ``ms-result.v1``, journals, dedups by ``Idempotency-Key``.
+"""Mock receiver core: validates ``ms-result.v1`` / ``mifi-signal.v0``, journals, dedups.
 
 Transport-free (stdlib + ``jsonschema``), so the same logic runs behind the stdlib HTTP server
 (``server.py``) and behind ``httpx.MockTransport`` in the in-process contour test.
 
 Contract (mirrors ``ms_trend.transport.publishers.HttpPublisher``):
 
-* ``POST`` body = one ``ms-result.v1`` JSON document; headers ``Idempotency-Key`` (required),
-  ``X-Schema-Version: ms-result.v1`` (required), ``Authorization: Bearer`` (only when a token is
+* ``POST`` body = one JSON document of a known contract (``ms-result.v1`` or the draft
+  ``mifi-signal.v0``); headers ``Idempotency-Key`` (required), ``X-Schema-Version`` = that
+  contract version (required; the body is validated by it, and its own ``schema_version`` /
+  ``contract_version`` field must agree), ``Authorization: Bearer`` (only when a token is
   configured).
 * New key -> 200 ``accepted``. Known key -> 200 ``duplicate`` (counted, first version kept, the
   message is NOT stored again; a different body under a known key also counts as a conflict).
@@ -23,15 +25,15 @@ import hmac
 import json
 import threading
 from http import HTTPStatus
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
 import jsonschema
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
-    from pathlib import Path
+    from collections.abc import Callable, Mapping, Sequence
 
-SCHEMA_VERSION: Final = "ms-result.v1"
+RECEIVER_VERSION: Final = "mock-receiver/2.0"
 IDEMPOTENCY_HEADER: Final = "idempotency-key"
 SCHEMA_HEADER: Final = "x-schema-version"
 AUTH_HEADER: Final = "authorization"
@@ -47,15 +49,18 @@ class Receiver:
 
     def __init__(
         self,
-        schema: Mapping[str, Any],
+        schema: Mapping[str, Any] | Sequence[Mapping[str, Any]],
         journal: Path | None = None,
         *,
         token: str | None = None,
         clock: Callable[[], str] = _now,
     ) -> None:
-        cls = jsonschema.validators.validator_for(schema)
-        cls.check_schema(schema)
-        self._validator = cls(schema)
+        schemas = [schema] if isinstance(schema, dict) else list(schema)
+        self._validators: dict[str, Any] = {}
+        for item in schemas:
+            cls = jsonschema.validators.validator_for(item)
+            cls.check_schema(item)
+            self._validators[str(item["$id"])] = cls(item)
         self._journal = journal
         self._token = token or None
         self._clock = clock
@@ -71,11 +76,28 @@ class Receiver:
 
     @classmethod
     def from_schema_file(
-        cls, schema_path: Path, journal: Path | None = None, *, token: str | None = None
+        cls,
+        schema_path: Path | Sequence[Path],
+        journal: Path | None = None,
+        *,
+        token: str | None = None,
     ) -> Receiver:
-        """Build a receiver from a JSON Schema file (``contracts/ms-result.v1.schema.json``)."""
-        schema = json.loads(schema_path.read_text(encoding="utf-8"))
-        return cls(schema, journal, token=token)
+        """Build a receiver from JSON Schema file(s) (``contracts/*.schema.json``).
+
+        Each schema's ``$id`` is the contract version it validates.
+        """
+        paths = [schema_path] if isinstance(schema_path, Path) else list(schema_path)
+        schemas = [json.loads(p.read_text(encoding="utf-8")) for p in paths]
+        return cls(schemas, journal, token=token)
+
+    @property
+    def versions(self) -> list[str]:
+        """Accepted contract versions."""
+        return sorted(self._validators)
+
+    def health(self) -> dict[str, Any]:
+        """Body of ``GET /health``: receiver version and accepted contract versions."""
+        return {"status": "ok", "receiver_version": RECEIVER_VERSION, "accepts": self.versions}
 
     # --- API ----------------------------------------------------------------------------------
 
@@ -91,7 +113,8 @@ class Receiver:
                 payload: object = json.loads(body.decode("utf-8"))
             except (UnicodeDecodeError, ValueError):
                 return self._reject(HTTPStatus.UNPROCESSABLE_ENTITY, key, "not JSON", None)
-            errors = sorted(self._validator.iter_errors(payload), key=lambda e: list(e.path))
+            validator = self._validators[lowered[SCHEMA_HEADER]]
+            errors = sorted(validator.iter_errors(payload), key=lambda e: list(e.path))
             if errors or not isinstance(payload, dict):
                 detail = errors[0].message if errors else "not an object"
                 return self._reject(HTTPStatus.UNPROCESSABLE_ENTITY, key, detail[:200], payload)
@@ -117,8 +140,8 @@ class Receiver:
             return HTTPStatus.UNAUTHORIZED, "bad token"
         if not key:
             return HTTPStatus.BAD_REQUEST, "missing Idempotency-Key"
-        if lowered.get(SCHEMA_HEADER, "") != SCHEMA_VERSION:
-            return HTTPStatus.BAD_REQUEST, f"X-Schema-Version must be {SCHEMA_VERSION}"
+        if lowered.get(SCHEMA_HEADER, "") not in self._validators:
+            return HTTPStatus.BAD_REQUEST, f"X-Schema-Version must be one of {self.versions}"
         if len(body) > MAX_BODY_BYTES:
             return HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "body too large"
         return None

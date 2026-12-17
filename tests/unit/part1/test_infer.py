@@ -142,8 +142,8 @@ def test_infer_matches_the_offline_row(part1: Part1, tmp_path: Path) -> None:
 def test_off_grid_window_end_is_no_signal(part1: Part1, tmp_path: Path) -> None:
     document = json.loads(READY.read_text(encoding="utf-8"))
     item = document["items"][0]
-    item["windowStartTimestamp"] += 1
-    item["windowEndTimestamp"] += 1
+    item["windowStartTimestamp"] -= 1  # earlier: the bar is closed, only the grid is off
+    item["windowEndTimestamp"] -= 1
     window = tmp_path / "off_grid.json"
     window.write_text(json.dumps(document), encoding="utf-8")
     code, out = _infer(part1.work / "artifacts", window)

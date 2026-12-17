@@ -8,13 +8,13 @@ from __future__ import annotations
 
 import datetime as dt
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Final
 
 import typer
 
 from ms_trend.core.config import ServiceSettings
-from ms_trend.core.errors import MarketScreenerError
-from ms_trend.evaluate import EvaluateRequest, evaluate_final, run_evaluation
+from ms_trend.core.errors import ConfigError, MarketScreenerError
+from ms_trend.evaluate import CompareModel, EvaluateRequest, evaluate_final, run_evaluation
 from ms_trend.evaluation.access_log import DEFAULT_LOG_PATH, final_evaluation
 from ms_trend.infer import InferRequest, run_infer
 from ms_trend.reproduce import run_reproduce_part1
@@ -112,6 +112,25 @@ def _paths(  # noqa: PLR0913  # one value per CLI option
 
 def _artifacts(value: Path | None) -> Path:
     return ServiceSettings().artifacts_dir if value is None else value
+
+
+_TAKEN_NAMES: Final = frozenset(
+    {"model", "model_raw", "label", "symbol", "timestamp_ms", "p_sell", "p_neutral", "p_buy"}
+    | {"rd_boundary"}
+)
+
+
+def _compare_models(values: list[str] | None) -> tuple[CompareModel, ...]:
+    """Parse ``--compare NAME=MODEL:CONFIG`` options; names must be new and distinct."""
+    out: list[CompareModel] = []
+    for value in values or []:
+        name, _, rest = value.partition("=")
+        model, _, config = rest.partition(":")
+        if not (name and model and config) or name in _TAKEN_NAMES | {c.name for c in out}:
+            msg = f"--compare expects NAME=MODEL:CONFIG with a new NAME, got {value!r}"
+            raise ConfigError(msg)
+        out.append(CompareModel(name=name, model=model, config=Path(config)))
+    return tuple(out)
 
 
 def train_command(  # noqa: PLR0913, PLR0917  # one CLI option per parameter
@@ -218,12 +237,20 @@ def evaluate_command(  # noqa: PLR0913, PLR0917  # one CLI option per parameter
     ablation: Annotated[
         Path | None, typer.Option(help="Ablation table (JSON) to include in the report.")
     ] = None,
+    compare: Annotated[
+        list[str] | None,
+        typer.Option(
+            help="NAME=MODEL:CONFIG, repeatable: another model (version or path) with its task "
+            "config, scored on the same rows; with --final it shares the one journal entry."
+        ),
+    ] = None,
 ) -> None:
     """Score the model against the baselines: on val, or with --final on the frozen test part."""
     if not model:
         typer.echo("--model is required", err=True)
         raise typer.Exit(code=1)
     try:
+        compared = _compare_models(compare)
         paths = _paths(
             config,
             split_config,
@@ -251,6 +278,7 @@ def evaluate_command(  # noqa: PLR0913, PLR0917  # one CLI option per parameter
             require_frozen=require_frozen,
             n_boot=n_boot,
             ablation=ablation,
+            compare=compared,
         )
         if final:
             outcome = final_evaluation(
@@ -259,6 +287,7 @@ def evaluate_command(  # noqa: PLR0913, PLR0917  # one CLI option per parameter
                 log_path=log,
                 model=model,
                 split_config=split_config,
+                compared=tuple(f"{c.name}={c.model}" for c in compared),
             )
         else:
             outcome = run_evaluation(request)
@@ -271,6 +300,14 @@ def evaluate_command(  # noqa: PLR0913, PLR0917  # one CLI option per parameter
     typer.echo(
         f"OK {'final' if final else 'val'} evaluation of {model}{journal}: macro-F1 {scores}"
     )
+    for c in outcome.report.get("compared", []):
+        diff = c["model_minus_compared"]
+        typer.echo(
+            f"compared {c['name']} {c['version']} on {c['rows']} common rows: macro-F1 "
+            f"{c['macro_f1']:.4f} (model {c['model_macro_f1_same_rows']:.4f}); model - "
+            f"{c['name']} {diff['point']:+.4f} [{diff['low']:+.4f}, {diff['high']:+.4f}] "
+            f"({diff['verdict']})"
+        )
     typer.echo(f"run {outcome.run_id}; wrote {where}")
 
 
@@ -283,7 +320,7 @@ def infer_command(
     now: Annotated[
         dt.datetime | None, typer.Option(help="Clock for the staleness check (UTC); default now.")
     ] = None,
-    max_staleness_s: Annotated[float, typer.Option(min=1.0, help="Staleness limit.")] = 120.0,
+    max_staleness_s: Annotated[float, typer.Option(min=1.0, help="Staleness limit.")] = 900.0,
 ) -> None:
     """Print the ms-result.v1 of every item of a window file, using the active model."""
     stamp = now

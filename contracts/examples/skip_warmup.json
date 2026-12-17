@@ -1,0 +1,46 @@
+{
+  "description": "WARMUP window (features may be empty) -> NO_SIGNAL. Nothing is published in mifi-signal.v0.",
+  "input": {
+    "contractVersion": "model-window-64x6-v1",
+    "featureColumns": [
+      "rd_value",
+      "open",
+      "high",
+      "low",
+      "close",
+      "volume"
+    ],
+    "generatedAt": "2026-01-01T01:23:00Z",
+    "items": [
+      {
+        "expectedPoints": 64,
+        "features": [],
+        "pointsCollected": 40,
+        "reason": "not_enough_points",
+        "state": "WARMUP",
+        "symbol": "BTCUSDT",
+        "windowEndTimestamp": 1767230520000,
+        "windowStartTimestamp": 1767228180000
+      }
+    ],
+    "lookbackSteps": 64,
+    "timeframe": "1m"
+  },
+  "internal_record": {
+    "generated_at": "2026-01-01T01:23:00Z",
+    "inputs": [],
+    "latency_ms": null,
+    "model": null,
+    "prediction": null,
+    "price": null,
+    "processing_id": "20a54e02-271d-5f76-b2a9-def3d4bb6fd0",
+    "reason": "WARMUP",
+    "schema_version": "ms-result.v1",
+    "status": "NO_SIGNAL",
+    "symbol": "BTCUSDT",
+    "task": "direction_state",
+    "timeframe": "1m",
+    "window_end_ts": "2026-01-01T01:22:00Z"
+  },
+  "published": null
+}

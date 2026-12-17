@@ -4,8 +4,8 @@ Works on the raw payload, not on the pydantic models: the contract is structural
 rejects ``NaN`` / ``Infinity`` before semantic checks could map them to reason codes.
 
 Per-item check order (first failure wins): state, schema, shape, finiteness, values, symbol,
-gap, staleness, duplicate. No exception escapes :meth:`WindowValidator.validate_envelope`;
-any internal surprise yields a ``SCHEMA_ERROR`` verdict.
+gap, unclosed bar, staleness, duplicate. No exception escapes
+:meth:`WindowValidator.validate_envelope`; any internal surprise yields a ``SCHEMA_ERROR`` verdict.
 """
 
 from __future__ import annotations
@@ -17,8 +17,16 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final, TypeGuard
 
-from ms_trend.core.types import DS_COLUMNS, LOOKBACK_STEPS, ReasonCode, Timeframe, WindowState
+from ms_trend.core.types import (
+    ALL_SYMBOLS,
+    DS_COLUMNS,
+    LOOKBACK_STEPS,
+    ReasonCode,
+    Timeframe,
+    WindowState,
+)
 from ms_trend.service.adapter import ValidatedWindow, to_validated_window
+from ms_trend.service.contract import DS_CONTRACT_VERSION
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection
@@ -29,15 +37,19 @@ _SUPPORTED_TIMEFRAME: Final = Timeframe.M1
 _STEP_MS: Final = _SUPPORTED_TIMEFRAME.minutes * 60_000
 _EPOCH: Final = dt.datetime(1970, 1, 1, tzinfo=dt.UTC)
 _US: Final = dt.timedelta(microseconds=1)
+_CONTRACT_VERSION: Final = DS_CONTRACT_VERSION
 _ENVELOPE_KEYS: Final = frozenset(
-    {"timeframe", "lookbackSteps", "featureColumns", "generatedAt", "items"}
+    {"contractVersion", "timeframe", "lookbackSteps", "featureColumns", "generatedAt", "items"}
 )
+_REASON_DETAIL_MAX: Final = 64
+_SYMBOL_LOG_MAX: Final = 32
 _ITEM_KEYS: Final = frozenset(
     {
         "symbol",
         "state",
         "reason",
-        "pointCount",
+        "pointsCollected",
+        "expectedPoints",
         "windowStartTimestamp",
         "windowEndTimestamp",
         "features",
@@ -123,6 +135,23 @@ def _to_matrix(features: list[Any]) -> tuple[list[list[float]], str | None]:
     return matrix, None
 
 
+def is_log_safe_symbol(symbol: str) -> bool:
+    """True for a short printable symbol without whitespace (safe to log under a wildcard)."""
+    return (
+        0 < len(symbol) <= _SYMBOL_LOG_MAX
+        and symbol.isprintable()
+        and not any(ch.isspace() for ch in symbol)
+    )
+
+
+def _warmup_detail(reason: object) -> str:
+    """Customer reason of a WARMUP window as a bounded printable detail (unknown strings kept)."""
+    if not isinstance(reason, str) or not reason:
+        return "window is warming up"
+    text = "".join(ch if ch.isprintable() else "?" for ch in reason)[:_REASON_DETAIL_MAX]
+    return f"window is warming up: {text}"
+
+
 def _bad(
     index: int,
     symbol: str | None,
@@ -148,7 +177,7 @@ def _readable_key(item: Mapping[str, Any], payload: Mapping[str, Any]) -> Window
 class WindowValidator:
     """Stateless validator of DS window envelopes (the duplicate check is an injected hook)."""
 
-    def __init__(
+    def __init__(  # noqa: PLR0913 # explicit keyword-only wiring
         self,
         *,
         allowed_symbols: Collection[str],
@@ -156,14 +185,20 @@ class WindowValidator:
         clock: Clock,
         lookback_steps: int = LOOKBACK_STEPS,
         is_duplicate: Callable[[WindowKey], bool] | None = None,
+        clock_skew_s: float = 0.0,
     ) -> None:
         if not math.isfinite(max_staleness_s) or max_staleness_s < 0:
             msg = "max_staleness_s must be finite and >= 0"
+            raise ValueError(msg)
+        if not math.isfinite(clock_skew_s) or clock_skew_s < 0:
+            msg = "clock_skew_s must be finite and >= 0"
             raise ValueError(msg)
         if lookback_steps < 1:
             msg = "lookback_steps must be >= 1"
             raise ValueError(msg)
         self._allowed = frozenset(allowed_symbols)
+        self._allow_all = ALL_SYMBOLS in self._allowed
+        self._clock_skew_us = clock_skew_s * 1_000_000
         self._max_staleness_us = max_staleness_s * 1_000_000
         self._clock = clock
         self._lookback = lookback_steps
@@ -181,6 +216,8 @@ class WindowValidator:
         if isinstance(raw, bytes | str):
             payload = json.loads(raw)
         if not isinstance(payload, Mapping):
+            return EnvelopeVerdict(ReasonCode.SCHEMA_ERROR, ())
+        if payload.get("contractVersion") != _CONTRACT_VERSION:
             return EnvelopeVerdict(ReasonCode.SCHEMA_ERROR, ())
         items = payload.get("items")
         if not isinstance(items, list):
@@ -245,7 +282,7 @@ class WindowValidator:
         # 1. state precedes everything: non-READY items carry no usable features.
         state = item.get("state")
         if state == WindowState.WARMUP.value:
-            detail = "window is warming up"
+            detail = _warmup_detail(item.get("reason"))
             return _bad(index, symbol, ReasonCode.WARMUP, detail, _readable_key(item, payload))
         if state == WindowState.NOT_READY.value:
             detail = "window is not ready"
@@ -295,11 +332,14 @@ class WindowValidator:
             problem = self._row_problem(values)
             if problem is not None:
                 return ReasonCode.INVALID_VALUES, f"row {row_index}: {problem}"
-        if symbol not in self._allowed:
+        if not self._allow_all and symbol not in self._allowed:
             return ReasonCode.UNKNOWN_SYMBOL, "symbol is not allowed"
         gap = self._gap_failure(item)
         if gap is not None:
             return ReasonCode.GAP, gap
+        # The bar opened at windowEnd closes at windowEnd + 1 min; before that it is partial.
+        if now_us + self._clock_skew_us < (key.window_end_ts_ms + _STEP_MS) * 1000:
+            return ReasonCode.UNCLOSED_BAR, "last bar is not closed yet"
         # Strict ``>``: exactly on the boundary is fresh. Future windows are not stale here.
         if now_us - key.window_end_ts_ms * 1000 > self._max_staleness_us:
             return ReasonCode.STALE, "window end is too old"
@@ -319,12 +359,13 @@ class WindowValidator:
         return None
 
     def _gap_failure(self, item: Mapping[str, Any]) -> str | None:
-        # Only pointCount and bounds; features are never used to infer continuity.
+        # Only the counts and bounds; features are never used to infer continuity.
         # Extension point: the contract has no per-point timestamps today; if they are added,
         # a continuity check on them belongs here.
-        point_count: int = item["pointCount"]
-        if point_count != self._lookback:
-            return f"pointCount={point_count}"
+        collected: int = item["pointsCollected"]
+        expected: int = item["expectedPoints"]
+        if collected != self._lookback or expected != self._lookback:
+            return f"pointsCollected={collected}, expectedPoints={expected}"
         span = item["windowEndTimestamp"] - item["windowStartTimestamp"]
         if span != (self._lookback - 1) * _STEP_MS:
             return "window bounds do not match lookback"
@@ -340,7 +381,12 @@ class WindowValidator:
         reason = item["reason"]
         if reason is not None and not isinstance(reason, str):
             return "reason is not a string or null"
-        for name in ("pointCount", "windowStartTimestamp", "windowEndTimestamp"):
+        for name in (
+            "pointsCollected",
+            "expectedPoints",
+            "windowStartTimestamp",
+            "windowEndTimestamp",
+        ):
             if not _is_int(item[name]):
                 return f"{name} is not an integer"
         if not isinstance(item["features"], list):

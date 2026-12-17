@@ -26,6 +26,18 @@
       "split_manifest_sha256": "73dac6f2d13eca62d1cfe26a392e159fcb89c5d2feb1da0483c51b6c168f018c",
       "test_start": "2026-10-22T00:00:00.000Z",
       "user": "karsakov"
+    },
+    {
+      "accessed_at": "2026-12-16T23:30:40.422Z",
+      "code_version": "5551a157b8b13b6e6e0b784d586c3157757c0755",
+      "compared": [
+        "no_rd=ds-1m-20261216-44c2a3fb"
+      ],
+      "model": "ds-1m-20261214-b4f13d2e",
+      "split_frozen_at": "2026-12-13T12:14:04.565Z",
+      "split_manifest_sha256": "73dac6f2d13eca62d1cfe26a392e159fcb89c5d2feb1da0483c51b6c168f018c",
+      "test_start": "2026-10-22T00:00:00.000Z",
+      "user": "karsakov"
     }
   ],
   "log_version": 1

@@ -193,6 +193,57 @@ def _comparison_section(report: dict[str, Any]) -> str:
         "Paired difference of macro-F1 (same resamples):\n\n"
         + _table(["difference", "point", "95% CI", "verdict"], diffs)
         + "\n"
+        + _compared_section(report)
+    )
+
+
+def _label(name: str) -> str:
+    return _LABEL.get(name, f"compared: {name}")
+
+
+def _compared_section(report: dict[str, Any]) -> str:
+    compared = report.get("compared") or []
+    if not compared:
+        return ""
+    rows, slices = [], []
+    for c in compared:
+        diff = c["model_minus_compared"]
+        per_class = c["classification"]["per_class"]
+        rows.append(
+            [
+                f"{c['name']} `{c['version']}`",
+                ", ".join(c["feature_groups"]),
+                str(c["rows"]),
+                f"{_f(c['macro_f1'])} [{_f(c['ci']['low'])}, {_f(c['ci']['high'])}]",
+                f"{_f(c['model_macro_f1_same_rows'])} [{_f(c['model_ci_same_rows']['low'])}, "
+                f"{_f(c['model_ci_same_rows']['high'])}]",
+                f"{_f(diff['point'])} [{_f(diff['low'])}, {_f(diff['high'])}] {diff['verdict']}",
+                " / ".join(_f(per_class[n]["f1"], 3) for n in _NAMES if n in per_class),
+                _f(c["false_per_1000"], 2),
+            ]
+        )
+        block = c["rd_boundary"]
+        slices.append(f"#### {c['name']}\n\n" + _segments(block, ["model", c["name"]]))
+    return (
+        "\n### Compared models on the same rows\n\n"
+        "Other models scored on the rows that both they and the model score (same labels, "
+        "split and universe; only the features and the model differ). `model - compared` is the "
+        "paired difference on those rows.\n\n"
+        + _table(
+            [
+                "compared",
+                "feature groups",
+                "rows",
+                "macro-F1 [95% CI]",
+                "model on same rows",
+                "model - compared [95% CI]",
+                "SELL / NEUTRAL / BUY F1",
+                "false sw./1000",
+            ],
+            rows,
+        )
+        + "\n\nMacro-F1 (rows) by rd boundary in the rd lookback of the window "
+        "(section 7 defines the segments):\n\n" + "\n\n".join(slices) + "\n"
     )
 
 
@@ -204,7 +255,8 @@ def _confusion_section(report: dict[str, Any]) -> str:
         norm = [[_NAMES[i], *[_f(v, 3) for v in cls["confusion_normalized"][i]]] for i in range(3)]
         per = [
             [n, _f(c["precision"]), _f(c["recall"]), _f(c["f1"]), str(c["support"])]
-            for n, c in cls["per_class"].items()
+            for n in _NAMES
+            if (c := cls["per_class"].get(n)) is not None
         ]
         parts.append(
             f"### {_LABEL[name]}\n\n"
@@ -273,7 +325,7 @@ def _segments(block: dict[str, Any], names: Sequence[str]) -> str:
             item = next((s for s in block[name]["segments"] if s["label"] == label), None)
             row.append("n/a" if item is None else f"{_f(item['value'])} ({item['size']})")
         rows.append(row)
-    return _table(["segment", *[_LABEL[n] for n in names]], rows)
+    return _table(["segment", *[_label(n) for n in names]], rows)
 
 
 def _periods_section(report: dict[str, Any]) -> str:
@@ -286,6 +338,14 @@ def _periods_section(report: dict[str, Any]) -> str:
         ("sigma", "volatility regime (train sigma terciles)"),
     ):
         parts.append(f"### {title}\n\n" + _segments(periods[key], names) + "\n")
+    if "rd_boundary" in periods:
+        parts.append(
+            "### rd boundary in the rd lookback of the window\n\n"
+            "rd_value resets at 00:00 UTC and jumps at the other 4 h UTC boundaries (04, 08, 12, "
+            "16, 20; organisers, Dec 15). A row is `midnight` / `other_4h` when the rd bars the "
+            "features read (the last `window_length` bars before the rd lag) contain that "
+            "boundary step, else `inside`.\n\n" + _segments(periods["rd_boundary"], names) + "\n"
+        )
     spread = []
     for name in ("rule_based", "model"):
         s = periods["symbol"][name]
@@ -561,6 +621,23 @@ _CARD_LINKS = (
 )
 
 
+def _card_compared(report: dict[str, Any]) -> str:
+    lines = []
+    for c in report.get("compared") or []:
+        diff = c["model_minus_compared"]
+        lines.append(
+            f"- `{c['name']}` (`{c['version']}`, features: {', '.join(c['feature_groups'])}): "
+            f"macro-F1 {_f(c['macro_f1'])} on {c['rows']} common rows (model "
+            f"{_f(c['model_macro_f1_same_rows'])}); model - {c['name']} {_f(diff['point'])}, "
+            f"95% CI [{_f(diff['low'])}, {_f(diff['high'])}] → **{diff['verdict']}**."
+        )
+    if not lines:
+        return ""
+    return "\n\nScored in the same run on the same rows (reporting only, not a selection):\n\n" + (
+        "\n".join(lines)
+    )
+
+
 def render_model_card(report: dict[str, Any]) -> str:
     """The model card (``reports/model-card.md``): what the model is and how it was judged."""
     model = report["model"]
@@ -640,6 +717,7 @@ def render_model_card(report: dict[str, Any]) -> str:
         f"Part `{report['part']}` ({kind}), {data['rows_scored']} rows, "
         f"{data['symbols']} instruments. Macro-F1 with 95% panel-bootstrap CI:\n\n"
         + _table(["predictor", "macro-F1", "95% CI", "false switches / 1000"], scores)
+        + _card_compared(report)
         + "\n\nFull report: [evaluation.md](evaluation.md). Where and why the model errs: "
         "[error-analysis.md](error-analysis.md).\n\n"
         "## Limitations\n\n"

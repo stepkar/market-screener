@@ -29,7 +29,7 @@ from ms_trend.core.types import (
     Timeframe,
     WindowState,
 )
-from ms_trend.service.contract import DsWindowEnvelope
+from ms_trend.service.contract import DS_CONTRACT_VERSION, DsWindowEnvelope
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -39,11 +39,12 @@ _WARMUP_POINTS: Final = 40
 _SEQUENCE_COUNT: Final = 10
 _MIN_ETH_WINDOWS: Final = 2
 _DUPLICATE_LAG_MS: Final = 1_000
-_MAX_STALENESS_S: Final = 120
+_MAX_STALENESS_S: Final = 900
 _MAX_STALENESS_MS: Final = _MAX_STALENESS_S * 1_000
-_STALE_LAG_MS: Final = 10 * MINUTE_MS
+_STALE_LAG_MS: Final = 20 * MINUTE_MS
 _UNKNOWN_SYMBOL: Final = "DOGEUSDT"
 _ALLOWED_SYMBOLS: Final = ("BTCUSDT", "ETHUSDT")
+_CONTRACT_VERSION: Final = DS_CONTRACT_VERSION
 _TASK: Final = "direction_state"
 _SPAN_MS: Final = (LOOKBACK_STEPS - 1) * MINUTE_MS
 _CONTOUR: Final = (
@@ -105,7 +106,8 @@ class _Item:
     symbol: str
     state: str
     reason: str | None
-    point_count: int
+    points_collected: int
+    expected_points: int
     start_ms: int
     end_ms: int
     features: tuple[tuple[float, ...], ...]
@@ -116,7 +118,8 @@ class _Item:
             "symbol": self.symbol,
             "state": self.state,
             "reason": self.reason,
-            "pointCount": self.point_count,
+            "pointsCollected": self.points_collected,
+            "expectedPoints": self.expected_points,
             "windowStartTimestamp": self.start_ms,
             "windowEndTimestamp": self.end_ms,
             "features": [list(row) for row in self.features],
@@ -146,6 +149,7 @@ class _Anchor:
     eth_ready: _Window
     eth_other: _Window
     duplicate: _Window
+    unclosed: _Window
     now_ms: int
 
 
@@ -236,23 +240,33 @@ def _select_anchor(btc: list[_Window], eth: list[_Window]) -> _Anchor:
     for ready in btc:
         now_ms = ready.end_ms + MINUTE_MS
         stale = btc_by_end.get(now_ms - _STALE_LAG_MS)
-        eth_ends = sorted(end for end in eth_by_end if abs(now_ms - end) <= _MAX_STALENESS_MS)
+        unclosed = btc_by_end.get(now_ms)  # opens at NOW, closes at NOW + 1 min
+        eth_ends = sorted(end for end in eth_by_end if _is_fresh_closed(now_ms, end))
         dup_ends = sorted(
-            end
-            for end in btc_by_end
-            if end != ready.end_ms and abs(now_ms - end) <= _MAX_STALENESS_MS
+            end for end in btc_by_end if end != ready.end_ms and _is_fresh_closed(now_ms, end)
         )
-        if stale is not None and len(eth_ends) >= _MIN_ETH_WINDOWS and dup_ends:
+        if (
+            stale is not None
+            and unclosed is not None
+            and len(eth_ends) >= _MIN_ETH_WINDOWS
+            and dup_ends
+        ):
             return _Anchor(
                 ready=ready,
                 stale=stale,
                 eth_ready=eth_by_end[eth_ends[0]],
                 eth_other=eth_by_end[eth_ends[1]],
                 duplicate=btc_by_end[dup_ends[0]],
+                unclosed=unclosed,
                 now_ms=now_ms,
             )
     msg = "no BTCUSDT clean window satisfies the shared fixture clock"
     raise ValueError(msg)
+
+
+def _is_fresh_closed(now_ms: int, end_ms: int) -> bool:
+    """Last bar closed (``now >= end + 1 min``) and not stale (``now - end <= max staleness``)."""
+    return MINUTE_MS <= now_ms - end_ms <= _MAX_STALENESS_MS
 
 
 def _ready_sequence(windows: list[_Window]) -> tuple[_Window, ...]:
@@ -271,7 +285,8 @@ def _from_window(window: _Window, *, symbol: str | None = None) -> _Item:
         symbol=window.symbol if symbol is None else symbol,
         state=WindowState.READY.value,
         reason=None,
-        point_count=LOOKBACK_STEPS,
+        points_collected=LOOKBACK_STEPS,
+        expected_points=LOOKBACK_STEPS,
         start_ms=window.start_ms,
         end_ms=window.end_ms,
         features=tuple(row.values for row in window.rows),
@@ -283,8 +298,9 @@ def _warmup_item(window: _Window) -> _Item:
     return _Item(
         symbol=window.symbol,
         state=WindowState.WARMUP.value,
-        reason="warmup",
-        point_count=_WARMUP_POINTS,
+        reason="not_enough_points",
+        points_collected=_WARMUP_POINTS,
+        expected_points=LOOKBACK_STEPS,
         start_ms=rows[0].timestamp_ms,
         end_ms=rows[-1].timestamp_ms,
         features=tuple(row.values for row in rows),
@@ -296,7 +312,8 @@ def _not_ready_item(window: _Window) -> _Item:
         symbol=window.symbol,
         state=WindowState.NOT_READY.value,
         reason="not_ready",
-        point_count=0,
+        points_collected=0,
+        expected_points=LOOKBACK_STEPS,
         start_ms=window.start_ms,
         end_ms=window.end_ms,
         features=(),
@@ -374,10 +391,11 @@ def _specs(anchor: _Anchor) -> tuple[_Spec, ...]:
         _one("ready", ready, now, None),
         _one("warmup", warmup, now, ReasonCode.WARMUP),
         _one("not_ready", _not_ready_item(anchor.ready), now, ReasonCode.NOT_READY),
+        _one("unclosed_bar", _from_window(anchor.unclosed), now, ReasonCode.UNCLOSED_BAR),
         _one("stale", _from_window(anchor.stale), now, ReasonCode.STALE),
         _one(
             "gap_point_count",
-            replace(ready, point_count=LOOKBACK_STEPS - 1),
+            replace(ready, points_collected=LOOKBACK_STEPS - 1),
             now,
             ReasonCode.GAP,
         ),
@@ -407,6 +425,7 @@ def _specs(anchor: _Anchor) -> tuple[_Spec, ...]:
 def _payload(spec: _Spec) -> dict[str, object]:
     """Envelope dict. NaN/Inf skip the model: it rejects them before NON_FINITE exists."""
     body: dict[str, object] = {
+        "contractVersion": _CONTRACT_VERSION,
         "timeframe": Timeframe.M1.value,
         "lookbackSteps": LOOKBACK_STEPS,
         "featureColumns": list(spec.columns),
@@ -489,20 +508,25 @@ def _header(anchor: _Anchor) -> str:
             "",
             "Timestamp choice: real clean-row timestamps, no rewriting. "
             "`ready` is the earliest BTCUSDT clean 64-minute window with end `E` such that "
-            "a clean BTCUSDT window ends at `NOW - 10 min` and at least two clean ETHUSDT "
-            "windows end within 120 s of `NOW` "
-            f"(abs(now - windowEnd) <= {_MAX_STALENESS_MS} ms). "
-            "A window is stale iff `now - windowEnd > 120 s` (strict; the boundary is fresh). "
+            "a clean BTCUSDT window ends at `NOW - 20 min` and at `NOW`, and at least two clean "
+            "ETHUSDT windows are closed and fresh at `NOW` "
+            f"(60000 ms <= now - windowEnd <= {_MAX_STALENESS_MS} ms). "
+            "A window is stale iff `now - windowEnd > 900 s` (strict; the boundary is fresh; "
+            "measured from the OPEN time of the last bar). A window is unclosed iff "
+            "`now < windowEnd + 60 s` (`now == windowEnd + 60 s` passes). "
             "Other single-item fixtures mutate that ready window in the intended field only, "
-            "except `stale` (real window ending at `NOW - 10 min`), `warmup` "
-            f"(last {_WARMUP_POINTS} minutes of the ready window), and "
-            "`duplicate_a` / `duplicate_b` (earliest other clean BTCUSDT window whose end is "
-            "within 120 s of `NOW` and is not `E`, so the pair is the first idempotency key "
+            "except `stale` (real window ending at `NOW - 20 min`), `unclosed_bar` (real window "
+            "ending at `NOW`), `warmup` "
+            f"(last {_WARMUP_POINTS} minutes of the ready window, customer reason "
+            "`not_enough_points`), and "
+            "`duplicate_a` / `duplicate_b` (earliest other clean BTCUSDT window that is closed, "
+            "fresh at `NOW` and is not `E`, so the pair is the first idempotency key "
             "for that end; `duplicate_b` differs only in `generatedAt`, +1 s). "
             "A defect row is a minute covered by `defects.json`: the listed timestamp, "
             "every minute of a `stale_run` (`length`), and gap minutes (already absent). "
             "Misaligned extra rows are skipped and do not break a 60_000 ms run.",
             "",
+            f"Envelope `contractVersion` is `{_CONTRACT_VERSION}`. "
             f"Correct 64-point span is {_SPAN_MS} ms (63 minutes). "
             "`gap_bounds` sets `windowStartTimestamp` to `windowEnd - 64 min`.",
         )

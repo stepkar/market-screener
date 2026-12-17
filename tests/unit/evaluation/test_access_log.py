@@ -123,7 +123,23 @@ def test_success_appends_who_when_which_model(frozen: Path, tmp_path: Path) -> N
     assert first["test_start"] == "2026-10-22T00:00:00.000Z"
     assert first["user"]
     assert first["code_version"]
+    assert "compared" not in first
     assert read_access_log(log) == data["entries"]
+
+
+def test_compared_models_go_into_the_one_entry(frozen: Path, tmp_path: Path) -> None:
+    log = tmp_path / "log.json"
+    final_evaluation(
+        lambda _: None,
+        manifest_path=frozen,
+        log_path=log,
+        model="m1",
+        now=NOW,
+        compared=("no_rd=m0",),
+    )
+    (entry,) = read_access_log(log)
+    assert entry["model"] == "m1"
+    assert entry["compared"] == ["no_rd=m0"]
 
 
 def test_split_config_must_still_match_the_freeze(frozen: Path, tmp_path: Path) -> None:

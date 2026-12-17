@@ -47,6 +47,7 @@ def online_features(
     generated = ms_to_datetime(end_ts + MINUTE).isoformat().replace("+00:00", "Z")
     assert dt.datetime.fromisoformat(generated).tzinfo is not None
     envelope = {
+        "contractVersion": "model-window-64x6-v1",
         "timeframe": "1m",
         "lookbackSteps": L,
         "featureColumns": list(DS_COLUMNS),
@@ -56,7 +57,8 @@ def online_features(
                 "symbol": symbol,
                 "state": "READY",
                 "reason": None,
-                "pointCount": L,
+                "pointsCollected": L,
+                "expectedPoints": L,
                 "windowStartTimestamp": int(frame["timestamp"].iloc[first]),
                 "windowEndTimestamp": end_ts,
                 "features": frame.iloc[first : end_row + 1][list(DS_COLUMNS)].to_numpy().tolist(),
@@ -65,7 +67,7 @@ def online_features(
     }
     validator = WindowValidator(
         allowed_symbols=[symbol],
-        max_staleness_s=120,
+        max_staleness_s=900,
         clock=FixedClock(ms_to_datetime(end_ts + MINUTE)),
     )
     verdict = validator.validate_envelope(json.dumps(envelope)).verdicts[0]
