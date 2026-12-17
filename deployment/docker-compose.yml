@@ -34,6 +34,9 @@ x-api-worker-env: &api-worker-env
   MS_SOURCE_TIMEOUT_S: ${MS_SOURCE_TIMEOUT_S:-20}
   MS_SOURCE_MAX_BYTES: ${MS_SOURCE_MAX_BYTES:-33554432}
   MS_CLOCK_SKEW_S: ${MS_CLOCK_SKEW_S:-0}
+  # read-only live status (/live/status, /live/recent, /live/paper); published on 127.0.0.1 only
+  MS_STATUS_PORT: "8100"
+  MS_STATUS_HOST: 0.0.0.0
 
 x-artifacts: &artifacts
   ${MS_ARTIFACTS_HOST:-../artifacts}:/artifacts:ro
@@ -101,6 +104,8 @@ services:
       context: ..
       dockerfile: deployment/Dockerfile
     command: ["ms-trend", "serve", "--source", "api", "--loop"]
+    ports:
+      - "127.0.0.1:8100:8100"
     environment:
       <<: *api-worker-env
       MS_SOURCE_URL: ${MS_SOURCE_URL:-}
@@ -147,8 +152,11 @@ services:
       context: ..
       dockerfile: deployment/Dockerfile
     command: ["ms-trend", "serve", "--source", "api", "--loop"]
+    ports:
+      - "127.0.0.1:8100:8100"
     environment:
       <<: *api-worker-env
+      MS_STATUS_KIND: mock
       MS_SOURCE_URL: http://mock-api:9100/windows
       MS_SOURCE_AUTH: none
       MS_SOURCE_READY_ONLY: "true"

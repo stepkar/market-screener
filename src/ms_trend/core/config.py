@@ -438,6 +438,9 @@ class ServiceSettings(BaseSettings):
     source_timeout_s: Annotated[float, Field(gt=0.0)] = 20.0
     source_record_dir: Path | None = Path("state/api-raw")
     source_max_bytes: Annotated[int, Field(gt=0)] = 32 * 1024 * 1024
+    status_port: Annotated[int, Field(ge=1, le=65535)] | None = None
+    status_host: str = "127.0.0.1"
+    status_kind: Literal["api", "mock"] = "api"
     publisher: Literal["file", "http", "null"] = "file"
     publisher_url: str | None = None
     publisher_token: SecretStr | None = None
@@ -477,6 +480,7 @@ class ServiceSettings(BaseSettings):
         "source_user",
         "source_password",
         "source_record_dir",
+        "status_port",
         mode="before",
     )
     @classmethod

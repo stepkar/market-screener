@@ -11,7 +11,8 @@ import datetime as dt
 import json
 import logging
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Final
+from pathlib import Path
+from typing import Any, Final
 
 import numpy as np
 import pandas as pd
@@ -19,12 +20,15 @@ import pandas as pd
 from ms_trend.core.config import (
     DirectionStateLabelerConfig,
     PaperTradeConfig,
+    ServiceSettings,
     config_hash,
     load_config,
 )
 from ms_trend.core.errors import ConfigError, DataValidationError
+from ms_trend.core.types import ALL_SYMBOLS
 from ms_trend.data.clean import read_clean
 from ms_trend.data.splits import to_ms
+from ms_trend.evaluation.online_paper import OnlinePaperTrader
 from ms_trend.evaluation.paper_trade import (
     DISCLAIMER,
     NOT_SCORED,
@@ -35,11 +39,14 @@ from ms_trend.evaluation.paper_trade import (
 )
 from ms_trend.research.paper_trade_figures import write_figures
 from ms_trend.research.paper_trade_text import render_paper_trading
-
-if TYPE_CHECKING:
-    from pathlib import Path
+from ms_trend.service.app import build_pipeline, model_problems
+from ms_trend.service.clock import ReplayClock, datetime_to_ms
+from ms_trend.service.state import MEMORY, StateStore
+from ms_trend.transport.live_status import LiveMonitor
+from ms_trend.transport.sources import RecordedSource, recorded_start
 
 REPORT_VERSION: Final = 1
+DEFAULT_LIVE_PAPER_JSON: Final = Path("state/live-paper-trading.json")  # state/ is git-ignored
 _LOG = logging.getLogger(__name__)
 _EPOCH: Final = pd.Timestamp("1970-01-01", tz="UTC")
 _REQUIRED: Final = ("symbol", "timestamp_ms", "label", "model", "model_raw", "no_rd")
@@ -225,3 +232,57 @@ def _write(report: dict[str, Any], request: PaperTradeRequest) -> None:
     write_figures(report, request.figures_dir)
     request.out_md.parent.mkdir(parents=True, exist_ok=True)
     request.out_md.write_text(render_paper_trading(report), encoding="utf-8", newline="\n")
+
+
+def run_recorded_paper_trade(
+    recorded: Path, out_json: Path, *, settings: ServiceSettings | None = None
+) -> dict[str, Any]:
+    """Online paper trading from API recordings; writes and returns the report.
+
+    Replays the recorded bodies through the real pipeline (fresh in-memory state, clock = each
+    poll's ``receive_ts_ms``) and feeds the same ``LiveMonitor`` the live worker uses, so the
+    report equals what ``/live/paper`` showed (up to the boundary effect described in
+    ``transport.sources``). The model artifact and the staleness settings come from ``MS_*``.
+    """
+    base = ServiceSettings() if settings is None else settings
+    if not base.allowed_symbols:
+        base = base.model_copy(update={"allowed_symbols": (ALL_SYMBOLS,)})
+    if not recorded.exists():
+        msg = f"recording not found: {recorded}"
+        raise ConfigError(msg)
+    clock = ReplayClock(recorded_start(recorded))
+    source = RecordedSource(recorded, clock)
+    with StateStore(MEMORY) as store:
+        pipeline = build_pipeline(base, store, clock)
+        problems = model_problems(pipeline)
+        if problems:
+            msg = f"no usable model: {', '.join(problems)}"
+            raise ConfigError(msg)
+        trader = OnlinePaperTrader(source="recorded")
+        monitor = LiveMonitor(clock=clock, trader=trader, kind="recorded")
+        failures = 0
+        for raw in source.read():
+            receive_ts = datetime_to_ms(clock.now())
+            try:
+                outcome = pipeline.process(raw)
+            except Exception as exc:  # one bad body must not end the replay
+                failures += 1
+                _LOG.warning("paper-trade: pipeline failure (%s)", type(exc).__name__)
+                continue
+            monitor.observe(raw, outcome, receive_ts)
+        status = monitor.status()
+        report = {
+            "version": REPORT_VERSION,
+            "recorded": recorded.name,
+            "envelopes": status["envelopes"],
+            "pipeline_failures": failures,
+            "status": status,
+            "paper": monitor.paper(),
+        }
+    out_json.parent.mkdir(parents=True, exist_ok=True)
+    out_json.write_text(
+        json.dumps(report, sort_keys=True, separators=(",", ":")) + "\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    return report

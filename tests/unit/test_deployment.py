@@ -219,6 +219,19 @@ def test_api_workers_record_into_their_state_volume() -> None:
     assert set(yaml.safe_load(COMPOSE)["volumes"]) == {"live-state", "live-mock-state"}
 
 
+def test_api_workers_publish_the_status_port_on_loopback_only() -> None:
+    for name in ("api-worker", "api-worker-mock"):
+        worker = SERVICES[name]
+        assert worker["ports"] == ["127.0.0.1:8100:8100"], name
+        env = worker["environment"]
+        assert env["MS_STATUS_PORT"] == "8100"
+        assert env["MS_STATUS_HOST"] == "0.0.0.0"  # noqa: S104 # in the container; the host side is loopback
+    assert SERVICES["api-worker-mock"]["environment"]["MS_STATUS_KIND"] == "mock"
+    assert "MS_STATUS_KIND" not in SERVICES["api-worker"]["environment"]
+    for name in ("service", "mock-receiver", "mock-api"):
+        assert not any("8100" in str(p) for p in SERVICES[name].get("ports", [])), name
+
+
 def test_mock_worker_points_at_the_mock_and_never_gets_credentials() -> None:
     env = SERVICES["api-worker-mock"]["environment"]
     assert env["MS_SOURCE_URL"].startswith("http://mock-api:")

@@ -28,6 +28,7 @@ Decisions:
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import json
 import logging
 import re
@@ -44,12 +45,14 @@ from pydantic import ValidationError
 from ms_trend.core.config import ServiceSettings
 from ms_trend.core.errors import ConfigError, MarketScreenerError, PublishError
 from ms_trend.core.types import ResultStatus
+from ms_trend.evaluation.online_paper import OnlinePaperTrader
 from ms_trend.service.app import build_pipeline, create_app, model_problems
 from ms_trend.service.clock import ReplayClock, SystemClock
 from ms_trend.service.contract import MsResult
 from ms_trend.service.logging_json import install_service_logging
 from ms_trend.service.metrics import ServiceMetrics
 from ms_trend.service.state import StateStore
+from ms_trend.transport.live_status import LiveMonitor, StatusServer, snapshot_path
 from ms_trend.transport.outbox import Outbox, OutboxItem, delivery_key, outbox_path
 from ms_trend.transport.publishers import ResultPublisher, build_publisher
 from ms_trend.transport.recorder import PollRecorder
@@ -425,6 +428,20 @@ def _run_api(
     )
     guarded = _Stoppable(source, stop, should_stop)
     log_window = _window_logger(source)
+    monitor = LiveMonitor(
+        clock=clock,
+        trader=OnlinePaperTrader(source=settings.status_kind),
+        kind=settings.status_kind,
+        url=settings.source_url,
+        poll_stats=source.stats,
+        snapshot=snapshot_path(settings.state_db),
+    )
+
+    def on_outcome(raw: str, outcome: PipelineOutcome) -> None:
+        log_window(raw, outcome)
+        monitor.observe(raw, outcome, source.last_receive_ts_ms)
+
+    server = _start_status_server(settings, monitor)
     with _stop_on_signals(stop, enabled=not once and should_stop is None):
         try:
             return _run_pipeline(
@@ -435,10 +452,41 @@ def _run_api(
                 should_stop=guarded.stopped,
                 sleep=wait,
                 idle_s=settings.source_poll_s,
-                on_outcome=log_window,
+                on_outcome=on_outcome,
             )
         finally:
+            if server is not None:
+                server.stop()
+            monitor.write_snapshot()
             source.close()
+
+
+def _is_loopback(host: str) -> bool:
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def _start_status_server(settings: ServiceSettings, monitor: LiveMonitor) -> StatusServer | None:
+    """Start the read-only status server when ``MS_STATUS_PORT`` is set."""
+    if settings.status_port is None:
+        return None
+    try:
+        server = StatusServer(monitor, settings.status_host, settings.status_port)
+    except OSError as exc:
+        msg = f"cannot bind the status port {settings.status_port}: {type(exc).__name__}"
+        raise ConfigError(msg) from exc
+    if not _is_loopback(settings.status_host):
+        _log.warning(
+            "live.status_not_loopback",
+            extra={"event": "live.status_not_loopback", "host": settings.status_host[:64]},
+        )
+    server.start()
+    _log.info("live.status_listening", extra={"event": "live.status_listening"})
+    return server
 
 
 class _Stoppable:

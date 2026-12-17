@@ -25,6 +25,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import logging
+import threading
 import time
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Final, Literal, Protocol
@@ -235,6 +236,21 @@ class _PollAborted(Exception):  # noqa: N818 # control flow, never leaves ApiSou
     """Stop requested while a poll was retrying."""
 
 
+@dataclass(frozen=True, slots=True)
+class PollStats:
+    """Counters of an :class:`ApiSource` (read-only view for the live status endpoint).
+
+    ``last_poll_ts_ms`` is our clock when the last poll ended; ``auth_failed`` is set by 401/403.
+    """
+
+    polls_ok: int = 0
+    polls_failed: int = 0
+    last_status: int | None = None
+    last_latency_ms: int | None = None
+    last_poll_ts_ms: int | None = None
+    auth_failed: bool = False
+
+
 class ApiSource:
     """Polling client: ``read()`` is one GET and yields the body (or nothing on a failed poll)."""
 
@@ -256,16 +272,40 @@ class ApiSource:
         self._should_stop = should_stop
         self._recorder = recorder
         self._path = urlsplit(config.url).path
+        self._stats_lock = threading.Lock()
         self.polls_ok = 0
         self.polls_failed = 0
         self.last_status: int | None = None
         self.last_receive_ts_ms: int | None = None
+        self.last_latency_ms: int | None = None
+        self.last_poll_ts_ms: int | None = None
+        self.auth_failed = False
         self._attempt_status: int | None = None
         self._attempts = 0
 
     def __repr__(self) -> str:
         secret = "unset" if self._config.token is None else "set"
         return f"ApiSource(auth={self._config.auth}, token={secret})"
+
+    def stats(self) -> PollStats:
+        """Snapshot of the poll counters (no secrets)."""
+        with self._stats_lock:
+            return PollStats(
+                self.polls_ok,
+                self.polls_failed,
+                self.last_status,
+                self.last_latency_ms,
+                self.last_poll_ts_ms,
+                self.auth_failed,
+            )
+
+    def _count(self, *, failed: bool, auth_failed: bool = False) -> None:
+        with self._stats_lock:
+            if failed:
+                self.polls_failed += 1
+            else:
+                self.polls_ok += 1
+            self.auth_failed = self.auth_failed or auth_failed
 
     def close(self) -> None:
         """Close the owned HTTP client (an injected client stays open)."""
@@ -319,8 +359,11 @@ class ApiSource:
             )
             self._fail(started_ms, self._attempt_status, "retries_exhausted")
             return None
-        self.last_status = reply.status
-        self.last_receive_ts_ms = reply.received_ms
+        with self._stats_lock:
+            self.last_status = reply.status
+            self.last_receive_ts_ms = reply.received_ms
+            self.last_poll_ts_ms = reply.received_ms
+            self.last_latency_ms = max(0, reply.received_ms - started_ms)
         reply = replace(reply, started_ms=started_ms, attempts=self._attempts)
         verdict = classify_status(reply.status)
         if verdict != "ok":
@@ -332,22 +375,22 @@ class ApiSource:
                 extra={"event": "api.body_too_large", "http_status": reply.status},
             )
             self._write(reply, None, "body_too_large")
-            self.polls_failed += 1
+            self._count(failed=True)
             return None
         try:
             text = reply.body.decode("utf-8")
         except UnicodeDecodeError:
             _log.error("api.bad_body", extra={"event": "api.bad_body", "reason": "not_utf8"})
             self._write(reply, None, "not_utf8")
-            self.polls_failed += 1
+            self._count(failed=True)
             return None
         self._write(reply, text, None)
-        self.polls_ok += 1
+        self._count(failed=False)
         _check_shape(text)
         return text
 
     def _reject(self, reply: _Reply) -> None:
-        self.polls_failed += 1
+        self._count(failed=True, auth_failed=reply.status in _AUTH_FAILED)
         self._write(reply, None, f"http_{reply.status}")
         if reply.status in _AUTH_FAILED:
             _log.error(
@@ -395,8 +438,11 @@ class ApiSource:
 
     def _fail(self, started_ms: int, status: int | None, error: str) -> None:
         now = self._now_ms()
-        self.polls_failed += 1
-        self.last_status = status
+        with self._stats_lock:
+            self.polls_failed += 1
+            self.last_status = status
+            self.last_poll_ts_ms = now
+            self.last_latency_ms = max(0, now - started_ms)
         self._record(
             PollRecord(
                 now,

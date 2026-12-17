@@ -32,7 +32,12 @@ from ms_trend.research.model_zoo import (
     ModelZooRequest,
     run_model_zoo,
 )
-from ms_trend.research.paper_trade import PaperTradeRequest, run_paper_trade
+from ms_trend.research.paper_trade import (
+    DEFAULT_LIVE_PAPER_JSON,
+    PaperTradeRequest,
+    run_paper_trade,
+    run_recorded_paper_trade,
+)
 from ms_trend.workflow import DataPaths
 
 research_app = typer.Typer(no_args_is_help=True, add_completion=False, help="Train-only research.")
@@ -354,16 +359,34 @@ def paper_trade(  # noqa: PLR0913, PLR0917  # one CLI option per parameter
     clean_dir: Annotated[Path, typer.Option(help="clean-v1 directory.")] = Path(
         "data/interim/clean/v1"
     ),
-    out: Annotated[Path, typer.Option(help="Markdown report.")] = Path("reports/paper-trading.md"),
-    out_json: Annotated[Path, typer.Option(help="Report JSON (source of the text).")] = Path(
-        "reports/paper-trading.json"
-    ),
+    out: Annotated[
+        Path | None, typer.Option(help="Markdown report (default reports/paper-trading.md).")
+    ] = None,
+    out_json: Annotated[
+        Path | None,
+        typer.Option(
+            help="Report JSON (default reports/paper-trading.json; with --recorded "
+            "state/live-paper-trading.json, git-ignored: the data is the customer's)."
+        ),
+    ] = None,
     figures_dir: Annotated[Path, typer.Option(help="PNG directory.")] = Path(
         "reports/figures/paper-trading"
     ),
     rule_based: Annotated[bool, typer.Option(help="Also replay the rule-based baseline.")] = True,
+    recorded: Annotated[
+        Path | None,
+        typer.Option(
+            help="Online paper trading from API recordings (file or directory of "
+            "api-*.jsonl.gz) instead of saved predictions; needs the active model artifact."
+        ),
+    ] = None,
 ) -> None:
-    """Offline paper trading of saved predictions (no evaluate call, no test access journal)."""
+    """Paper trading: offline replay of saved predictions, or online from API recordings."""
+    if recorded is not None:
+        _paper_trade_recorded(recorded, out_json or DEFAULT_LIVE_PAPER_JSON)
+        return
+    out = out or Path("reports/paper-trading.md")
+    out_json = out_json or Path("reports/paper-trading.json")
     try:
         report = run_paper_trade(
             PaperTradeRequest(
@@ -381,3 +404,17 @@ def paper_trade(  # noqa: PLR0913, PLR0917  # one CLI option per parameter
         typer.echo(str(exc), err=True)
         raise typer.Exit(code=1) from exc
     typer.echo(f"OK {part}: {report['parts'][part]['bars']} bars -> {out}, {out_json}")
+
+
+def _paper_trade_recorded(recorded: Path, out_json: Path) -> None:
+    try:
+        report = run_recorded_paper_trade(recorded, out_json)
+    except (MarketScreenerError, ValueError, OSError) as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from exc
+    portfolio = report["paper"]["portfolio"]
+    typer.echo(
+        f"OK recorded: {report['envelopes']} envelopes, "
+        f"{report['paper']['pending_signals']} pending signals, "
+        f"net {portfolio['total_bps']} bps -> {out_json}"
+    )
