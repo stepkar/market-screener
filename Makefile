@@ -69,7 +69,7 @@ demo: ## Contour with the real model: replay fixtures/streams/contour.jsonl, pri
 down: ## Stop every profile (named volume live-state is kept)
 	$(COMPOSE) --profile contour --profile live --profile train down --remove-orphans
 
-docker-train: ## Clean-room `make reproduce-part1` in Dockerfile.train into build/train-out (raw read-only; Docker >= 32 GB RAM)
+docker-train: ## Clean-room `make reproduce-part1` in Dockerfile.train into build/train-out (raw read-only; Docker >= 12 GB RAM)
 	mkdir -p build/train-out
 	$(COMPOSE) --profile train run --rm --build train
 
