@@ -13,6 +13,79 @@
 - No funding, no borrow cost; long and short are symmetric. Liquidity terciles are not in the saved predictions, so no tercile table.
 - `oracle_label` trades the true labels: an upper bound that uses the future, never a strategy. `flat` is the zero line. `buy_and_hold` closes at gaps and re-enters.
 
+## Part `test`
+
+- Window: 2026-10-22 to 2026-10-28 (UTC, half-open), 6 days with bars: 2026-10-22, 2026-10-23, 2026-10-24, 2026-10-25, 2026-10-26, 2026-10-27.
+- Symbols: 144; bars: 1236313; prediction rows: 1183647, of them on a bar of the window: 1183647.
+- Bars without a prediction row (52666) have no signal: missing signal = flat. Signals are never forward-filled.
+- `no_rd` rows not scored by the control model (flat): 3924.
+- `rule_based`: included (same windows, same rows).
+
+### Main rows: entry delay 0 bars, cost 7.5 bps per side
+
+| strategy | total bps | per day bps | hit rate % | trades | mean trade bars | changes per 1k bars | exposure % | max DD bps | long gross bps | short gross bps | cost bps |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| `model` | -4238.54 | -706.42 | 30.40 | 98371 | 4.72 | 158.95 | 37.53 | 4261.85 | 2980.36 | 3087.66 | 10306.57 |
+| `model_raw` | -17960.76 | -2993.46 | 24.52 | 238027 | 3.50 | 313.97 | 67.42 | 17960.76 | 3346.12 | 3634.12 | 24941.01 |
+| `no_rd` | -13724.24 | -2287.37 | 17.54 | 133877 | 3.23 | 212.39 | 34.96 | 13724.24 | 89.02 | 215.13 | 14028.39 |
+| `rule_based` | -7157.48 | -1192.91 | 18.64 | 61600 | 4.14 | 99.65 | 20.62 | 7177.30 | -103.73 | -599.88 | 6453.88 |
+| `buy_and_hold` | -354.67 | -59.11 | 35.31 | 657 | 1881.75 | 1.06 | 100.00 | 987.50 | -276.74 | 0.00 | 77.93 |
+| `flat` | 0.00 | 0.00 | n/a | 0 | n/a | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 |
+| `oracle_label` (ORACLE: uses the future, upper bound) | 15192.71 | 2532.12 | 78.07 | 60151 | 6.05 | 97.25 | 29.43 | 4.50 | 10573.70 | 10922.29 | 6303.28 |
+
+### Entry delay 5 bars (mimics the observed API delivery delay), cost 7.5 bps per side
+
+| strategy | total bps | per day bps | hit rate % | trades | mean trade bars | changes per 1k bars | exposure % | max DD bps | long gross bps | short gross bps | cost bps |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| `model` | -6398.04 | -1066.34 | 25.62 | 98371 | 4.72 | 158.95 | 37.53 | 6413.37 | 1931.17 | 1978.24 | 10307.45 |
+| `model_raw` | -20202.17 | -3367.03 | 21.58 | 238027 | 3.50 | 313.97 | 67.42 | 20202.17 | 2211.84 | 2526.27 | 24940.28 |
+| `no_rd` | -14326.67 | -2387.78 | 16.90 | 133877 | 3.23 | 212.39 | 34.96 | 14326.67 | -186.98 | -110.33 | 14029.37 |
+| `rule_based` | -6571.21 | -1095.20 | 20.74 | 61600 | 4.14 | 99.65 | 20.62 | 6571.21 | -60.30 | -57.16 | 6453.75 |
+| `buy_and_hold` | -354.67 | -59.11 | 35.31 | 657 | 1881.75 | 1.06 | 100.00 | 987.50 | -276.74 | 0.00 | 77.93 |
+| `flat` | 0.00 | 0.00 | n/a | 0 | n/a | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 |
+| `oracle_label` (ORACLE: uses the future, upper bound) | 7735.66 | 1289.28 | 55.72 | 60151 | 6.05 | 97.25 | 29.43 | 135.27 | 6860.78 | 7177.73 | 6302.84 |
+
+### Cost sensitivity: total PnL (bps), entry delay 0 bars
+
+| strategy | 0 bps | 2 bps | 5.5 bps | 7.5 bps | 15 bps |
+|---|---|---|---|---|---|
+| `model` | 6068.02 | 3319.61 | -1490.12 | -4238.54 | -14545.10 |
+| `model_raw` | 6980.24 | 329.31 | -11309.83 | -17960.76 | -42901.77 |
+| `no_rd` | 304.15 | -3436.75 | -9983.33 | -13724.24 | -27752.62 |
+| `rule_based` | -703.60 | -2424.64 | -5436.45 | -7157.48 | -13611.37 |
+| `buy_and_hold` | -276.74 | -297.52 | -333.89 | -354.67 | -432.60 |
+| `flat` | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 |
+| `oracle_label` (ORACLE: uses the future, upper bound) | 21495.99 | 19815.12 | 16873.59 | 15192.71 | 8889.43 |
+
+### PnL by UTC day (bps), entry delay 0 bars, cost 7.5 bps per side
+
+| strategy | 2026-10-22 | 2026-10-23 | 2026-10-24 | 2026-10-25 | 2026-10-26 | 2026-10-27 |
+|---|---|---|---|---|---|---|
+| `model` | -687.37 | -855.97 | -594.06 | -794.76 | -652.49 | -653.90 |
+| `model_raw` | -2848.26 | -3189.82 | -2589.29 | -3166.65 | -3114.95 | -3051.80 |
+| `no_rd` | -2174.62 | -2393.28 | -2029.73 | -2428.47 | -2435.82 | -2262.32 |
+| `rule_based` | -1056.02 | -1230.04 | -1067.54 | -1254.21 | -1196.48 | -1353.20 |
+| `buy_and_hold` | -486.52 | -22.32 | -96.04 | -133.71 | 160.19 | 223.72 |
+| `flat` | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 |
+| `oracle_label` (ORACLE: uses the future, upper bound) | 2324.54 | 2518.07 | 2374.27 | 2421.00 | 2978.31 | 2576.52 |
+
+### Paired differences, cost 7.5 bps per side
+
+Per-minute portfolio PnL differences. Primary CI: block bootstrap over calendar blocks of 60 minutes, all symbols of a block together (as in `reports/evaluation.md`), the sum rescaled to the observed minutes and shown per day. Secondary CI: block bootstrap over UTC days. 2000 resamples, alpha 0.05, seed 42.
+
+| delay bars | pair | days | total diff bps | mean daily diff bps | CI, calendar blocks | CI, UTC-day blocks (secondary) |
+|---|---|---|---|---|---|---|
+| 0 | `model_vs_buy_and_hold` | 6 | -3883.87 | -647.31 | [-890.33, -400.68] | [-812.55, -454.89] (6 дневных блоков, интервал приблизительный) |
+| 0 | `model_vs_flat` | 6 | -4238.54 | -706.42 | [-817.35, -585.60] | [-783.99, -639.29] (6 дневных блоков, интервал приблизительный) |
+| 5 | `model_vs_buy_and_hold` | 6 | -6043.37 | -1007.23 | [-1246.20, -771.37] | [-1186.30, -788.58] (6 дневных блоков, интервал приблизительный) |
+| 5 | `model_vs_flat` | 6 | -6398.04 | -1066.34 | [-1169.51, -959.19] | [-1170.85, -990.23] (6 дневных блоков, интервал приблизительный) |
+
+![Portfolio equity (cumulative PnL, bps)](figures/paper-trading/equity_test.png)
+
+![Total PnL against cost per side](figures/paper-trading/costs_test.png)
+
+![PnL by UTC day](figures/paper-trading/days_test.png)
+
 ## Part `val`
 
 - Window: 2026-10-17 to 2026-10-22 (UTC, half-open), 5 days with bars: 2026-10-17, 2026-10-18, 2026-10-19, 2026-10-20, 2026-10-21.
