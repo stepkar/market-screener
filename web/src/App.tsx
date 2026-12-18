@@ -7,6 +7,7 @@ import { ValidationScreen } from "./screens/ValidationScreen";
 import { ResultsScreen } from "./screens/ResultsScreen";
 import { LiveServiceScreen } from "./screens/LiveServiceScreen";
 import { ErrorBoundary } from "./components/ErrorBoundary";
+import { LaserPointer } from "./components/LaserPointer";
 import { PaperScreen } from "./screens/PaperScreen";
 import { OnlineScreen } from "./screens/OnlineScreen";
 import { ContourScreen } from "./screens/ContourScreen";
@@ -21,13 +22,14 @@ const TABS: { id: ScreenId; num: string; label: string }[] = [
   { id: "results", num: "5", label: "Результаты" },
   { id: "paper", num: "6", label: "Эмуляция торгов" },
   { id: "live", num: "7", label: "Живой сервис" },
-  { id: "online", num: "8", label: "Онлайн (API заказчика)" },
+  { id: "online", num: "8", label: "Онлайн (Live API)" },
   { id: "contour", num: "9", label: "Контур доставки" },
   { id: "repro", num: "10", label: "Воспроизводимость" },
 ];
 
 export default function App() {
   const [screen, setScreen] = useState<ScreenId>("overview");
+  const [laserOn, setLaserOn] = useState(false);
   const [lastValidPayload, setLastValidPayload] = useState<Record<string, unknown> | null>(null);
   const { data, error } = useDashboardData();
   const { status, refresh } = useServiceStatus(10_000);
@@ -36,6 +38,7 @@ export default function App() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.altKey || e.ctrlKey || e.metaKey) return;
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
       const idx = TABS.findIndex((t) => t.id === screen);
@@ -79,8 +82,18 @@ export default function App() {
               title="/live/status воркера, прокси на :8100"
             >
               <span className="dot" />
-              API заказчика: {apiPill.text}
+              Live API: {apiPill.text}
             </span>
+            <button
+              type="button"
+              className={`pill laser-toggle ${laserOn ? "active" : ""}`}
+              onClick={() => setLaserOn((v) => !v)}
+              title="Лазерная указка и обводка для защиты (горячая клавиша L)"
+              aria-label={laserOn ? "Выключить лазер" : "Включить лазер"}
+            >
+              <span className="dot" />
+              [L]
+            </button>
           </div>
         </div>
 
@@ -149,6 +162,7 @@ export default function App() {
         {data && screen === "repro" && <ReproducibilityScreen onNavigate={setScreen} />}
         </ErrorBoundary>
       </main>
+      <LaserPointer active={laserOn} onToggle={() => setLaserOn((v) => !v)} resetKey={screen} />
     </div>
   );
 }

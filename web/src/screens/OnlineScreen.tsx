@@ -85,14 +85,14 @@ export function OnlineScreen({ live }: Props) {
     <div className="stack">
       <div className="screen-header">
         <div>
-          <h1 className="screen-title">Онлайн (API заказчика)</h1>
+          <h1 className="screen-title">Онлайн (Live API)</h1>
           <p className="screen-subtitle">
             Состояние воркера, качество входящих окон, лента сигналов и онлайн-эмуляция торгов. Данные: /live/status, /live/recent, /live/paper (обновление каждые 5 с).
           </p>
         </div>
         <span className={`pill ${pillClass}`}>
           <span className="dot" />
-          API заказчика: {pill.text}
+          Live API: {pill.text}
         </span>
       </div>
 

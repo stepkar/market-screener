@@ -782,3 +782,161 @@ table.data-table {
   padding: 0 6px;
   overflow: hidden;
 }
+
+/* Presentation Laser Pointer */
+.pill.laser-toggle {
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.pill.laser-toggle:hover {
+  border-color: var(--border-bright);
+  color: var(--text);
+}
+
+.pill.laser-toggle.active {
+  border-color: rgba(255, 42, 85, 0.55);
+  background: rgba(255, 42, 85, 0.14);
+  color: #ff5c7c;
+}
+
+body.laser-drawing {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+body.laser-hide-cursor,
+body.laser-hide-cursor * {
+  cursor: none !important;
+}
+
+body.laser-hide-cursor [data-laser-hud="true"],
+body.laser-hide-cursor [data-laser-hud="true"] * {
+  cursor: auto !important;
+}
+
+body.laser-hide-cursor [data-laser-hud="true"] button {
+  cursor: pointer !important;
+}
+
+.laser-canvas {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 99990;
+}
+
+.laser-spotlight {
+  position: fixed;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  z-index: 99991;
+  border: 2px solid #ff2a55;
+  border-radius: 12px;
+  opacity: 0;
+  transition:
+    transform 0.08s ease-out,
+    width 0.08s ease-out,
+    height 0.08s ease-out,
+    opacity 0.12s ease-out;
+  will-change: transform, width, height, opacity;
+}
+
+.laser-dot {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 99999;
+  opacity: 0;
+  will-change: transform, opacity;
+}
+
+.laser-hud {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 100000;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: rgba(18, 24, 33, 0.88);
+  backdrop-filter: blur(10px);
+  border: 1px solid var(--border-bright);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  opacity: 0.38;
+  transition: opacity 0.18s ease;
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.laser-hud:hover {
+  opacity: 1;
+}
+
+.laser-hud-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.laser-hud-btn {
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+
+.laser-hud-btn:hover {
+  color: var(--text);
+  background: var(--surface-2);
+}
+
+.laser-hud-btn.active {
+  color: var(--text);
+  background: var(--surface-3);
+  border-color: var(--border-bright);
+}
+
+.laser-color-btn {
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.12s ease;
+}
+
+.laser-color-btn:hover {
+  transform: scale(1.15);
+}
+
+.laser-color-btn.active {
+  border-color: #fff;
+  transform: scale(1.15);
+}
+
+.laser-hud-sep {
+  width: 1px;
+  height: 14px;
+  background: var(--border);
+}
+
+.laser-hud-hint {
+  color: var(--muted-2);
+  font-size: 10.5px;
+  padding-left: 2px;
+}
