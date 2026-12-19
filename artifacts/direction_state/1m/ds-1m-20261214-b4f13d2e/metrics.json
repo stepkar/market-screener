@@ -1,0 +1,181 @@
+{
+  "baselines": {
+    "majority": "ds-1m-20261214-67972611",
+    "rule_based": "ds-1m-20261214-be104ef7",
+    "stratified": "ds-1m-20261214-dd499b8f"
+  },
+  "best_iteration": 661,
+  "head_fit": {
+    "calibration": {
+      "argmax_changed_share": 0.0,
+      "improved": true,
+      "improved_on_tune": true,
+      "label_share": [
+        0.17555442441663174,
+        0.6792447651555982,
+        0.14520081042777014
+      ],
+      "log_loss_after": 1.061364113368656,
+      "log_loss_before": 1.0629686150211257,
+      "log_loss_tune_after": 1.0689178300857527,
+      "log_loss_tune_before": 1.0707530888383905,
+      "mean_proba": [
+        0.3336999224507315,
+        0.3418751162224134,
+        0.3244249613268571
+      ],
+      "method": "prior_shift",
+      "n": 400776,
+      "note": "",
+      "note_tune": "",
+      "output_map": {
+        "improved": true,
+        "label_share": [
+          0.17543934120044147,
+          0.6793021478903133,
+          0.14525851090924527
+        ],
+        "log_loss_after": 0.8216051589810406,
+        "log_loss_before": 1.0614308524232225,
+        "log_loss_tune_after": 0.8261398502159696,
+        "log_loss_tune_before": 1.0691675203933844,
+        "mean_after": [
+          0.17543886449532548,
+          0.6793020322214012,
+          0.14525910328327743
+        ],
+        "mean_before": [
+          0.33287694699467835,
+          0.34206146759431133,
+          0.3250615854110251
+        ],
+        "n": 400486,
+        "output_bias": [
+          -1.3460151618188438,
+          0.0,
+          -1.512753321699534
+        ],
+        "output_temperature": 0.8073471353229803
+      }
+    },
+    "parts": {
+      "calib": {
+        "cut_ms": 1792368000000,
+        "n": 400776
+      },
+      "k_max": 9,
+      "rows_scored": 578330,
+      "rule": "calibrator on calib only; post-processing on tune_a + tune_b; pieces are disjoint in time, purged by label_available_ts and separated by the split embargo",
+      "tune_a": {
+        "cut_ms": 1792540800000,
+        "n": 385184
+      },
+      "tune_b": {
+        "n": 194337
+      }
+    },
+    "postprocess": {
+      "constraint_met": true,
+      "cross_fit": [
+        {
+          "constraint_met_on_fit": true,
+          "eval_on": "tune_b",
+          "fit_on": "tune_a",
+          "heldout": {
+            "false_per_1000": 90.71167601502599,
+            "macro_f1": 0.3967780723688239,
+            "n": 194330
+          },
+          "heldout_cap": 116.3767817629805,
+          "heldout_constraint_met": true,
+          "heldout_raw": {
+            "false_per_1000": 232.753563525961,
+            "macro_f1": 0.33713148978269447,
+            "n": 194330
+          },
+          "params": {
+            "k": 3,
+            "n_confirm": 1,
+            "smoothing": "ema",
+            "tau_conf": 0.4
+          }
+        },
+        {
+          "constraint_met_on_fit": true,
+          "eval_on": "tune_a",
+          "fit_on": "tune_b",
+          "heldout": {
+            "false_per_1000": 59.1640625,
+            "macro_f1": 0.39688592838377046,
+            "n": 384000
+          },
+          "heldout_cap": 119.69270833333333,
+          "heldout_constraint_met": true,
+          "heldout_raw": {
+            "false_per_1000": 239.38541666666666,
+            "macro_f1": 0.3368468703203518,
+            "n": 384000
+          },
+          "params": {
+            "k": 5,
+            "n_confirm": 1,
+            "smoothing": "ema",
+            "tau_conf": 0.4
+          }
+        }
+      ],
+      "false_cap_per_1000": 118.5784932477997,
+      "grid_size": 72,
+      "heldout_mean": {
+        "false_per_1000": 74.937869257513,
+        "macro_f1": 0.3968320003762972,
+        "raw_false_per_1000": 236.0694900963138,
+        "raw_macro_f1": 0.3369891800515231
+      },
+      "horizon": 15,
+      "in_sample": {
+        "false_per_1000": 90.9204087631629,
+        "macro_f1": 0.3972451380562568,
+        "n": 578330
+      },
+      "in_sample_raw": {
+        "false_per_1000": 237.1569864955994,
+        "macro_f1": 0.33696984412044007,
+        "n": 578330
+      },
+      "note": "in_sample is optimistic (the parameters were chosen on these rows). heldout_mean averages two different parameter sets, each scored on rows it was not chosen on; it is the honest estimate of the procedure, still somewhat optimistic because val also chose the number of trees",
+      "params": {
+        "k": 3,
+        "n_confirm": 1,
+        "smoothing": "ema",
+        "tau_conf": 0.4
+      }
+    }
+  },
+  "split": {
+    "train": 3100169,
+    "val": 1003383
+  },
+  "train": {
+    "class_counts": {
+      "-1": 166169,
+      "0": 711629,
+      "1": 155690
+    },
+    "class_weights": {
+      "-1": 2.0731664750946326,
+      "0": 0.48409494272998993,
+      "1": 2.2127047337658166
+    },
+    "n_after_stride": 1033488,
+    "n_before_stride": 3100169
+  },
+  "train_stride": 3,
+  "trees_sha256": "9d3c071c022040e1bf4b8041f4a06f0edcba5b0155f21d5b1b9921994e08a8b0",
+  "val": {
+    "log_loss": 1.0678926716559118,
+    "macro_f1": 0.3405142898289341,
+    "n": 1003383,
+    "used_for_early_stopping": true
+  }
+}

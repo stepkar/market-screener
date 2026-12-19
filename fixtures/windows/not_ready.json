@@ -1,0 +1,26 @@
+{
+  "contractVersion": "model-window-64x6-v1",
+  "timeframe": "1m",
+  "lookbackSteps": 64,
+  "featureColumns": [
+    "rd_value",
+    "open",
+    "high",
+    "low",
+    "close",
+    "volume"
+  ],
+  "generatedAt": "2026-01-01T01:23:00Z",
+  "items": [
+    {
+      "symbol": "BTCUSDT",
+      "state": "NOT_READY",
+      "reason": "not_ready",
+      "pointsCollected": 0,
+      "expectedPoints": 64,
+      "windowStartTimestamp": 1767226740000,
+      "windowEndTimestamp": 1767230520000,
+      "features": []
+    }
+  ]
+}

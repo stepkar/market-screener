@@ -1,0 +1,23 @@
+# Offline paper trading (F5a). Rules are frozen before the first test run; no tuning on test.
+# Position from signal at bar t (window ends at the OPEN time t): BUY_HOLD +1, SELL_HOLD -1,
+# NEUTRAL 0, held over bar t+1+delay (entry at its OPEN). Missing signal = flat.
+# Cost per side = fee + slippage, charged on |position change| (a flip pays twice).
+fee_bps: 5.5            # Bybit taker
+slippage_bps: 2.0       # constant
+cost_grid_bps: [0.0, 2.0, 5.5, 7.5, 15.0]   # total per side; fee + slippage must be in the grid
+entry_delay_bars: [0, 5]                    # first = main rows; 5 mimics the 4-5 min API delay
+equity_step_min: 5
+n_boot: 2000
+alpha: 0.05
+seed: 42
+include_rule_based: true
+labeler_config: configs/labels/direction_state/1m.yaml
+parts:
+  val:
+    start: 2026-10-17T00:00:00Z
+    end: 2026-10-22T00:00:00Z
+    predictions: runs/evaluate-20261216T230003Z-67a0a581/val_predictions.parquet
+  test:
+    start: 2026-10-22T00:00:00Z
+    end: 2026-10-28T00:00:00Z
+    predictions: runs/evaluate-final-20261216T233040Z-6dab545c/test_predictions.parquet

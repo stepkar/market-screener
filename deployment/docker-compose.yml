@@ -1,0 +1,200 @@
+# Compose profiles (run from the repo root; `make up|demo|down|docker-train` wrap them).
+#   contour  mock-receiver + service + fixture-source on the real active artifact (read-only mount)
+#   live     mock-receiver + service + api-worker polling the customer API (MS_SOURCE_URL, auth per
+#            MS_SOURCE_AUTH); the worker keeps state, outbox and the raw recordings (state/api-raw)
+#            in the named volume live-state, the HTTP service in tmpfs (it is shared with
+#            `contour`, whose demo must start from empty state every time). `make live`
+#   live-mock  the same against mock-api (synthetic windows shifted to "now"; MOCK, not customer
+#            data): mock-api + mock-receiver + service + api-worker-mock, own volume live-mock-state.
+#            Demo fallback when the customer API is down. `make live-mock`
+#   train    one-shot clean-room `make reproduce-part1` in Dockerfile.train into build/train-out,
+#            raw data mounted read-only
+# Settings come from deployment/.env (copy deployment/.env.example); no secrets in the repo.
+# Host paths below are relative to this file.
+name: ms-trend
+
+x-ms-env: &ms-env
+  MS_MODE: ${MS_MODE:-shadow}
+  MS_ARTIFACTS_DIR: /artifacts
+  MS_STATE_DB: /state/ms.sqlite
+  MS_ALLOWED_SYMBOLS: ${MS_ALLOWED_SYMBOLS:-*}
+  MS_MAX_STALENESS_S: ${MS_MAX_STALENESS_S:-900}
+  MS_OUTPUT_FORMAT: ${MS_OUTPUT_FORMAT:-ms-result.v1}
+  MS_PUBLISHER: http
+  MS_PUBLISHER_URL: ${MS_PUBLISHER_URL:-http://mock-receiver:9000/results}
+  MS_PUBLISHER_TOKEN: ${MS_PUBLISHER_TOKEN:-}
+  MS_RETRY_MAX_ELAPSED_S: ${MS_RETRY_MAX_ELAPSED_S:-20}
+
+x-api-worker-env: &api-worker-env
+  <<: *ms-env
+  MS_STATE_DB: /app/state/ms.sqlite
+  MS_SOURCE: api
+  MS_SOURCE_RECORD_DIR: /app/state/api-raw
+  MS_SOURCE_POLL_S: ${MS_SOURCE_POLL_S:-30}
+  MS_SOURCE_TIMEOUT_S: ${MS_SOURCE_TIMEOUT_S:-20}
+  MS_SOURCE_MAX_BYTES: ${MS_SOURCE_MAX_BYTES:-33554432}
+  MS_CLOCK_SKEW_S: ${MS_CLOCK_SKEW_S:-0}
+  # read-only live status (/live/status, /live/recent, /live/paper); published on 127.0.0.1 only
+  MS_STATUS_PORT: "8100"
+  MS_STATUS_HOST: 0.0.0.0
+
+x-artifacts: &artifacts
+  ${MS_ARTIFACTS_HOST:-../artifacts}:/artifacts:ro
+
+services:
+  mock-receiver:
+    profiles: [contour, live, live-mock]
+    image: ms-mock-receiver:${MS_RECEIVER_VERSION:-2.0}
+    build:
+      context: ..
+      dockerfile: deployment/mock_receiver/Dockerfile
+    ports:
+      - "${MS_RECEIVER_PORT:-9000}:9000"
+    tmpfs:
+      - /data:uid=10001
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:9000/health')"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+  service:
+    profiles: [contour, live, live-mock]
+    image: ms-trend-service:${MS_IMAGE_TAG:-dev}
+    build:
+      context: ..
+      dockerfile: deployment/Dockerfile
+    ports:
+      - "${MS_SERVICE_PORT:-8000}:8000"
+    environment: *ms-env
+    volumes:
+      - *artifacts
+    tmpfs:
+      - /state:uid=10001
+    depends_on:
+      mock-receiver:
+        condition: service_healthy
+        required: false
+
+  fixture-source:
+    profiles: [contour]
+    image: ms-trend-service:${MS_IMAGE_TAG:-dev}
+    build:
+      context: ..
+      dockerfile: deployment/Dockerfile
+    command: ["ms-trend", "serve", "--source", "fixture", "--stream", "/streams/contour.jsonl", "--once"]
+    environment: *ms-env
+    volumes:
+      - *artifacts
+      - ../fixtures/streams:/streams:ro
+    tmpfs:
+      - /state:uid=10001
+    restart: "no"
+    healthcheck:
+      disable: true
+    depends_on:
+      mock-receiver:
+        condition: service_healthy
+
+  # Customer API (profile live). Credentials only in deployment/.env or the shell.
+  api-worker:
+    profiles: [live]
+    image: ms-trend-service:${MS_IMAGE_TAG:-dev}
+    build:
+      context: ..
+      dockerfile: deployment/Dockerfile
+    command: ["ms-trend", "serve", "--source", "api", "--loop"]
+    ports:
+      - "127.0.0.1:8100:8100"
+    environment:
+      <<: *api-worker-env
+      MS_SOURCE_URL: ${MS_SOURCE_URL:-}
+      MS_SOURCE_AUTH: ${MS_SOURCE_AUTH:-bearer}
+      MS_SOURCE_AUTH_HEADER: ${MS_SOURCE_AUTH_HEADER:-X-API-Key}
+      MS_SOURCE_TOKEN: ${MS_SOURCE_TOKEN:-}
+      MS_SOURCE_USER: ${MS_SOURCE_USER:-}
+      MS_SOURCE_PASSWORD: ${MS_SOURCE_PASSWORD:-}
+      MS_SOURCE_READY_ONLY: ${MS_SOURCE_READY_ONLY:-true}
+      MS_SOURCE_PARAMS: ${MS_SOURCE_PARAMS:-}
+    volumes:
+      - *artifacts
+      # idempotency state + outbox + recordings must survive restarts (tmpfs would re-send or lose
+      # them); /app/state is owned by the app user in the image, so the new volume inherits that owner
+      - live-state:/app/state
+    stop_grace_period: 30s
+    restart: "no"
+    healthcheck:
+      disable: true
+    depends_on:
+      mock-receiver:
+        condition: service_healthy
+
+  # Synthetic stand-in of the customer API (profile live-mock only).
+  mock-api:
+    profiles: [live-mock]
+    image: ms-mock-api:${MS_MOCK_API_VERSION:-1.0}
+    build:
+      context: ..
+      dockerfile: deployment/mock_api/Dockerfile
+    environment:
+      MOCK_API_DELAY_MIN: ${MS_MOCK_API_DELAY_MIN:-4}
+      MOCK_API_WARMUP_SHARE: ${MS_MOCK_API_WARMUP_SHARE:-0.1}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:9100/health')"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+  api-worker-mock:
+    profiles: [live-mock]
+    image: ms-trend-service:${MS_IMAGE_TAG:-dev}
+    build:
+      context: ..
+      dockerfile: deployment/Dockerfile
+    command: ["ms-trend", "serve", "--source", "api", "--loop"]
+    ports:
+      - "127.0.0.1:8100:8100"
+    environment:
+      <<: *api-worker-env
+      MS_STATUS_KIND: mock
+      MS_SOURCE_URL: http://mock-api:9100/windows
+      MS_SOURCE_AUTH: none
+      MS_SOURCE_READY_ONLY: "true"
+      MS_SOURCE_POLL_S: ${MS_MOCK_POLL_S:-30}
+    volumes:
+      - *artifacts
+      - live-mock-state:/app/state
+    stop_grace_period: 30s
+    restart: "no"
+    healthcheck:
+      disable: true
+    depends_on:
+      mock-api:
+        condition: service_healthy
+      mock-receiver:
+        condition: service_healthy
+
+  # Clean-room: every output (data, manifests, artifacts, runs, reports, reproduce-check.json) goes
+  # to MS_TRAIN_OUT_HOST; the repo's manifests/, reports/ and artifacts/ are not mounted, the frozen
+  # split and the reference come from the copy baked into the image. Serve the result with
+  # MS_ARTIFACTS_HOST=../build/train-out/artifacts make demo
+  train:
+    profiles: [train]
+    image: ms-trend-train:${MS_IMAGE_TAG:-dev}
+    build:
+      context: ..
+      dockerfile: deployment/Dockerfile.train
+    user: "${MS_TRAIN_UID:-10001}:${MS_TRAIN_GID:-10001}"
+    command:
+      - make
+      - reproduce-part1
+      - RAW_DIR=data/marketscreener-2026-10-v1/raw/marketscreener
+      - WORKDIR=/app/out
+    volumes:
+      - ${MS_RAW_HOST_DIR:-../data/marketscreener-2026-10-v1}:/app/data/marketscreener-2026-10-v1:ro
+      - ${MS_TRAIN_OUT_HOST:-../build/train-out}:/app/out
+    restart: "no"
+
+volumes:
+  live-state:
+  live-mock-state:

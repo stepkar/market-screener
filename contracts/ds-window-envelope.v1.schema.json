@@ -1,0 +1,140 @@
+{
+  "$defs": {
+    "DsWindowItem": {
+      "additionalProperties": false,
+      "description": "One symbol window of the DS envelope.",
+      "properties": {
+        "expectedPoints": {
+          "minimum": 0,
+          "title": "Expectedpoints",
+          "type": "integer"
+        },
+        "features": {
+          "items": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "title": "Features",
+          "type": "array"
+        },
+        "pointsCollected": {
+          "minimum": 0,
+          "title": "Pointscollected",
+          "type": "integer"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason"
+        },
+        "state": {
+          "$ref": "#/$defs/WindowState"
+        },
+        "symbol": {
+          "minLength": 1,
+          "title": "Symbol",
+          "type": "string"
+        },
+        "windowEndTimestamp": {
+          "title": "Windowendtimestamp",
+          "type": "integer"
+        },
+        "windowStartTimestamp": {
+          "title": "Windowstarttimestamp",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "symbol",
+        "state",
+        "reason",
+        "pointsCollected",
+        "expectedPoints",
+        "windowStartTimestamp",
+        "windowEndTimestamp",
+        "features"
+      ],
+      "title": "DsWindowItem",
+      "type": "object"
+    },
+    "Timeframe": {
+      "description": "Supported bar aggregation timeframes.",
+      "enum": [
+        "1m",
+        "5m",
+        "15m",
+        "1h",
+        "4h",
+        "1d"
+      ],
+      "title": "Timeframe",
+      "type": "string"
+    },
+    "WindowState": {
+      "description": "Readiness of an input window.",
+      "enum": [
+        "READY",
+        "WARMUP",
+        "NOT_READY"
+      ],
+      "title": "WindowState",
+      "type": "string"
+    }
+  },
+  "$id": "ds-window-envelope.v1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Structural contract. Semantic invariants (status/prediction consistency, label and probability checks, model name) are enforced by the reference implementation (see ms_trend/service/contract.py).",
+  "properties": {
+    "contractVersion": {
+      "const": "model-window-64x6-v1",
+      "title": "Contractversion",
+      "type": "string"
+    },
+    "featureColumns": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Featurecolumns",
+      "type": "array"
+    },
+    "generatedAt": {
+      "format": "date-time",
+      "title": "Generatedat",
+      "type": "string"
+    },
+    "items": {
+      "items": {
+        "$ref": "#/$defs/DsWindowItem"
+      },
+      "title": "Items",
+      "type": "array"
+    },
+    "lookbackSteps": {
+      "minimum": 1,
+      "title": "Lookbacksteps",
+      "type": "integer"
+    },
+    "timeframe": {
+      "$ref": "#/$defs/Timeframe"
+    }
+  },
+  "required": [
+    "contractVersion",
+    "timeframe",
+    "lookbackSteps",
+    "featureColumns",
+    "generatedAt",
+    "items"
+  ],
+  "title": "ds-window-envelope.v1",
+  "type": "object"
+}

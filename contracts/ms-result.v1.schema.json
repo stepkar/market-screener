@@ -1,0 +1,355 @@
+{
+  "$defs": {
+    "ReasonCode": {
+      "description": "Why no signal was produced.\n\nDeclaration order is the fixed validation order (architecture section 11.3):\nthe first failing check determines the code.",
+      "enum": [
+        "NOT_READY",
+        "WARMUP",
+        "SCHEMA_ERROR",
+        "WRONG_SHAPE",
+        "NON_FINITE",
+        "INVALID_VALUES",
+        "UNKNOWN_SYMBOL",
+        "GAP",
+        "UNCLOSED_BAR",
+        "STALE",
+        "DUPLICATE",
+        "MODEL_UNAVAILABLE",
+        "MODEL_INCOMPATIBLE",
+        "MODEL_ERROR"
+      ],
+      "title": "ReasonCode",
+      "type": "string"
+    },
+    "ResultInput": {
+      "additionalProperties": false,
+      "description": "One input of a result; decision inputs carry the full model-output snapshot.",
+      "properties": {
+        "available_at": {
+          "format": "date-time",
+          "title": "Available At",
+          "type": "string"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Label"
+        },
+        "missing": {
+          "default": false,
+          "title": "Missing",
+          "type": "boolean"
+        },
+        "model_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Model Version"
+        },
+        "probabilities": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Probabilities"
+        },
+        "stale": {
+          "default": false,
+          "title": "Stale",
+          "type": "boolean"
+        },
+        "task": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Task"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "timeframe": {
+          "$ref": "#/$defs/Timeframe"
+        },
+        "window_end_ts": {
+          "format": "date-time",
+          "title": "Window End Ts",
+          "type": "string"
+        }
+      },
+      "required": [
+        "timeframe",
+        "window_end_ts",
+        "available_at"
+      ],
+      "title": "ResultInput",
+      "type": "object"
+    },
+    "ResultModelInfo": {
+      "additionalProperties": false,
+      "description": "Model that produced the result.",
+      "properties": {
+        "feature_schema_hash": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Feature Schema Hash"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Version"
+        }
+      },
+      "required": [
+        "name",
+        "version",
+        "feature_schema_hash"
+      ],
+      "title": "ResultModelInfo",
+      "type": "object"
+    },
+    "ResultPrediction": {
+      "additionalProperties": false,
+      "description": "Class prediction; labels are enum member names.",
+      "properties": {
+        "abstained": {
+          "title": "Abstained",
+          "type": "boolean"
+        },
+        "code": {
+          "title": "Code",
+          "type": "integer"
+        },
+        "confidence": {
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Confidence",
+          "type": "number"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "probabilities": {
+          "additionalProperties": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "type": "number"
+          },
+          "title": "Probabilities",
+          "type": "object"
+        },
+        "raw_label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Raw Label"
+        }
+      },
+      "required": [
+        "code",
+        "label",
+        "probabilities",
+        "confidence",
+        "abstained",
+        "raw_label"
+      ],
+      "title": "ResultPrediction",
+      "type": "object"
+    },
+    "ResultStatus": {
+      "description": "Outcome of one inference.",
+      "enum": [
+        "OK",
+        "NO_SIGNAL"
+      ],
+      "title": "ResultStatus",
+      "type": "string"
+    },
+    "Task": {
+      "description": "Prediction task.",
+      "enum": [
+        "direction_state",
+        "turn_detection",
+        "decision"
+      ],
+      "title": "Task",
+      "type": "string"
+    },
+    "Timeframe": {
+      "description": "Supported bar aggregation timeframes.",
+      "enum": [
+        "1m",
+        "5m",
+        "15m",
+        "1h",
+        "4h",
+        "1d"
+      ],
+      "title": "Timeframe",
+      "type": "string"
+    }
+  },
+  "$id": "ms-result.v1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Structural contract. Semantic invariants (status/prediction consistency, label and probability checks, model name) are enforced by the reference implementation (see ms_trend/service/contract.py).",
+  "properties": {
+    "generated_at": {
+      "format": "date-time",
+      "title": "Generated At",
+      "type": "string"
+    },
+    "inputs": {
+      "items": {
+        "$ref": "#/$defs/ResultInput"
+      },
+      "title": "Inputs",
+      "type": "array"
+    },
+    "latency_ms": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Latency Ms"
+    },
+    "model": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ResultModelInfo"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "prediction": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ResultPrediction"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "price": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Price"
+    },
+    "processing_id": {
+      "title": "Processing Id",
+      "type": "string"
+    },
+    "reason": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ReasonCode"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "schema_version": {
+      "const": "ms-result.v1",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "status": {
+      "$ref": "#/$defs/ResultStatus"
+    },
+    "symbol": {
+      "minLength": 1,
+      "title": "Symbol",
+      "type": "string"
+    },
+    "task": {
+      "$ref": "#/$defs/Task"
+    },
+    "timeframe": {
+      "$ref": "#/$defs/Timeframe"
+    },
+    "window_end_ts": {
+      "format": "date-time",
+      "title": "Window End Ts",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema_version",
+    "processing_id",
+    "task",
+    "symbol",
+    "timeframe",
+    "window_end_ts",
+    "generated_at",
+    "status",
+    "reason",
+    "model",
+    "prediction",
+    "price",
+    "latency_ms"
+  ],
+  "title": "ms-result.v1",
+  "type": "object"
+}

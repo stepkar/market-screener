@@ -1,0 +1,2554 @@
+{
+  "name": "universe",
+  "version": "v1",
+  "criteria": {
+    "min_days": 12,
+    "max_zero_volume_share": 0.3
+  },
+  "period": {
+    "train_start": "2026-10-01T00:00:00.000Z",
+    "train_end": "2026-10-16T00:00:00.000Z",
+    "test_start": "2026-10-22T00:00:00.000Z"
+  },
+  "clean_manifest_sha256": "2285ae1c8e48dee53fc9af700e193530110cb915a6a0068981a40f8996e17b90",
+  "symbols": [
+    "0G",
+    "1000PEPE",
+    "2Z",
+    "4",
+    "4STOCK",
+    "ACE",
+    "ACT",
+    "AGI",
+    "AIOZ",
+    "AKE",
+    "ALLO",
+    "APR",
+    "AR",
+    "ARB",
+    "ARK",
+    "ARX",
+    "ATH",
+    "AVA",
+    "B3",
+    "BABY",
+    "BANK",
+    "BASED",
+    "BEAM",
+    "BEAT",
+    "BICO",
+    "BILL",
+    "BLESS",
+    "BR",
+    "BROCCOLI",
+    "BSB",
+    "BTW",
+    "CAP",
+    "CASHCAT",
+    "CELO",
+    "CLO",
+    "COAI",
+    "COTI",
+    "CROSS",
+    "CT",
+    "CVC",
+    "DEXE",
+    "DRIFT",
+    "DYDX",
+    "EDGE",
+    "ENJ",
+    "EPIC",
+    "ERA",
+    "ESP",
+    "ESPORTS",
+    "EUL",
+    "EVAA",
+    "F",
+    "FF",
+    "FIGHT",
+    "FLOCK",
+    "FOGO",
+    "FOLKS",
+    "GENIUS",
+    "GRASS",
+    "GWEI",
+    "H",
+    "HBAR",
+    "HEI",
+    "HEMI",
+    "HNT",
+    "HOME",
+    "ID",
+    "INIT",
+    "IOTA",
+    "KAITO",
+    "KERNEL",
+    "LA",
+    "LAB",
+    "LIT",
+    "LONGXIA",
+    "LSK",
+    "LYN",
+    "MAGMA",
+    "MANTA",
+    "MARSCOIN",
+    "MEGA",
+    "MET",
+    "MIRA",
+    "MON",
+    "MOVE",
+    "MOVR",
+    "MUBARAK",
+    "MYX",
+    "NEAR",
+    "NIGHT",
+    "NIL",
+    "NMR",
+    "NOM",
+    "OPG",
+    "OPN",
+    "PHA",
+    "PIEVERSE",
+    "PIPPIN",
+    "PONS",
+    "PORTAL",
+    "POWER",
+    "PTB",
+    "PUFFER",
+    "PUMPFUN",
+    "Q",
+    "RARE",
+    "RAVE",
+    "RAYDIUM",
+    "RESOLV",
+    "REZ",
+    "ROBO",
+    "S",
+    "SAFE",
+    "SAGA",
+    "SAND",
+    "SENT",
+    "SIREN",
+    "SKL",
+    "SKYAI1",
+    "SLX",
+    "SNXX",
+    "SOON",
+    "SOSO",
+    "SOXS",
+    "SPORTFUN",
+    "SUPER",
+    "T",
+    "TLM",
+    "TMX",
+    "TNSR",
+    "TRIA",
+    "UAI",
+    "UNI",
+    "US",
+    "USELESS",
+    "VELVET",
+    "WLD",
+    "WLFI",
+    "XAI",
+    "XLM",
+    "ZAMA",
+    "ZBCN",
+    "ZEC",
+    "ZEREBRO",
+    "ZETA",
+    "ZKC"
+  ],
+  "counts": {
+    "instruments": 243,
+    "included": 146,
+    "excluded": 97,
+    "included_with_test_rows": 144
+  },
+  "instruments": {
+    "0G": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21598,
+      "train_days": 15,
+      "zero_volume_share": 0.0249097139,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8636
+    },
+    "10000NEX": {
+      "included": false,
+      "reasons": [
+        "zero_volume_share_above_max"
+      ],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.7608464139,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "1000PEPE": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.0038431264,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "1000RATS": {
+      "included": false,
+      "reasons": [
+        "train_days_below_min"
+      ],
+      "train_rows": 4276,
+      "train_days": 3,
+      "zero_volume_share": 0.0002338634,
+      "first_train_ts": "2026-10-13T00:43:00.000Z",
+      "test_rows": 8635
+    },
+    "1000TAG": {
+      "included": false,
+      "reasons": [
+        "zero_volume_share_above_max"
+      ],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.7030143075,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "1000XEC": {
+      "included": false,
+      "reasons": [
+        "zero_volume_share_above_max"
+      ],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.5401213131,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "2Z": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21598,
+      "train_days": 15,
+      "zero_volume_share": 0.0283822576,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8634
+    },
+    "4": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.1632634162,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8636
+    },
+    "4STOCK": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.0956151317,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8637
+    },
+    "ACE": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.0152799,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "ACT": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.2521183498,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "AEON": {
+      "included": false,
+      "reasons": [
+        "train_days_below_min"
+      ],
+      "train_rows": 14398,
+      "train_days": 10,
+      "zero_volume_share": 0.2114877066,
+      "first_train_ts": "2026-10-06T00:00:00.000Z",
+      "test_rows": 8636
+    },
+    "AGI": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21596,
+      "train_days": 15,
+      "zero_volume_share": 0.264400815,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8634
+    },
+    "AGLD": {
+      "included": false,
+      "reasons": [
+        "zero_volume_share_above_max"
+      ],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.3809788397,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "AIO": {
+      "included": false,
+      "reasons": [
+        "zero_volume_share_above_max"
+      ],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.3660230588,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "AIOZ": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.1400194471,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "AKE": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21596,
+      "train_days": 15,
+      "zero_volume_share": 0.0003241341,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8636
+    },
+    "ALCH": {
+      "included": false,
+      "reasons": [
+        "zero_volume_share_above_max"
+      ],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.3962124369,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8636
+    },
+    "ALLO": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.1217298699,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "ALPINE": {
+      "included": false,
+      "reasons": [
+        "zero_volume_share_above_max"
+      ],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.6471269158,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8636
+    },
+    "ALT": {
+      "included": false,
+      "reasons": [
+        "no_train_rows"
+      ],
+      "train_rows": 0,
+      "train_days": 0,
+      "zero_volume_share": null,
+      "first_train_ts": null,
+      "test_rows": 8634
+    },
+    "AMC": {
+      "included": false,
+      "reasons": [
+        "zero_volume_share_above_max"
+      ],
+      "train_rows": 20873,
+      "train_days": 15,
+      "zero_volume_share": 0.8449671825,
+      "first_train_ts": "2026-10-01T03:46:00.000Z",
+      "test_rows": 8635
+    },
+    "API3": {
+      "included": false,
+      "reasons": [
+        "train_days_below_min"
+      ],
+      "train_rows": 14375,
+      "train_days": 10,
+      "zero_volume_share": 0.0504347826,
+      "first_train_ts": "2026-10-06T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "APR": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.1833124971,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8634
+    },
+    "AR": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.0445432236,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8634
+    },
+    "ARB": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21596,
+      "train_days": 15,
+      "zero_volume_share": 0.0000926097,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "ARC": {
+      "included": false,
+      "reasons": [
+        "train_days_below_min"
+      ],
+      "train_rows": 4269,
+      "train_days": 3,
+      "zero_volume_share": 0.0002342469,
+      "first_train_ts": "2026-10-13T00:50:00.000Z",
+      "test_rows": 8635
+    },
+    "ARIA": {
+      "included": false,
+      "reasons": [
+        "no_train_rows"
+      ],
+      "train_rows": 0,
+      "train_days": 0,
+      "zero_volume_share": null,
+      "first_train_ts": null,
+      "test_rows": 8636
+    },
+    "ARK": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21596,
+      "train_days": 15,
+      "zero_volume_share": 0.0123170958,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "ARX": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21598,
+      "train_days": 15,
+      "zero_volume_share": 0.0488934161,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "ASTR": {
+      "included": false,
+      "reasons": [
+        "zero_volume_share_above_max"
+      ],
+      "train_rows": 21596,
+      "train_days": 15,
+      "zero_volume_share": 0.4326727172,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "ASTS": {
+      "included": false,
+      "reasons": [
+        "train_days_below_min",
+        "zero_volume_share_above_max"
+      ],
+      "train_rows": 9997,
+      "train_days": 7,
+      "zero_volume_share": 0.389016705,
+      "first_train_ts": "2026-10-09T01:19:00.000Z",
+      "test_rows": 8635
+    },
+    "ATH": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 17262,
+      "train_days": 12,
+      "zero_volume_share": 0.0316301703,
+      "first_train_ts": "2026-10-04T00:00:00.000Z",
+      "test_rows": 8636
+    },
+    "AVA": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21596,
+      "train_days": 15,
+      "zero_volume_share": 0.1476662345,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "AVAAI": {
+      "included": false,
+      "reasons": [
+        "zero_volume_share_above_max"
+      ],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.4629346669,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "AZTEC": {
+      "included": false,
+      "reasons": [
+        "train_days_below_min"
+      ],
+      "train_rows": 5760,
+      "train_days": 4,
+      "zero_volume_share": 0.0144097222,
+      "first_train_ts": "2026-10-12T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "B": {
+      "included": false,
+      "reasons": [
+        "zero_volume_share_above_max"
+      ],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.3977867296,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "B2": {
+      "included": false,
+      "reasons": [
+        "zero_volume_share_above_max"
+      ],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.5122007686,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "B3": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21598,
+      "train_days": 15,
+      "zero_volume_share": 0.1770534309,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8634
+    },
+    "BABY": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.2965689679,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "BANANAS31": {
+      "included": false,
+      "reasons": [
+        "zero_volume_share_above_max"
+      ],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.6274482567,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "BANK": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.1130249572,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "BASED": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21596,
+      "train_days": 15,
+      "zero_volume_share": 0.2354139655,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "BAT": {
+      "included": false,
+      "reasons": [
+        "train_days_below_min"
+      ],
+      "train_rows": 4163,
+      "train_days": 3,
+      "zero_volume_share": 0.0,
+      "first_train_ts": "2026-10-13T02:37:00.000Z",
+      "test_rows": 8637
+    },
+    "BEAM": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 16954,
+      "train_days": 12,
+      "zero_volume_share": 0.0112067949,
+      "first_train_ts": "2026-10-04T04:55:00.000Z",
+      "test_rows": 8634
+    },
+    "BEAT": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.0250034727,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8636
+    },
+    "BEL": {
+      "included": false,
+      "reasons": [
+        "zero_volume_share_above_max"
+      ],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.4047321387,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8634
+    },
+    "BICO": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.1031161735,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "BILL": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.145483169,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8636
+    },
+    "BIRB": {
+      "included": false,
+      "reasons": [
+        "no_train_rows"
+      ],
+      "train_rows": 0,
+      "train_days": 0,
+      "zero_volume_share": null,
+      "first_train_ts": null,
+      "test_rows": 5758
+    },
+    "BLAST": {
+      "included": false,
+      "reasons": [
+        "train_days_below_min"
+      ],
+      "train_rows": 4771,
+      "train_days": 4,
+      "zero_volume_share": 0.1395933767,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 0
+    },
+    "BLESS": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.0997823772,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "BLUAI": {
+      "included": false,
+      "reasons": [
+        "zero_volume_share_above_max"
+      ],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.3951937769,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8637
+    },
+    "BMT": {
+      "included": false,
+      "reasons": [
+        "no_train_rows"
+      ],
+      "train_rows": 0,
+      "train_days": 0,
+      "zero_volume_share": null,
+      "first_train_ts": null,
+      "test_rows": 8396
+    },
+    "BOBA": {
+      "included": false,
+      "reasons": [
+        "zero_volume_share_above_max"
+      ],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.5414177895,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "BOME": {
+      "included": false,
+      "reasons": [
+        "train_days_below_min"
+      ],
+      "train_rows": 5458,
+      "train_days": 4,
+      "zero_volume_share": 0.0009160865,
+      "first_train_ts": "2026-10-12T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "BR": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21596,
+      "train_days": 15,
+      "zero_volume_share": 0.0016669754,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "BROCCOLI": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21598,
+      "train_days": 15,
+      "zero_volume_share": 0.1686730253,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8634
+    },
+    "BSB": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.1055702181,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "BSP": {
+      "included": false,
+      "reasons": [
+        "train_days_below_min",
+        "zero_volume_share_above_max"
+      ],
+      "train_rows": 12659,
+      "train_days": 9,
+      "zero_volume_share": 0.5088079627,
+      "first_train_ts": "2026-10-07T01:58:00.000Z",
+      "test_rows": 8636
+    },
+    "BTR": {
+      "included": false,
+      "reasons": [
+        "train_days_below_min"
+      ],
+      "train_rows": 5535,
+      "train_days": 4,
+      "zero_volume_share": 0.057633243,
+      "first_train_ts": "2026-10-12T00:00:00.000Z",
+      "test_rows": 8636
+    },
+    "BTW": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.0,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8636
+    },
+    "C": {
+      "included": false,
+      "reasons": [
+        "zero_volume_share_above_max"
+      ],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.4633050887,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8634
+    },
+    "CAP": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21596,
+      "train_days": 15,
+      "zero_volume_share": 0.0025467679,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8636
+    },
+    "CASHCAT": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21596,
+      "train_days": 15,
+      "zero_volume_share": 0.0012965364,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8636
+    },
+    "CELO": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21598,
+      "train_days": 15,
+      "zero_volume_share": 0.2547458098,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8634
+    },
+    "CHIP": {
+      "included": false,
+      "reasons": [
+        "train_days_below_min"
+      ],
+      "train_rows": 8006,
+      "train_days": 6,
+      "zero_volume_share": 0.0004996253,
+      "first_train_ts": "2026-10-10T01:50:00.000Z",
+      "test_rows": 8635
+    },
+    "CKB": {
+      "included": false,
+      "reasons": [
+        "train_days_below_min"
+      ],
+      "train_rows": 7200,
+      "train_days": 5,
+      "zero_volume_share": 0.0106944444,
+      "first_train_ts": "2026-10-11T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "CLO": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.1508542853,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "COAI": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.1689586517,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "COTI": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21596,
+      "train_days": 15,
+      "zero_volume_share": 0.0091220596,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "CROSS": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21596,
+      "train_days": 15,
+      "zero_volume_share": 0.1941100204,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "CT": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 20157,
+      "train_days": 14,
+      "zero_volume_share": 0.009078732,
+      "first_train_ts": "2026-10-02T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "CTR": {
+      "included": false,
+      "reasons": [
+        "zero_volume_share_above_max"
+      ],
+      "train_rows": 17637,
+      "train_days": 13,
+      "zero_volume_share": 0.4475817883,
+      "first_train_ts": "2026-10-03T15:27:00.000Z",
+      "test_rows": 8636
+    },
+    "CVC": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21596,
+      "train_days": 15,
+      "zero_volume_share": 0.2249490646,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "CYBER": {
+      "included": false,
+      "reasons": [
+        "train_days_below_min"
+      ],
+      "train_rows": 5365,
+      "train_days": 4,
+      "zero_volume_share": 0.0557315937,
+      "first_train_ts": "2026-10-12T06:11:00.000Z",
+      "test_rows": 8635
+    },
+    "CYS": {
+      "included": false,
+      "reasons": [
+        "zero_volume_share_above_max"
+      ],
+      "train_rows": 21596,
+      "train_days": 15,
+      "zero_volume_share": 0.3196888313,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "DBR": {
+      "included": false,
+      "reasons": [
+        "zero_volume_share_above_max"
+      ],
+      "train_rows": 21598,
+      "train_days": 15,
+      "zero_volume_share": 0.4814334661,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "DEXE": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.2020651016,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "DIA": {
+      "included": false,
+      "reasons": [
+        "zero_volume_share_above_max"
+      ],
+      "train_rows": 21596,
+      "train_days": 15,
+      "zero_volume_share": 0.426977218,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "DOOD": {
+      "included": false,
+      "reasons": [
+        "no_train_rows"
+      ],
+      "train_rows": 0,
+      "train_days": 0,
+      "zero_volume_share": null,
+      "first_train_ts": null,
+      "test_rows": 8636
+    },
+    "DOS": {
+      "included": false,
+      "reasons": [
+        "train_days_below_min"
+      ],
+      "train_rows": 5715,
+      "train_days": 4,
+      "zero_volume_share": 0.0078740157,
+      "first_train_ts": "2026-10-12T00:00:00.000Z",
+      "test_rows": 8636
+    },
+    "DRIFT": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.0696856045,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "DYDX": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.0349122563,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "EDGE": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.0944112608,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8636
+    },
+    "ENJ": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 19736,
+      "train_days": 14,
+      "zero_volume_share": 0.0482367248,
+      "first_train_ts": "2026-10-02T07:02:00.000Z",
+      "test_rows": 8635
+    },
+    "EPIC": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.1994258462,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8637
+    },
+    "ERA": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21596,
+      "train_days": 15,
+      "zero_volume_share": 0.0867290239,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8636
+    },
+    "ESP": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.0830670927,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8636
+    },
+    "ESPORTS": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.2603602352,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "ETHFI": {
+      "included": false,
+      "reasons": [
+        "train_days_below_min"
+      ],
+      "train_rows": 10347,
+      "train_days": 8,
+      "zero_volume_share": 0.0000966464,
+      "first_train_ts": "2026-10-08T00:09:00.000Z",
+      "test_rows": 8635
+    },
+    "EUL": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21596,
+      "train_days": 15,
+      "zero_volume_share": 0.0160677903,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "EVAA": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.1478909108,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "F": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.1787285271,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8637
+    },
+    "FF": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21596,
+      "train_days": 15,
+      "zero_volume_share": 0.0268568253,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8634
+    },
+    "FIDA": {
+      "included": false,
+      "reasons": [
+        "zero_volume_share_above_max"
+      ],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.3746816688,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8636
+    },
+    "FIGHT": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.1821549289,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "FLOCK": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21596,
+      "train_days": 15,
+      "zero_volume_share": 0.0308853491,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8636
+    },
+    "FLUID": {
+      "included": false,
+      "reasons": [
+        "train_days_below_min"
+      ],
+      "train_rows": 15478,
+      "train_days": 11,
+      "zero_volume_share": 0.0617650859,
+      "first_train_ts": "2026-10-05T03:49:00.000Z",
+      "test_rows": 8635
+    },
+    "FOGO": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.2731860907,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "FOLKS": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.2247997407,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8637
+    },
+    "FORM": {
+      "included": false,
+      "reasons": [
+        "zero_volume_share_above_max"
+      ],
+      "train_rows": 21598,
+      "train_days": 15,
+      "zero_volume_share": 0.4843041022,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8634
+    },
+    "FWDI": {
+      "included": false,
+      "reasons": [
+        "zero_volume_share_above_max"
+      ],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.6923646803,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8636
+    },
+    "GENIUS": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.2906885216,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "GRASS": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21598,
+      "train_days": 15,
+      "zero_volume_share": 0.0000463006,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "GRIFFAIN": {
+      "included": false,
+      "reasons": [
+        "train_days_below_min"
+      ],
+      "train_rows": 12960,
+      "train_days": 9,
+      "zero_volume_share": 0.0444444444,
+      "first_train_ts": "2026-10-07T00:00:00.000Z",
+      "test_rows": 8633
+    },
+    "GUN": {
+      "included": false,
+      "reasons": [
+        "zero_volume_share_above_max"
+      ],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.3824605269,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "GWEI": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.1532157244,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "H": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.0733898227,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8636
+    },
+    "HAEDAL": {
+      "included": false,
+      "reasons": [
+        "no_train_rows"
+      ],
+      "train_rows": 0,
+      "train_days": 0,
+      "zero_volume_share": null,
+      "first_train_ts": null,
+      "test_rows": 1440
+    },
+    "HANA": {
+      "included": false,
+      "reasons": [
+        "zero_volume_share_above_max"
+      ],
+      "train_rows": 21596,
+      "train_days": 15,
+      "zero_volume_share": 0.4855528802,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8636
+    },
+    "HBAR": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21598,
+      "train_days": 15,
+      "zero_volume_share": 0.0012038152,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "HEI": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.1581701162,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8636
+    },
+    "HEMI": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.0761216836,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "HIVE": {
+      "included": false,
+      "reasons": [
+        "zero_volume_share_above_max"
+      ],
+      "train_rows": 21596,
+      "train_days": 15,
+      "zero_volume_share": 0.475551028,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8636
+    },
+    "HMSTR": {
+      "included": false,
+      "reasons": [
+        "zero_volume_share_above_max"
+      ],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.3049960643,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8636
+    },
+    "HNT": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21596,
+      "train_days": 15,
+      "zero_volume_share": 0.0508890535,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "HOME": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.0876510626,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "ICNT": {
+      "included": false,
+      "reasons": [
+        "zero_volume_share_above_max"
+      ],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.401120526,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8637
+    },
+    "ID": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.1670602398,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "IN": {
+      "included": false,
+      "reasons": [
+        "zero_volume_share_above_max"
+      ],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.519099875,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8637
+    },
+    "INIT": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21598,
+      "train_days": 15,
+      "zero_volume_share": 0.0725993148,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8637
+    },
+    "INTW": {
+      "included": false,
+      "reasons": [
+        "zero_volume_share_above_max"
+      ],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.5574385331,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "INX": {
+      "included": false,
+      "reasons": [
+        "zero_volume_share_above_max"
+      ],
+      "train_rows": 21598,
+      "train_days": 15,
+      "zero_volume_share": 0.3729048986,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "IOST": {
+      "included": false,
+      "reasons": [
+        "no_train_rows"
+      ],
+      "train_rows": 0,
+      "train_days": 0,
+      "zero_volume_share": null,
+      "first_train_ts": null,
+      "test_rows": 8634
+    },
+    "IOTA": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21596,
+      "train_days": 15,
+      "zero_volume_share": 0.0902481941,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8636
+    },
+    "IRYS": {
+      "included": false,
+      "reasons": [
+        "no_train_rows"
+      ],
+      "train_rows": 0,
+      "train_days": 0,
+      "zero_volume_share": null,
+      "first_train_ts": null,
+      "test_rows": 8638
+    },
+    "JCT": {
+      "included": false,
+      "reasons": [
+        "zero_volume_share_above_max"
+      ],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.3107376024,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8637
+    },
+    "KAITO": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21596,
+      "train_days": 15,
+      "zero_volume_share": 0.0692720874,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "KERNEL": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21596,
+      "train_days": 15,
+      "zero_volume_share": 0.2969994443,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8637
+    },
+    "LA": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.0462564245,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "LAB": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.125619299,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "LIT": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21598,
+      "train_days": 15,
+      "zero_volume_share": 0.0003704047,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "LONGXIA": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.0186599991,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8636
+    },
+    "LRC": {
+      "included": false,
+      "reasons": [
+        "zero_volume_share_above_max"
+      ],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.3994999305,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "LSK": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21596,
+      "train_days": 15,
+      "zero_volume_share": 0.0011576218,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8636
+    },
+    "LUMIA": {
+      "included": false,
+      "reasons": [
+        "train_days_below_min"
+      ],
+      "train_rows": 8227,
+      "train_days": 6,
+      "zero_volume_share": 0.0017017139,
+      "first_train_ts": "2026-10-10T06:52:00.000Z",
+      "test_rows": 8637
+    },
+    "LYN": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21598,
+      "train_days": 15,
+      "zero_volume_share": 0.0250486156,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8636
+    },
+    "M": {
+      "included": false,
+      "reasons": [
+        "zero_volume_share_above_max"
+      ],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.3087465852,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8637
+    },
+    "MAGIC": {
+      "included": false,
+      "reasons": [
+        "train_days_below_min"
+      ],
+      "train_rows": 9983,
+      "train_days": 7,
+      "zero_volume_share": 0.0009015326,
+      "first_train_ts": "2026-10-09T01:07:00.000Z",
+      "test_rows": 8635
+    },
+    "MAGMA": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.0409779136,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8636
+    },
+    "MANTA": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.2188729916,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8636
+    },
+    "MARSCOIN": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21598,
+      "train_days": 15,
+      "zero_volume_share": 0.0009260117,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8636
+    },
+    "MEGA": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.0311617354,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8636
+    },
+    "MET": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21598,
+      "train_days": 15,
+      "zero_volume_share": 0.0164367071,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "MINA": {
+      "included": false,
+      "reasons": [
+        "train_days_below_min"
+      ],
+      "train_rows": 14398,
+      "train_days": 10,
+      "zero_volume_share": 0.0002083623,
+      "first_train_ts": "2026-10-06T00:00:00.000Z",
+      "test_rows": 8636
+    },
+    "MIRA": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.2679538825,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8637
+    },
+    "MITO": {
+      "included": false,
+      "reasons": [
+        "no_train_rows"
+      ],
+      "train_rows": 0,
+      "train_days": 0,
+      "zero_volume_share": null,
+      "first_train_ts": null,
+      "test_rows": 8635
+    },
+    "MON": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21598,
+      "train_days": 15,
+      "zero_volume_share": 0.0053708677,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "MOVE": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.2259573089,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "MOVR": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.00254665,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "MUBARAK": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21596,
+      "train_days": 15,
+      "zero_volume_share": 0.0006945731,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8634
+    },
+    "MYX": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21596,
+      "train_days": 15,
+      "zero_volume_share": 0.0341266901,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8634
+    },
+    "NEAR": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.0,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8634
+    },
+    "NIGHT": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.0051859054,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8636
+    },
+    "NIL": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.0012964764,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8636
+    },
+    "NMR": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21598,
+      "train_days": 15,
+      "zero_volume_share": 0.0195388462,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "NOM": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21598,
+      "train_days": 15,
+      "zero_volume_share": 0.0610704695,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "O": {
+      "included": false,
+      "reasons": [
+        "zero_volume_share_above_max"
+      ],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.4235773487,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8636
+    },
+    "OGN": {
+      "included": false,
+      "reasons": [
+        "train_days_below_min"
+      ],
+      "train_rows": 11519,
+      "train_days": 8,
+      "zero_volume_share": 0.0002604393,
+      "first_train_ts": "2026-10-08T00:00:00.000Z",
+      "test_rows": 8634
+    },
+    "OPG": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.1492799926,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8636
+    },
+    "OPN": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.108302079,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8636
+    },
+    "ORCA": {
+      "included": false,
+      "reasons": [
+        "train_days_below_min"
+      ],
+      "train_rows": 15830,
+      "train_days": 11,
+      "zero_volume_share": 0.0003790272,
+      "first_train_ts": "2026-10-05T00:00:00.000Z",
+      "test_rows": 8634
+    },
+    "ORDER": {
+      "included": false,
+      "reasons": [
+        "no_train_rows"
+      ],
+      "train_rows": 0,
+      "train_days": 0,
+      "zero_volume_share": null,
+      "first_train_ts": null,
+      "test_rows": 5758
+    },
+    "PENGSTOCK": {
+      "included": false,
+      "reasons": [
+        "train_days_below_min",
+        "zero_volume_share_above_max"
+      ],
+      "train_rows": 12960,
+      "train_days": 9,
+      "zero_volume_share": 0.3779320988,
+      "first_train_ts": "2026-10-07T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "PHA": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.0180580636,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8636
+    },
+    "PIEVERSE": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21596,
+      "train_days": 15,
+      "zero_volume_share": 0.0698740508,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "PIPPIN": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.2029448535,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "PLAYSOUT": {
+      "included": false,
+      "reasons": [
+        "zero_volume_share_above_max"
+      ],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.5434088068,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8634
+    },
+    "PONS": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21596,
+      "train_days": 15,
+      "zero_volume_share": 0.0002315244,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8636
+    },
+    "PORTAL": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.0871880354,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8636
+    },
+    "POWER": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.1909061444,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "PRL": {
+      "included": false,
+      "reasons": [
+        "zero_volume_share_above_max"
+      ],
+      "train_rows": 21596,
+      "train_days": 15,
+      "zero_volume_share": 0.4944434154,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8636
+    },
+    "PTB": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21596,
+      "train_days": 15,
+      "zero_volume_share": 0.2944989813,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 7282
+    },
+    "PUFFER": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.2621197389,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 0
+    },
+    "PUMPFUN": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.0000926055,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8636
+    },
+    "PYTH": {
+      "included": false,
+      "reasons": [
+        "train_days_below_min"
+      ],
+      "train_rows": 5317,
+      "train_days": 4,
+      "zero_volume_share": 0.000376152,
+      "first_train_ts": "2026-10-12T03:19:00.000Z",
+      "test_rows": 8635
+    },
+    "Q": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.04482104,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 2828
+    },
+    "QNT": {
+      "included": false,
+      "reasons": [
+        "train_days_below_min"
+      ],
+      "train_rows": 1861,
+      "train_days": 2,
+      "zero_volume_share": 0.0,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 0
+    },
+    "RARE": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21598,
+      "train_days": 15,
+      "zero_volume_share": 0.11269562,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "RAVE": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.1178404408,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8634
+    },
+    "RAYDIUM": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21596,
+      "train_days": 15,
+      "zero_volume_share": 0.0002315244,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8634
+    },
+    "RESOLV": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.1313145344,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8636
+    },
+    "REZ": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21596,
+      "train_days": 15,
+      "zero_volume_share": 0.1947119837,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8636
+    },
+    "RLC": {
+      "included": false,
+      "reasons": [
+        "train_days_below_min"
+      ],
+      "train_rows": 15369,
+      "train_days": 11,
+      "zero_volume_share": 0.0005205283,
+      "first_train_ts": "2026-10-05T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "ROBO": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.2730934852,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8634
+    },
+    "RVN": {
+      "included": false,
+      "reasons": [
+        "train_days_below_min"
+      ],
+      "train_rows": 5760,
+      "train_days": 4,
+      "zero_volume_share": 0.0496527778,
+      "first_train_ts": "2026-10-12T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "S": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21596,
+      "train_days": 15,
+      "zero_volume_share": 0.0146323393,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8634
+    },
+    "SAFE": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.129693939,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "SAGA": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.00407464,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8634
+    },
+    "SAND": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 19822,
+      "train_days": 14,
+      "zero_volume_share": 0.000252245,
+      "first_train_ts": "2026-10-02T05:36:00.000Z",
+      "test_rows": 8634
+    },
+    "SENT": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21596,
+      "train_days": 15,
+      "zero_volume_share": 0.0734858307,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "SIREN": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.2067879798,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8636
+    },
+    "SKL": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.1974811316,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8636
+    },
+    "SKYAI1": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.2299856462,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "SLX": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.1822475344,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8636
+    },
+    "SNT": {
+      "included": false,
+      "reasons": [
+        "zero_volume_share_above_max"
+      ],
+      "train_rows": 21596,
+      "train_days": 15,
+      "zero_volume_share": 0.7351824412,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "SNXX": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.169745798,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "SOON": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21596,
+      "train_days": 15,
+      "zero_volume_share": 0.0137988516,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8636
+    },
+    "SOSO": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21596,
+      "train_days": 15,
+      "zero_volume_share": 0.0548249676,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8634
+    },
+    "SOXS": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.0764921054,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8636
+    },
+    "SPORTFUN": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.2992082234,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 0
+    },
+    "SSPC": {
+      "included": false,
+      "reasons": [
+        "no_train_rows"
+      ],
+      "train_rows": 0,
+      "train_days": 0,
+      "zero_volume_share": null,
+      "first_train_ts": null,
+      "test_rows": 8637
+    },
+    "STEEM": {
+      "included": false,
+      "reasons": [
+        "zero_volume_share_above_max"
+      ],
+      "train_rows": 21596,
+      "train_days": 15,
+      "zero_volume_share": 0.3117706983,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "STG": {
+      "included": false,
+      "reasons": [
+        "train_days_below_min"
+      ],
+      "train_rows": 13499,
+      "train_days": 10,
+      "zero_volume_share": 0.1102303874,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 0
+    },
+    "STONK": {
+      "included": false,
+      "reasons": [
+        "train_days_below_min"
+      ],
+      "train_rows": 11520,
+      "train_days": 8,
+      "zero_volume_share": 0.0086805556,
+      "first_train_ts": "2026-10-08T00:00:00.000Z",
+      "test_rows": 8636
+    },
+    "STORJ": {
+      "included": false,
+      "reasons": [
+        "zero_volume_share_above_max"
+      ],
+      "train_rows": 21596,
+      "train_days": 15,
+      "zero_volume_share": 0.3201981848,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "STRK": {
+      "included": false,
+      "reasons": [
+        "train_days_below_min"
+      ],
+      "train_rows": 8260,
+      "train_days": 6,
+      "zero_volume_share": 0.0002421308,
+      "first_train_ts": "2026-10-10T00:00:00.000Z",
+      "test_rows": 8636
+    },
+    "STX": {
+      "included": false,
+      "reasons": [
+        "train_days_below_min"
+      ],
+      "train_rows": 4952,
+      "train_days": 4,
+      "zero_volume_share": 0.0002019386,
+      "first_train_ts": "2026-10-12T02:08:00.000Z",
+      "test_rows": 8636
+    },
+    "SUPER": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 18418,
+      "train_days": 13,
+      "zero_volume_share": 0.0683027473,
+      "first_train_ts": "2026-10-03T00:38:00.000Z",
+      "test_rows": 8635
+    },
+    "SXT": {
+      "included": false,
+      "reasons": [
+        "zero_volume_share_above_max"
+      ],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.3701903042,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "T": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.2534148261,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8636
+    },
+    "TA": {
+      "included": false,
+      "reasons": [
+        "zero_volume_share_above_max"
+      ],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.3804695097,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "TAC": {
+      "included": false,
+      "reasons": [
+        "zero_volume_share_above_max"
+      ],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.323887577,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8634
+    },
+    "TAIKO": {
+      "included": false,
+      "reasons": [
+        "zero_volume_share_above_max"
+      ],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.3443070797,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8637
+    },
+    "TIA": {
+      "included": false,
+      "reasons": [
+        "train_days_below_min"
+      ],
+      "train_rows": 7199,
+      "train_days": 5,
+      "zero_volume_share": 0.0,
+      "first_train_ts": "2026-10-11T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "TLM": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.2336435616,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8634
+    },
+    "TMX": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.0476455063,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8634
+    },
+    "TNSR": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.2278557207,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "TRB": {
+      "included": false,
+      "reasons": [
+        "train_days_below_min"
+      ],
+      "train_rows": 9977,
+      "train_days": 7,
+      "zero_volume_share": 0.0881026361,
+      "first_train_ts": "2026-10-09T01:43:00.000Z",
+      "test_rows": 8635
+    },
+    "TRIA": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.1942862435,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8634
+    },
+    "TRUTH": {
+      "included": false,
+      "reasons": [
+        "train_days_below_min"
+      ],
+      "train_rows": 4319,
+      "train_days": 3,
+      "zero_volume_share": 0.006019912,
+      "first_train_ts": "2026-10-13T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "UAI": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.0655646618,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "UB": {
+      "included": false,
+      "reasons": [
+        "zero_volume_share_above_max"
+      ],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.4336250405,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "UNI": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21596,
+      "train_days": 15,
+      "zero_volume_share": 0.0004167438,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "US": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.0000926055,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8636
+    },
+    "USELESS": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21596,
+      "train_days": 15,
+      "zero_volume_share": 0.0,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "VELVET": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.1110802426,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8636
+    },
+    "W": {
+      "included": false,
+      "reasons": [
+        "train_days_below_min"
+      ],
+      "train_rows": 6297,
+      "train_days": 5,
+      "zero_volume_share": 0.0,
+      "first_train_ts": "2026-10-11T04:47:00.000Z",
+      "test_rows": 8636
+    },
+    "WAXP": {
+      "included": false,
+      "reasons": [
+        "zero_volume_share_above_max"
+      ],
+      "train_rows": 21596,
+      "train_days": 15,
+      "zero_volume_share": 0.4758751621,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "WLD": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.0,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "WLFI": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.0373199981,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "XAI": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21598,
+      "train_days": 15,
+      "zero_volume_share": 0.1379757385,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8633
+    },
+    "XLM": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.0248182618,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "XNY": {
+      "included": false,
+      "reasons": [
+        "zero_volume_share_above_max"
+      ],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.6994489975,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8636
+    },
+    "ZAMA": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21596,
+      "train_days": 15,
+      "zero_volume_share": 0.0154195221,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "ZBCN": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21598,
+      "train_days": 15,
+      "zero_volume_share": 0.2794703213,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "ZEC": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.0,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8637
+    },
+    "ZEREBRO": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.1822938371,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8635
+    },
+    "ZETA": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21596,
+      "train_days": 15,
+      "zero_volume_share": 0.0741340989,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8634
+    },
+    "ZHIPU": {
+      "included": false,
+      "reasons": [
+        "zero_volume_share_above_max"
+      ],
+      "train_rows": 21597,
+      "train_days": 15,
+      "zero_volume_share": 0.4881233505,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8634
+    },
+    "ZKC": {
+      "included": true,
+      "reasons": [],
+      "train_rows": 21596,
+      "train_days": 15,
+      "zero_volume_share": 0.1603537692,
+      "first_train_ts": "2026-10-01T00:00:00.000Z",
+      "test_rows": 8636
+    },
+    "ZRO": {
+      "included": false,
+      "reasons": [
+        "train_days_below_min"
+      ],
+      "train_rows": 5748,
+      "train_days": 4,
+      "zero_volume_share": 0.0001739736,
+      "first_train_ts": "2026-10-12T00:00:00.000Z",
+      "test_rows": 8636
+    }
+  }
+}

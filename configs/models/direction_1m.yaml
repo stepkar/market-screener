@@ -1,0 +1,44 @@
+task: direction_state
+timeframe: 1m
+features:
+  name: window_v1
+  version: v2
+  window_length: 48
+  groups: [returns, volatility, trend, position, candle, volume, rd_value]
+  rd_lag_bars: 5
+  include_time: false
+split:
+  train_frac: 0.60
+  val_frac: 0.15
+  test_frac: 0.25
+  embargo_bars: 64
+  n_folds: 5
+  fold_scheme: expanding
+postprocess:
+  smoothing: ema
+  k: 5
+  tau_conf: 0.0
+  n_confirm: 1
+labeler:
+  kind: direction_state
+  horizon: 15
+  vol_window: 60
+  k: 0.5
+  delta_min_bps: 5.0
+  rho: 0.6
+  alpha: 0.5
+  min_duration: 3
+  label_version: v2
+model:
+  kind: lightgbm
+  train_stride: 3
+  params:
+    objective: multiclass
+    num_leaves: 31
+    learning_rate: 0.05
+    n_estimators: 2000
+    early_stopping_rounds: 50
+    deterministic: true
+    force_col_wise: true
+    seed: 42
+    num_threads: 4

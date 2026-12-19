@@ -1,0 +1,10 @@
+kind: turn_detection
+k_before: 3
+k_after: 3
+min_gap: 4
+significance_k: 0.65
+base: atr
+base_window: 14
+price_basis: close
+detection_window: 3
+label_version: v1

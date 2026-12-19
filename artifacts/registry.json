@@ -1,0 +1,22 @@
+{
+  "active": {
+    "direction_state/1m": "ds-1m-20261214-b4f13d2e"
+  },
+  "history": [
+    {
+      "action": "activate",
+      "at": "2026-12-13T19:55:48Z",
+      "from": null,
+      "key": "direction_state/1m",
+      "to": "ds-1m-20261213-7f55f9f1"
+    },
+    {
+      "action": "activate",
+      "at": "2026-12-14T18:02:30Z",
+      "from": "ds-1m-20261213-7f55f9f1",
+      "key": "direction_state/1m",
+      "to": "ds-1m-20261214-b4f13d2e"
+    }
+  ],
+  "registry_version": 1
+}

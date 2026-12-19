@@ -1,0 +1,10 @@
+seed: 42
+paths:
+  data_dir: data
+  artifacts_dir: artifacts
+  reports_dir: reports
+  cache_dir: data/cache
+compute:
+  total_threads: 16
+  parallel_folds: 4
+  threads_per_model: 4
