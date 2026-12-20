@@ -481,6 +481,7 @@ class _Synthetic:
 
 
 def test_run_paper_trade_end_to_end_writes_outputs(tmp_path: Path) -> None:
+    pytest.importorskip("matplotlib")
     syn = _Synthetic(tmp_path)
     report = run_paper_trade(syn.request("val"))
     part = report["parts"]["val"]
@@ -505,6 +506,7 @@ def test_run_paper_trade_end_to_end_writes_outputs(tmp_path: Path) -> None:
 
 
 def test_second_part_keeps_first_part_results(tmp_path: Path) -> None:
+    pytest.importorskip("matplotlib")
     syn = _Synthetic(tmp_path)
     first = run_paper_trade(syn.request("val"))["parts"]["val"]
     both = run_paper_trade(syn.request("test"))
@@ -521,6 +523,7 @@ def test_second_part_keeps_first_part_results(tmp_path: Path) -> None:
 def test_changed_rules_discard_saved_parts_with_a_warning(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
+    pytest.importorskip("matplotlib")
     syn = _Synthetic(tmp_path)
     old = run_paper_trade(syn.request("val"))
     syn.write_config(fee=5)  # other fee (same total): another config hash
@@ -532,6 +535,7 @@ def test_changed_rules_discard_saved_parts_with_a_warning(
 
 
 def test_part_paths_do_not_change_the_rules_hash(tmp_path: Path) -> None:
+    pytest.importorskip("matplotlib")
     syn = _Synthetic(tmp_path)
     first = run_paper_trade(syn.request("val"))
     other = tmp_path / "moved.parquet"
@@ -546,6 +550,7 @@ def test_part_paths_do_not_change_the_rules_hash(tmp_path: Path) -> None:
 def test_rule_based_skipped_only_on_data_validation_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
+    pytest.importorskip("matplotlib")
     from ms_trend.research import paper_trade as mod  # noqa: PLC0415
 
     syn = _Synthetic(tmp_path)
@@ -571,6 +576,7 @@ def test_rule_based_skipped_only_on_data_validation_error(
 def test_test_access_journal_is_neither_referenced_nor_written(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    pytest.importorskip("matplotlib")
     src = Path(__file__).resolve().parents[3] / "src/ms_trend/research"
     files = sorted(src.glob("paper_trade*.py"))
     assert files
@@ -586,6 +592,7 @@ def test_test_access_journal_is_neither_referenced_nor_written(
 
 
 def test_figures_are_byte_identical_when_rendered_twice(tmp_path: Path) -> None:
+    pytest.importorskip("matplotlib")
     report = _report()
     a = write_figures(report, tmp_path / "a")
     b = write_figures(report, tmp_path / "b")

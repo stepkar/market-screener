@@ -19,7 +19,7 @@ README: Final = ROOT / "README.md"
 CARD: Final = ROOT / "reports/model-card.md"
 SUBMISSION: Final = ROOT / "docs/submission-part1.md"
 DOCS: Final = (README, CARD, SUBMISSION)
-NOT_IN_GIT: Final = ("artifacts/",)
+NOT_IN_GIT: Final = ("artifacts/", "deployment/.env")
 
 _CODE: Final = re.compile(r"`([^`\n]+)`")
 _LINK: Final = re.compile(r"\]\(([^)\s]+)\)")

@@ -343,6 +343,7 @@ def test_text_without_ablation_has_no_rd_section(
 def test_figures_exist_are_not_empty_and_are_deterministic(
     analysis_with_ablation: dict[str, Any], tmp_path: Path
 ) -> None:
+    pytest.importorskip("matplotlib")
     first = write_figures(analysis_with_ablation, tmp_path / "a")
     second = write_figures(analysis_with_ablation, tmp_path / "b")
     assert set(first) == set(FIGURE_FILES)
@@ -356,6 +357,7 @@ def test_figures_exist_are_not_empty_and_are_deterministic(
 
 
 def test_cli_writes_report_json_and_figures(part1: Part1, tmp_path: Path) -> None:
+    pytest.importorskip("matplotlib")
     out = tmp_path / "reports"
     ablation = _write_ablation(tmp_path / "ablation.json")
     args = [
