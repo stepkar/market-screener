@@ -10,6 +10,9 @@ import numpy as np
 import pytest
 from sklearn.metrics import f1_score
 
+pytest.importorskip("catboost", reason="requires optional 'research' extra")
+pytest.importorskip("xgboost", reason="requires optional 'research' extra")
+
 from ms_trend.core.config import ModelSpec
 from ms_trend.core.errors import ArtifactError, ConfigError, DataValidationError
 from ms_trend.core.protocols import Model

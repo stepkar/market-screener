@@ -11,6 +11,9 @@ import numpy as np
 import pytest
 from typer.testing import CliRunner
 
+pytest.importorskip("catboost", reason="requires optional 'research' extra")
+pytest.importorskip("xgboost", reason="requires optional 'research' extra")
+
 from ms_trend import workflow
 from ms_trend.cli import app
 from ms_trend.core.config import ModelSpec, TaskConfig, load_config
