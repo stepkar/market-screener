@@ -185,6 +185,10 @@ services:
       context: ..
       dockerfile: deployment/Dockerfile.train
     user: "${MS_TRAIN_UID:-10001}:${MS_TRAIN_GID:-10001}"
+    environment:
+      HOME: /tmp
+      UV_CACHE_DIR: /tmp/uv-cache
+      MPLCONFIGDIR: /tmp/mpl
     command:
       - make
       - reproduce-part1
