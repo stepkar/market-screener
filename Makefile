@@ -77,9 +77,12 @@ live-mock: ## Same against the synthetic mock API (profile live-mock); demo fall
 	$(COMPOSE) --profile live-mock up --build -d --wait mock-api mock-receiver service
 	$(COMPOSE) --profile live-mock up --build -d api-worker-mock
 
+MS_TRAIN_UID ?= $(shell u=$$(id -u); [ "$$u" -eq 0 ] && echo 10001 || echo "$$u")
+MS_TRAIN_GID ?= $(shell g=$$(id -g); [ "$$g" -eq 0 ] && echo 10001 || echo "$$g")
+
 docker-train: ## Clean-room `make reproduce-part1` in Dockerfile.train into build/train-out (raw read-only; Docker >= 12 GB RAM)
 	mkdir -p build/train-out
-	$(COMPOSE) --profile train run --rm --build train
+	MS_TRAIN_UID=$(MS_TRAIN_UID) MS_TRAIN_GID=$(MS_TRAIN_GID) $(COMPOSE) --profile train run --rm --build train
 
 docker-buildx: ## Multi-arch (linux/amd64 + linux/arm64) OCI images into dist/images/ (slow under emulation)
 	mkdir -p dist/images
