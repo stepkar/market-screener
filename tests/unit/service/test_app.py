@@ -1,4 +1,4 @@
-"""HTTP app: endpoints, readiness, idempotent posts, JSON logs, OpenAPI snapshot."""
+"""HTTP-приложение: эндпоинты, readiness, идемпотентные POST, JSON-логи, снапшот OpenAPI."""
 
 from __future__ import annotations
 

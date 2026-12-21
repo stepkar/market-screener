@@ -1,4 +1,4 @@
-"""``research model-zoo`` on the fixture chain: grids, selection, resume, pairing, no test."""
+"""``research model-zoo`` на фикстурах: сетки, выбор, дозапуск, парные тесты, без test."""
 
 from __future__ import annotations
 
@@ -59,7 +59,7 @@ def _base() -> TaskConfig:
     return load_config(CONFIG, TaskConfig)
 
 
-# ------------------------------------------------------------------ grids and selection
+# ------------------------------------------------------------------ сетки и выбор
 
 
 @pytest.mark.parametrize("learner", LEARNER_NAMES)
@@ -70,7 +70,7 @@ def test_every_grid_has_the_budget_and_builds_valid_models(learner: str) -> None
     assert len({json.dumps(c, sort_keys=True) for c in grid}) == GRID_SIZE
     kind = next(item.kind for item in LEARNERS if item.name == learner)
     for params in grid:
-        # the learner accepts every config (unknown or fixed keys would raise)
+        # алгоритм принимает каждый конфиг (лишние или фикс. ключи вызвали бы ошибку)
         model = _build_model(ModelSpec(kind=kind, train_stride=3, params=params), NAMES)
         assert model.feature_names_ == NAMES
         if "seed" in params:
@@ -117,9 +117,9 @@ def _cfg(macro: float, false: float, *, met: bool | None) -> dict[str, Any]:
 def test_choose_takes_the_best_config_that_met_the_cap() -> None:
     rows = [
         _cfg(0.40, 5.0, met=True),
-        _cfg(0.50, 9.0, met=False),  # best macro-F1 but over the cap
+        _cfg(0.50, 9.0, met=False),  # лучший macro-F1, но выше лимита
         _cfg(0.41, 4.0, met=True),
-        _cfg(0.41, 3.0, met=True),  # tie with the previous: the earlier config wins
+        _cfg(0.41, 3.0, met=True),  # равенство с предыдущим: побеждает более ранний
     ]
     assert choose(rows) == 2
 
@@ -153,7 +153,7 @@ def test_variants_change_only_the_features() -> None:
     assert no_rd.model == masked.model == base.model
 
 
-# ------------------------------------------------------------------ the run
+# ------------------------------------------------------------------ запуск
 
 
 def _request(part1: Part1, tmp_path: Path, **over: Any) -> ModelZooRequest:
@@ -221,14 +221,14 @@ def test_run_model_zoo_on_fixtures(  # noqa: PLR0915
     with in_repo():
         summary = run_model_zoo(request, lines.append)
 
-    assert _digest(ACCESS_LOG) == log_before  # no test access was journaled
+    assert _digest(ACCESS_LOG) == log_before  # обращение к test не фиксировалось
     assert summary["test_access_log_sha256"] == log_before
     split_manifest = part1.paths().split_manifest
     assert split_manifest is not None
     val_end = json.loads(split_manifest.read_text(encoding="utf-8"))["boundaries"]["val_end"]["ms"]
     assert cleans
     assert indexed
-    assert max(indexed) < val_end  # the sampler never saw a test-period bar
+    assert max(indexed) < val_end  # сэмплер ни разу не видел бары из test
     assert gathered
     assert all(int(ts.max()) < val_end for ts in gathered)
     assert picked
@@ -268,14 +268,14 @@ def test_run_model_zoo_on_fixtures(  # noqa: PLR0915
     assert by_name["xgboost"]["runtime_dependency_mb"] > 0
     assert by_name["logreg"]["runtime_dependency_mb"] is None
 
-    # the search of a learner: its chosen config is the one `choose` picks
+    # перебор алгоритма: выбранный конфиг совпадает с результатом choose
     for name in ("xgboost", "hgb", "logreg", REFERENCE_ROW):
         search = by_name[name]["search"]
         assert len(search["configs"]) == 2
         assert search["chosen"] == choose(search["configs"])
     assert by_name[COMMITTED_ROW]["search"] is None
 
-    # the artifacts of the run
+    # артефакты запуска
     on_disk = json.loads(request.out_json.read_text(encoding="utf-8"))
     assert on_disk["rows"] == summary["rows"]
     text = request.out_md.read_text(encoding="utf-8")
@@ -289,7 +289,7 @@ def test_run_model_zoo_on_fixtures(  # noqa: PLR0915
     assert "DEVELOPMENT numbers on val" in text
     assert not list((tmp_path / "work").glob("features-*"))
 
-    # resume: nothing is trained again, the table is the same
+    # дозапуск: повторного обучения нет, таблица не меняется
     again: list[str] = []
     with in_repo():
         second = run_model_zoo(request, again.append)
@@ -308,8 +308,8 @@ def test_a_changed_input_reruns_the_stage(part1: Part1, tmp_path: Path) -> None:
         first = run_model_zoo(request, lambda _: None)
         lines: list[str] = []
         run_model_zoo(dataclasses.replace(request, n_boot=11), lines.append)
-    assert not any("cfg" in line and ": train" in line for line in lines)  # the search is cached
-    assert any("final logreg" in line and ": train" in line for line in lines)  # the CI is not
+    assert not any("cfg" in line and ": train" in line for line in lines)  # перебор из кеша
+    assert any("final logreg" in line and ": train" in line for line in lines)  # CI заново
     assert first["rows"][0]["name"] == REFERENCE_ROW
 
 
@@ -361,7 +361,7 @@ def test_latency_windows_beyond_val_are_a_leak(part1: Part1, tmp_path: Path) -> 
 
 
 class _DriftingSample:
-    """A sampler entry whose timestamps leave the val period after the window pick."""
+    """Запись сэмплера, метки времени которой уходят за val после выбора окон."""
 
     def __init__(self, inside: np.ndarray[Any, Any], shift: int) -> None:
         self._inside, self._shift, self._reads = inside, shift, 0
@@ -405,18 +405,18 @@ def test_the_access_journal_check_follows_the_file_digest(tmp_path: Path) -> Non
         access_log=tmp_path / "journal.json",
     )
     journal = request.access_log
-    # no journal before and after: None == None
+    # журнала нет ни до, ни после: оба значения None
     model_zoo._check_no_test_access(request, model_zoo._access_digest(journal))
-    # the journal appears
+    # журнал появляется
     before = model_zoo._access_digest(journal)
     assert before is None
     journal.write_text('{"entries": []}', encoding="utf-8")
     with pytest.raises(LeakageError, match="journal changed"):
         model_zoo._check_no_test_access(request, before)
-    # unchanged file
+    # файл не менялся
     before = model_zoo._access_digest(journal)
     model_zoo._check_no_test_access(request, before)
-    # modified file
+    # файл изменился
     journal.write_text('{"entries": [1]}', encoding="utf-8")
     with pytest.raises(LeakageError, match="journal changed"):
         model_zoo._check_no_test_access(request, before)

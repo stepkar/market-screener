@@ -1,4 +1,4 @@
-"""``evaluate``: same rows for every predictor, test part only through the guarded ``--final``."""
+"""``evaluate``: единые строки для всех моделей, доступ к test только через ``--final``."""
 
 from __future__ import annotations
 

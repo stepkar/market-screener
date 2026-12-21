@@ -1,4 +1,4 @@
-"""Tests for core.errors and core.logging."""
+"""Тесты для core.errors и core.logging."""
 
 from __future__ import annotations
 

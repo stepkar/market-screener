@@ -1,4 +1,4 @@
-"""Window-fixture catalog: determinism, schema, and expected validator outcomes."""
+"""Каталог оконных фикстур: детерминизм, схема и ожидаемые исходы валидатора."""
 
 from __future__ import annotations
 
@@ -46,7 +46,7 @@ OPEN_CLOSE_PERM = (0, 4, 2, 3, 1, 5)
 SWAPPED_COLUMNS = ["rd_value", "close", "high", "low", "open", "volume"]
 
 _Row = tuple[str, str, str, str, str, str, str]
-# fixture, item, symbol, state, status, reason, schema-valid
+# фикстура, элемент, символ, состояние, статус, причина, валидность по схеме
 EXPECTED_ROWS: tuple[_Row, ...] = (
     ("ready", "0", "BTCUSDT", "READY", "OK", "", "yes"),
     ("warmup", "0", "BTCUSDT", "WARMUP", "NO_SIGNAL", "WARMUP", "yes"),
@@ -80,7 +80,7 @@ _IDEMPOTENCY_KEY = (
 
 
 def _is_finite_number(_checker: object, instance: object) -> bool:
-    """JSON numbers are finite; stock jsonschema treats NaN/Inf as numbers."""
+    """Числа в JSON конечны; штатный jsonschema считает NaN/Inf числами."""
     if isinstance(instance, bool) or not isinstance(instance, int | float):
         return False
     return math.isfinite(instance)
@@ -241,7 +241,7 @@ def _names(directory: Path) -> list[str]:
     return sorted(path.name for path in directory.iterdir())
 
 
-# ---------------------------------------------------------------- determinism
+# ---------------------------------------------------------------- детерминизм
 
 
 def test_regenerate_byte_identical(tmp_path: Path) -> None:
@@ -288,7 +288,7 @@ def test_script_matches_committed(tmp_path: Path) -> None:
             ).read_bytes()
 
 
-# --------------------------------------------------------------- schema / table
+# --------------------------------------------------------------- схема и таблица
 
 
 def test_schema_and_model() -> None:
@@ -377,7 +377,7 @@ def test_expected_notes_and_streams_section() -> None:
         assert documented[4] == ""
 
 
-# -------------------------------------------------------------------- properties
+# -------------------------------------------------------------------- свойства
 
 
 def test_clock_and_envelope_shape() -> None:
@@ -623,7 +623,7 @@ def _assert_csv_except_high(item: dict[str, Any], symbol: str) -> None:
     assert broken == 1
 
 
-# ----------------------------------------------------------------------- streams
+# ----------------------------------------------------------------------- потоки
 
 
 def test_streams_strict_and_sliding() -> None:
@@ -680,10 +680,10 @@ def test_streams_strict_and_sliding() -> None:
 
 
 def test_contour_idempotency_keys_are_first_seen() -> None:
-    """OK/DUPLICATE items reach idempotency; DUPLICATE iff the key was already seen.
+    """До идемпотентности доходят OK/DUPLICATE; DUPLICATE — только если ключ уже встречался.
 
-    Stale iff ``now - windowEnd > 900 s`` (strict); unclosed iff ``now < windowEnd + 60 s``.
-    ``ready_sequence.jsonl`` keys are unique.
+    Stale — строго ``now - windowEnd > 900 s``; незакрытый бар — ``now < windowEnd + 60 s``.
+    Ключи в ``ready_sequence.jsonl`` уникальны.
     """
     windows = _windows()
     now = _now_ms(windows)

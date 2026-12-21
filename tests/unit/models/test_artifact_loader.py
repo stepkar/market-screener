@@ -1,4 +1,4 @@
-"""Loading lightgbm-text and logreg-json artifacts: integrity, schema hash, names, classes."""
+"""Загрузка артефактов lightgbm-text и logreg-json: целостность, хеш схемы, имена, классы."""
 
 from __future__ import annotations
 
@@ -51,7 +51,7 @@ Array = np.ndarray[Any, Any]
 
 
 def full_schema(names: tuple[str, ...] = NAMES) -> dict[str, Any]:
-    """A feature schema in the shape of ``build_feature_schema`` with a valid ``schema_hash``."""
+    """Схема фичей в формате ``build_feature_schema`` с валидным ``schema_hash``."""
     schema: dict[str, Any] = {
         "schema_version": 1,
         "version": "t-1",
@@ -90,7 +90,7 @@ def _write(model: Model, root: Path, schema: Mapping[str, Any] | None = None) ->
 def _rebuild(
     source: Path, root: Path, *, payload: Mapping[str, bytes] | None = None, **fields: Any
 ) -> Path:
-    """The artifact at ``source`` rewritten with other files or manifest fields, hashes redone."""
+    """Перезаписывает артефакт из ``source`` с новыми файлами или полями манифеста."""
     manifest = json.loads((source / MANIFEST_NAME).read_text(encoding="utf-8"))
     for key in ("version", "files", "manifest_version"):
         del manifest[key]
@@ -106,7 +106,7 @@ def _as_bytes(obj: object) -> bytes:
     return f"{json.dumps(obj, sort_keys=True, indent=2)}\n".encode()
 
 
-# ------------------------------------------------------------------ the good path
+# ------------------------------------------------------------------ базовый сценарий
 
 
 @pytest.mark.parametrize("kind", KINDS)
@@ -150,15 +150,15 @@ def test_the_three_schema_hashes_are_three_different_things(
     direction_matrix: DirectionMatrix, feature_schema: dict[str, Any], tmp_path: Path
 ) -> None:
     model = LogRegDirection({"seed": 1}, direction_matrix.feature_names)
-    model.fit(direction_matrix.X, direction_matrix.labels)  # trained on the real feature set
+    model.fit(direction_matrix.X, direction_matrix.labels)  # обучена на реальном наборе фичей
     manifest = verify_artifact(_write(model, tmp_path, feature_schema))
     inner = feature_schema["schema_hash"]
-    assert inner == schema_hash(feature_schema)  # sha256 of the schema without that field
-    assert manifest.feature_schema.hash == canonical_json_sha256(feature_schema)  # of the file
+    assert inner == schema_hash(feature_schema)  # sha256 схемы без этого поля
+    assert manifest.feature_schema.hash == canonical_json_sha256(feature_schema)  # хеш файла
     assert len({inner, manifest.feature_schema.hash}) == 2
 
 
-# ------------------------------------------------------------------ integrity
+# ------------------------------------------------------------------ целостность
 
 
 @pytest.mark.parametrize("kind", KINDS)
@@ -191,12 +191,12 @@ def test_a_broken_schema_hash_inside_the_schema_file_is_refused(
     kind: str, models: dict[str, Model], tmp_path: Path
 ) -> None:
     schema = full_schema()
-    schema["schema_hash"] = "0" * 64  # file, manifest and sums are all written to match it
+    schema["schema_hash"] = "0" * 64  # файл, манифест и суммы согласованы с этим значением
     path = _write(models[kind], tmp_path, schema)
     assert verify_artifact(path).feature_schema.hash == canonical_json_sha256(schema)
     with pytest.raises(ArtifactError, match="schema_hash does not match") as info:
         load_artifact(path, expected_feature_schema_hash=canonical_json_sha256(schema))
-    assert type(info.value) is ArtifactError  # damaged, not merely incompatible
+    assert type(info.value) is ArtifactError  # повреждён, а не просто несовместим
     assert reason_for_model_error(info.value) is ReasonCode.MODEL_UNAVAILABLE
 
 
@@ -214,8 +214,8 @@ def test_a_broken_schema_hash_inside_the_schema_file_is_refused(
 def test_the_feature_names_must_equal_the_schema_in_order(
     kind: str, names: tuple[str, ...], models: dict[str, Model], tmp_path: Path
 ) -> None:
-    schema = full_schema(names)  # a valid schema, but not the one the model was trained on
-    source = _write(models[kind], tmp_path / "source")  # the export itself would refuse this
+    schema = full_schema(names)  # валидная схема, но не та, на которой обучалась модель
+    source = _write(models[kind], tmp_path / "source")  # сам экспорт такое бы отверг
     path = _rebuild(
         source,
         tmp_path / "other",
@@ -247,7 +247,7 @@ def test_the_manifest_classes_must_be_the_model_classes(
     [
         {"version": "p-0", "features": []},
         {"version": "p-0"},
-        {"version": "p-0", "features": [{"name": "x"}]},  # no schema_hash: not a full schema
+        {"version": "p-0", "features": [{"name": "x"}]},  # без schema_hash: неполная схема
         ["not", "a", "mapping"],
     ],
     ids=["no_features", "no_features_key", "no_hash", "not_a_mapping"],
@@ -266,7 +266,7 @@ def test_placeholder_schemas_are_not_checked(
     assert type(loaded.model) is type(models[kind])
 
 
-# ------------------------------------------------------------------ foreign model files
+# ------------------------------------------------------------------ чужие файлы моделей
 
 
 @pytest.mark.parametrize("kind", KINDS)
@@ -286,13 +286,13 @@ def test_a_model_file_of_another_kind_is_an_artifact_error_naming_the_file(
 def test_a_crafted_lightgbm_text_with_valid_hashes_is_an_artifact_error(
     models: dict[str, Model], tmp_path: Path
 ) -> None:
-    """The review's PoC: ``=objective`` before ``tree_sizes`` makes LightGBM die with SIGSEGV."""
+    """PoC: ``=objective`` перед ``tree_sizes`` роняет LightGBM с SIGSEGV."""
     source = _write(models["lightgbm"], tmp_path / "source")
     evil = models["lightgbm"].to_bytes().replace(b"\ntree_sizes=", b"\n=objective\ntree_sizes=", 1)
     with pytest.raises(ArtifactError, match="the header must be exactly the lines"):
-        check_lgbm_text(evil)  # first: the in-process load below must never see this text raw
+        check_lgbm_text(evil)  # сырой текст не должен дойти до загрузки внутри процесса
     path = _rebuild(source, tmp_path / "evil", payload={"model.lgb.txt": evil})
-    assert verify_artifact(path).model_format == "lightgbm-text"  # SHA256SUMS and manifest agree
+    assert verify_artifact(path).model_format == "lightgbm-text"  # SHA256SUMS и манифест сходятся
     with pytest.raises(ArtifactError, match="the header must be exactly the lines"):
         load_artifact(path)
 
@@ -309,13 +309,13 @@ def test_a_model_trained_on_other_features_than_the_schema_lists_is_incompatible
         if kind == "lightgbm"
         else LogRegDirection({"seed": 1}, other_names)
     ).fit(*xy)
-    source = _write(models[kind], tmp_path / "source")  # the schema names f0..f5
+    source = _write(models[kind], tmp_path / "source")  # в схеме перечислены f0..f5
     path = _rebuild(source, tmp_path / "swapped", payload={FILES[kind]: other.to_bytes()})
     with pytest.raises(ModelIncompatibleError, match="feature names differ"):
         load_artifact(path)
 
 
-# ------------------------------------------------------------------ what did not change
+# ------------------------------------------------------------------ обратная совместимость
 
 
 def test_dummy_artifacts_load_as_before(tmp_path: Path) -> None:

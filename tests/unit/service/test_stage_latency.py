@@ -1,4 +1,4 @@
-"""Stage latency (validate / features / predict / postprocess / publish): logs and metrics."""
+"""Задержки этапов (validate / features / predict / postprocess / publish): логи и метрики."""
 
 from __future__ import annotations
 
@@ -73,10 +73,10 @@ def test_stage_fields_in_the_json_log_add_up_to_latency(tmp_path: Path) -> None:
     stages = [float(str(line[name])) for name in LOGGED]
     assert all(v >= 0.0 for v in stages)
     assert sum(stages) == pytest.approx(latency, abs=1e-6) or sum(stages) > latency
-    assert sum(stages) < latency + 1.0  # the stages cover the latency, not a part of it
+    assert sum(stages) < latency + 1.0  # этапы покрывают всю задержку, а не её часть
     publish = line["publish_ms"]
     assert isinstance(publish, float)
-    assert publish >= 2.0  # the hook slept 2 ms and sits outside latency_ms
+    assert publish >= 2.0  # хук спал 2 мс и не входит в latency_ms
 
 
 def test_rejected_and_duplicate_windows_carry_no_stage_fields(tmp_path: Path) -> None:
@@ -94,13 +94,13 @@ def test_rejected_and_duplicate_windows_carry_no_stage_fields(tmp_path: Path) ->
     stale, fresh, duplicate = lines
     assert "predict_ms" not in stale
     assert "predict_ms" in fresh
-    assert "predict_ms" not in duplicate  # stored result replayed, nothing was computed
+    assert "predict_ms" not in duplicate  # отдан сохранённый результат, расчёта не было
 
 
 def test_stage_histograms_in_metrics(tmp_path: Path) -> None:
     with _client(tmp_path, hook=lambda _r: None) as client:
         _post(client, "ready")
-        _post(client, "ready")  # duplicate: not observed again
+        _post(client, "ready")  # дубликат: повторно не измеряется
         text = client.get("/metrics").text
     for stage in STAGES:
         assert f'ms_stage_latency_ms_count{{stage="{stage}"}} 1' in text

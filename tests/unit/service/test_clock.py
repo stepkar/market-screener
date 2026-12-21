@@ -1,4 +1,4 @@
-"""Tests for service.clock."""
+"""Тесты для service.clock."""
 
 from __future__ import annotations
 

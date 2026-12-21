@@ -1,4 +1,4 @@
-"""Label statistics: hand-counted balance, series lengths, switches, period masks."""
+"""Статистика меток: ручной баланс классов, длины серий, переключения, маски периодов."""
 
 from __future__ import annotations
 
@@ -41,7 +41,7 @@ def label_frame(
     )
 
 
-# NA(warmup), BUY x3, NEUTRAL x2, SELL x2, NEUTRAL, NA(tail)
+# NA(прогрев), BUY x3, NEUTRAL x2, SELL x2, NEUTRAL, NA(хвост)
 LABELS = [None, 1, 1, 1, 0, 0, -1, -1, 0, None]
 REASONS = {0: "vol_warmup", 9: "tail_no_future"}
 
@@ -69,12 +69,12 @@ def test_balance_series_and_switches_by_hand() -> None:
 
 def test_period_mask_selects_by_event_ts() -> None:
     frame = label_frame(LABELS, REASONS)
-    start = dt.datetime(2026, 1, 1, 0, 3, tzinfo=dt.UTC)  # rows 3..7
+    start = dt.datetime(2026, 1, 1, 0, 3, tzinfo=dt.UTC)  # строки 3..7
     end = dt.datetime(2026, 1, 1, 0, 8, tzinfo=dt.UTC)
     stats = direction_label_stats(frame, mask=event_period_mask(start, end))
     assert (stats.rows, stats.defined) == (5, 5)  # BUY(1) NEUTRAL(2) SELL(2)
     assert stats.class_counts == {"SELL_HOLD": 2, "NEUTRAL": 2, "BUY_HOLD": 1}
-    assert stats.runs["BUY_HOLD"].max == 1  # the series is cut by the period edge
+    assert stats.runs["BUY_HOLD"].max == 1  # серия обрезана границей периода
     assert stats.switches == 2
     assert stats.switches_per_1000_bars == 400.0
     assert sum(stats.undefined.values()) == 0
@@ -85,7 +85,7 @@ def test_mask_accepts_epoch_ms_and_is_half_open() -> None:
     stats = direction_label_stats(
         frame, mask=event_period_mask(T0 + 1 * MINUTE_MS, T0 + 4 * MINUTE_MS)
     )
-    assert stats.rows == 3  # rows 1, 2, 3; row 4 is excluded
+    assert stats.rows == 3  # строки 1, 2, 3; строка 4 не входит
     assert stats.class_counts["BUY_HOLD"] == 3
 
 
@@ -111,7 +111,7 @@ def test_series_do_not_join_across_segments_or_symbols() -> None:
     assert both.rows == 6
     assert both.class_counts == {"SELL_HOLD": 1, "NEUTRAL": 0, "BUY_HOLD": 5}
     assert both.runs["BUY_HOLD"].count == 3
-    assert both.switches == 1  # only inside "B"
+    assert both.switches == 1  # только внутри "B"
 
 
 def test_na_between_equal_labels_splits_the_series() -> None:

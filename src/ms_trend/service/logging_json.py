@@ -1,10 +1,10 @@
-"""JSON log formatter for the inference service.
+"""JSON-форматтер логов сервиса инференса.
 
-Each line is one JSON object with ``ts``, ``level``, ``event`` and, when present on the record,
+Каждая строка — один JSON-объект с полями ``ts``, ``level``, ``event``, а при наличии в записи —
 ``symbol``, ``timeframe``, ``window_end_ts``, ``processing_id``, ``status``, ``reason``,
-``latency_ms``, ``model_version`` and the stage times ``validate_ms``, ``features_ms``,
-``predict_ms``, ``postprocess_ms``, ``other_ms`` (they add up to ``latency_ms``) and
-``publish_ms`` (after it). Secret strings passed to the formatter are redacted.
+``latency_ms``, ``model_version``, а также длительностями этапов ``validate_ms``,
+``features_ms``, ``predict_ms``, ``postprocess_ms``, ``other_ms`` (в сумме дают ``latency_ms``)
+и ``publish_ms`` (выполняется после). Переданные форматтеру секреты маскируются.
 """
 
 from __future__ import annotations
@@ -47,7 +47,7 @@ _REDACTED: Final = "***"
 
 
 def redact_secrets(text: str, secrets: tuple[str, ...]) -> str:
-    """Replace each secret (longest first) with a fixed placeholder."""
+    """Заменить каждый секрет (начиная с самых длинных) фиксированной заглушкой."""
     redacted = text
     for secret in sorted((item for item in secrets if item), key=len, reverse=True):
         redacted = redacted.replace(secret, _REDACTED)
@@ -58,14 +58,14 @@ def redact_secrets(text: str, secrets: tuple[str, ...]) -> str:
 
 
 class JsonFormatter(logging.Formatter):
-    """One JSON object per record; only the service log fields are emitted."""
+    """Один JSON-объект на запись; выводятся только разрешённые поля сервиса."""
 
     def __init__(self, secrets: tuple[str, ...] = ()) -> None:
         super().__init__()
         self._secrets = secrets
 
     def format(self, record: logging.LogRecord) -> str:
-        """Serialize the allow-listed fields of ``record``."""
+        """Сериализовать поля из белого списка записи ``record``."""
         payload: dict[str, object] = {
             "ts": _timestamp(record.created),
             "level": record.levelname,
@@ -80,11 +80,12 @@ class JsonFormatter(logging.Formatter):
 
 
 def install_service_logging(level: str, log_format: str, secrets: tuple[str, ...]) -> None:
-    """Attach one service handler to the ``ms_trend`` logger.
+    """Подключить один обработчик сервиса к логгеру ``ms_trend``.
 
-    The logger level stays at DEBUG so library warnings still propagate to the root logger
-    (tests capture them). The handler level is ``level``. A ``NullHandler`` on an otherwise
-    empty root logger stops the last-resort handler from writing a second, non-JSON line.
+    Уровень самого логгера остаётся DEBUG, чтобы предупреждения библиотек доходили до корневого
+    логгера (их перехватывают тесты). Уровень обработчика задаётся параметром ``level``.
+    ``NullHandler`` на пустом корневом логгере не даёт last-resort обработчику писать вторую,
+    не-JSON строку.
     """
     logger = logging.getLogger(_PACKAGE_LOGGER)
     logger.setLevel(logging.DEBUG)

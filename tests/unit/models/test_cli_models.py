@@ -1,4 +1,4 @@
-"""Tests for ``ms-trend models`` commands."""
+"""Тесты команд ``ms-trend models``."""
 
 from __future__ import annotations
 

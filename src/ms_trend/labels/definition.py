@@ -1,8 +1,8 @@
-"""``manifests/label-definition.json``: the label contract of every task (Arch. §5.5).
+"""``manifests/label-definition.json``: контракт разметки для каждой задачи.
 
-The file holds ``{"definition_version": 1, "tasks": {"<task>/<tf>": {...}}}``; writing one task
-keeps the others. Only deterministic data goes in (``code_version`` aside), so a repeated run on
-the same inputs leaves the file untouched.
+Файл хранит ``{"definition_version": 1, "tasks": {"<task>/<tf>": {...}}}``; запись одной
+задачи не затрагивает остальные. Внутри только детерминированные данные (кроме
+``code_version``), поэтому повторный запуск на тех же входах не меняет файл.
 """
 
 from __future__ import annotations
@@ -42,7 +42,7 @@ AVAILABLE_TS_RULE: Final = (
 
 
 class LabelDefinition(BaseModel):
-    """Label contract of one task and timeframe."""
+    """Контракт разметки для одной задачи и таймфрейма."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -74,7 +74,7 @@ def build_direction_definition(
     class_distribution: Mapping[str, Mapping[str, int]] | None = None,
     code_version: str,
 ) -> LabelDefinition:
-    """Definition of direction-state labels; counts per period come from the label statistics."""
+    """Описание меток состояния направления; счётчики по периодам берутся из статистики меток."""
     return LabelDefinition(
         task="direction_state",
         timeframe=timeframe,
@@ -125,7 +125,7 @@ def _validated(key: str, task: Any) -> LabelDefinition:  # noqa: ANN401
 
 
 def read_label_definition(path: Path, task: str, timeframe: str) -> LabelDefinition:
-    """Load the definition of ``task``/``timeframe``."""
+    """Загрузить описание разметки для ``task``/``timeframe``."""
     key = f"{task}/{timeframe}"
     tasks = _read_tasks(path)
     if key not in tasks:
@@ -134,7 +134,7 @@ def read_label_definition(path: Path, task: str, timeframe: str) -> LabelDefinit
 
 
 def write_label_definition(definition: LabelDefinition, path: Path) -> bool:
-    """Merge ``definition`` into ``path``; return False when the file already says the same."""
+    """Вмержить ``definition`` в ``path``; вернуть False, если содержимое не изменилось."""
     tasks = _read_tasks(path)
     key = _task_key(definition)
     new = definition.model_dump(mode="json")

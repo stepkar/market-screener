@@ -1,23 +1,23 @@
-"""Train a direction model on the train part, stop it on val: the one place that reads both.
+"""Обучение модели направления на train с ранней остановкой на val: единая точка чтения обоих.
 
-``train_direction`` takes the joined matrix (``dataset.py``), the split (``data/splits.py``) and
-the model spec. It reads ONLY ``split.parts['train']`` and ``split.parts['val']``; the test mask is
-never touched. The masks must belong to this matrix: the timestamps and ``label_available_ts`` of
-the rows under each mask are held against the calendar of the split, and a matrix whose rows are
-in another order than the examples the split was built from is a ``LeakageError``. After that
-check the first thing done is to cut the matrix down to the strided train rows and the val rows;
-everything later (class weights, scaler, trees, early stopping, metrics) sees no other row, so
-test rows cannot influence the model, its hash or its metrics.
+``train_direction`` принимает объединённую матрицу (``dataset.py``), разбиение (``data/splits.py``)
+и спецификацию модели. Читаются ТОЛЬКО ``split.parts['train']`` и ``split.parts['val']``; маска
+test вообще не трогается. Маски обязаны соответствовать переданной матрице: метки времени и
+``label_available_ts`` строк под каждой маской сверяются с календарём разбиения, а матрица с другим
+порядком строк относительно таблицы примеров, по которой строилось разбиение, вызывает
+``LeakageError``. Сразу после этой проверки матрица обрезается до прореженного train и val; всё
+дальнейшее (веса классов, скейлер, деревья, ранняя остановка, метрики) не видит никаких других
+строк, так что test не может повлиять ни на модель, ни на её хеш, ни на метрики.
 
-* ``train_stride`` thins the train part on the absolute minute grid (``stride_mask``); val is never
-  strided. The class weights are computed on the strided train labels inside ``fit``.
-* The val part is used for exactly one decision, the number of LightGBM trees (early stopping).
-  Calibration and thresholds are S3.3b and must be fitted on a part of val this early stopping
-  has not already used up.
-* Val metrics are plain ``sklearn.metrics``, point by point (no switching, no delay): log-loss
-  and macro-F1 of the argmax class. For a LightGBM model these numbers are OPTIMISTIC: val chose
-  the number of trees (``metrics['val']['used_for_early_stopping']`` is ``True``), so S3.3b must
-  not take them as the estimate for fitting a calibrator or thresholds.
+* ``train_stride`` прореживает train по абсолютной минутной сетке (``stride_mask``); val не
+  прореживается никогда. Веса классов вычисляются внутри ``fit`` по прореженным меткам train.
+* Выборка val используется ровно для одного решения — выбора числа деревьев (ранняя остановка).
+  Калибровка и подбор порогов постпроцессинга должны обучаться на части val, не использованной
+  этой остановкой.
+* Метрики на val — обычный ``sklearn.metrics``, поточечно (без учёта переключений и задержек):
+  log-loss и macro-F1 по argmax. Для моделей с ранней остановкой эти числа ОПТИМИСТИЧНЫ: val
+  выбирал число деревьев (``metrics['val']['used_for_early_stopping'] == True``), поэтому на них
+  нельзя опираться как на несмещённую оценку для калибровки или подбора порогов.
 """
 
 from __future__ import annotations
@@ -47,11 +47,11 @@ if TYPE_CHECKING:
 
 
 type DirectionModel = LgbmDirection | LogRegDirection | XgbDirection | CatDirection | SkDirection
-"""The learners ``train_direction`` can fit; ``SkDirection`` is research only (no artifact)."""
+"""Модели, которые умеет обучать ``train_direction``; ``SkDirection`` — только research."""
 
 
 def _early_stops(model: DirectionModel) -> bool:
-    """Whether ``model`` used the val part to choose its number of trees."""
+    """Использовала ли ``model`` выборку val для выбора числа деревьев."""
     if isinstance(model, SkDirection):
         return model.early_stops
     return not isinstance(model, LogRegDirection)
@@ -59,7 +59,7 @@ def _early_stops(model: DirectionModel) -> bool:
 
 @dataclass(frozen=True, eq=False)
 class TrainResult:
-    """A fitted model, its hash and the train/val metrics (JSON-compatible)."""
+    """Обученная модель, её хеш и метрики на train/val (JSON-совместимые)."""
 
     model: DirectionModel
     model_sha256: str
@@ -74,11 +74,11 @@ def _build_model(spec: ModelSpec, names: tuple[str, ...]) -> DirectionModel:
     if spec.kind == "logreg":
         return LogRegDirection(spec.params, names)
     if spec.kind == "xgboost":
-        from ms_trend.research.xgb import XgbDirection  # noqa: PLC0415  # research extra
+        from ms_trend.research.xgb import XgbDirection  # noqa: PLC0415  # доп. пакет research
 
         return XgbDirection(spec.params, names)
     if spec.kind == "catboost":
-        from ms_trend.research.cat import CatDirection  # noqa: PLC0415  # research extra
+        from ms_trend.research.cat import CatDirection  # noqa: PLC0415  # доп. пакет research
 
         return CatDirection(spec.params, names)
     if spec.kind in SK_KINDS:
@@ -96,19 +96,18 @@ def _check_calendar(
     train_rows: npt.NDArray[np.intp],
     val_rows: npt.NDArray[np.intp],
 ) -> None:
-    """The matrix rows under the train and val masks must lie where the split put them.
+    """Проверить, что строки матрицы под масками train и val лежат в границах разбиения.
 
-    The masks were built for the example table in its row order. A matrix with the same rows in
-    another order has the same length, but carries rows of other parts under the masks (test rows
-    under the train mask, say). So the timestamps and ``label_available_ts`` of the rows under
-    each mask are held against the calendar of the split, the way ``select_interval`` made the
-    masks: train is before ``train_end`` with its labels known by then; val starts ``embargo``
-    after ``train_end`` (embargo is counted from the calendar start of val), ends before
-    ``val_end`` and has its labels known by then. The test mask is not looked at.
+    Маски строились под конкретный порядок строк таблицы примеров. Матрица с теми же строками в
+    другом порядке имеет ту же длину, но под масками окажутся чужие строки (например, строки test
+    под маской train). Поэтому метки времени и ``label_available_ts`` проверяются по календарю
+    разбиения точно так же, как ``select_interval`` строил маски: train строго до ``train_end`` с
+    известной к этому моменту меткой; val начинается после ``train_end + embargo``, заканчивается
+    до ``val_end`` и имеет известную к тому моменту метку. Маска test не проверяется.
     """
     cut, margin = split.boundaries, split.purge_margin_ms
     ts, available = matrix.timestamps, matrix.available_ts
-    # compared as ``available <= end - margin``: ``available + margin`` could wrap around int64
+    # Сравнение ``available <= end - margin``: ``available + margin`` может переполнить int64
     train_ok = (ts[train_rows] < cut.train_end_ms) & (
         available[train_rows] <= cut.train_end_ms - margin
     )
@@ -129,7 +128,7 @@ def _check_calendar(
 def _rows(
     matrix: DirectionMatrix, split: SplitResult
 ) -> tuple[npt.NDArray[np.intp], npt.NDArray[np.intp]]:
-    """Row positions of the train and val parts; the ``test`` part is never looked at."""
+    """Индексы строк train и val; часть ``test`` не читается никогда."""
     n_rows = len(matrix)
     train = np.asarray(split.parts["train"].mask, dtype=bool)
     val = np.asarray(split.parts["val"].mask, dtype=bool)
@@ -170,12 +169,12 @@ def train_direction(
     *,
     train_stride: int | None = None,
 ) -> TrainResult:
-    """Fit the model of ``spec`` on train (strided) with early stopping on val; no test access.
+    """Обучить модель из ``spec`` на прореженном train с ранней остановкой на val; без test.
 
-    ``train_stride`` overrides ``spec.train_stride``. ``metrics`` holds ``val`` (``log_loss``,
-    ``macro_f1``, ``n``), ``train`` (``n_before_stride``, ``n_after_stride``, ``class_counts``,
-    ``class_weights``), ``best_iteration`` (trees kept; ``None`` for the logistic regression) and
-    ``train_stride``.
+    ``train_stride`` переопределяет ``spec.train_stride``. ``metrics`` содержит ``val``
+    (``log_loss``, ``macro_f1``, ``n``), ``train`` (``n_before_stride``, ``n_after_stride``,
+    ``class_counts``, ``class_weights``), ``best_iteration`` (число оставленных деревьев; ``None``
+    для логистической регрессии) и ``train_stride``.
     """
     stride = spec.train_stride if train_stride is None else train_stride
     train_rows, val_rows = _rows(matrix, split)

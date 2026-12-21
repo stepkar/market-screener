@@ -1,4 +1,4 @@
-"""Model registry: ``registry.json`` with the active version per ``(task, timeframe)``."""
+"""Реестр моделей: ``registry.json`` с активной версией для каждой пары ``(task, timeframe)``."""
 
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ _TMP_PREFIX: Final = ".tmp-"
 
 
 class HistoryEntry(BaseModel):
-    """One activation or rollback."""
+    """Запись об одной активации или откате."""
 
     model_config = ConfigDict(frozen=True, extra="forbid", populate_by_name=True)
 
@@ -35,7 +35,7 @@ class HistoryEntry(BaseModel):
 
 
 class RegistryState(BaseModel):
-    """Content of ``registry.json``."""
+    """Содержимое ``registry.json``."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -45,7 +45,7 @@ class RegistryState(BaseModel):
 
 
 class VersionRecord(NamedTuple):
-    """A version directory found on disk."""
+    """Каталог версии, найденный на диске."""
 
     key: str
     version: str
@@ -53,7 +53,7 @@ class VersionRecord(NamedTuple):
 
 
 def parse_key(value: str) -> tuple[Task, Timeframe]:
-    """Parse ``task/tf`` or ``task:tf``; ``ArtifactError`` on anything else."""
+    """Разобрать ``task/tf`` или ``task:tf``; при ошибке бросить ``ArtifactError``."""
     task_part, sep, tf_part = value.replace(":", "/", 1).partition("/")
     try:
         if not sep:
@@ -65,7 +65,7 @@ def parse_key(value: str) -> tuple[Task, Timeframe]:
 
 
 def format_key(task: Task, timeframe: Timeframe) -> str:
-    """Canonical ``task/tf`` key."""
+    """Канонический ключ ``task/tf``."""
     return f"{task.value}/{timeframe.value}"
 
 
@@ -81,9 +81,9 @@ def _normalize(key: str) -> tuple[Task, Timeframe, str]:
 
 
 class Registry:
-    """Reads and atomically updates ``<artifacts_dir>/registry.json``.
+    """Читает и атомарно обновляет ``<artifacts_dir>/registry.json``.
 
-    Single writer assumed: concurrent ``activate``/``rollback`` calls are not serialized.
+    Предполагается один писатель: параллельные ``activate``/``rollback`` не сериализуются.
     """
 
     def __init__(self, artifacts_dir: Path) -> None:
@@ -91,11 +91,11 @@ class Registry:
 
     @property
     def path(self) -> Path:
-        """Location of ``registry.json``."""
+        """Путь к файлу ``registry.json``."""
         return self.artifacts_dir / REGISTRY_FILE
 
     def state(self) -> RegistryState:
-        """Current registry content; a missing file is an empty registry."""
+        """Текущее состояние реестра; отсутствующий файл трактуется как пустой реестр."""
         if not self.path.exists():
             return RegistryState()
         try:
@@ -114,7 +114,7 @@ class Registry:
         return state
 
     def active(self, key: str) -> str | None:
-        """Active version for ``key`` or ``None``."""
+        """Активная версия для ``key`` или ``None``."""
         return self.state().active.get(_normalize(key)[2])
 
     def version_dir(self, task: Task, timeframe: Timeframe, version: str) -> Path:
@@ -146,7 +146,7 @@ class Registry:
                 handle.write(f"{text}\n".encode())
                 handle.flush()
                 os.fsync(handle.fileno())
-            os.chmod(tmp_name, 0o644)  # noqa: PTH101  # readable by the service user
+            os.chmod(tmp_name, 0o644)  # noqa: PTH101  # чтение для пользователя сервиса
             os.replace(tmp_name, self.path)  # noqa: PTH105
         except OSError as exc:
             _unlink_quiet(tmp_name)
@@ -175,7 +175,7 @@ class Registry:
         )
 
     def activate(self, key: str, version: str) -> str:
-        """Make ``version`` active for ``key`` after verifying it; returns the active version."""
+        """Сделать ``version`` активной для ``key`` после проверки; вернуть активную версию."""
         task, timeframe, norm = _normalize(key)
         check_version(version)
         self._load_checked(task, timeframe, version)
@@ -185,10 +185,10 @@ class Registry:
         return version
 
     def rollback(self, key: str) -> str:
-        """Re-activate the previous version of ``key``; returns the new active version.
+        """Вернуть предыдущую активную версию для ``key``; вернуть новую активную версию.
 
-        The target is found by replaying the history: ``activate`` pushes the replaced version,
-        ``rollback`` pops it.
+        Целевая версия находится проигрыванием истории: ``activate`` кладёт в стек заменённую
+        версию, ``rollback`` снимает её со стека.
         """
         task, timeframe, norm = _normalize(key)
         stack: list[str] = []
@@ -209,7 +209,7 @@ class Registry:
         return target
 
     def list_versions(self, key: str | None = None) -> list[VersionRecord]:
-        """Version directories on disk, sorted; no integrity check."""
+        """Каталоги версий на диске, отсортированные по имени; без проверки целостности."""
         active = self.state().active
         pairs = (
             [_normalize(key)[:2]]
@@ -239,7 +239,7 @@ class Registry:
 def load_active(
     artifacts_dir: Path, key: str, *, expected_feature_schema_hash: str | None = None
 ) -> LoadedArtifact:
-    """Load the active artifact of ``key`` with compatibility checks."""
+    """Загрузить активный артефакт для ``key`` с проверками совместимости."""
     task, timeframe, norm = _normalize(key)
     registry = Registry(artifacts_dir)
     version = registry.state().active.get(norm)

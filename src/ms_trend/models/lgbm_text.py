@@ -1,30 +1,29 @@
-"""Canonical-form check of a LightGBM text model, run BEFORE LightGBM parses it.
+"""Проверка канонической формы текстовой модели LightGBM ДО передачи парсеру LightGBM.
 
-LightGBM's text parser is lenient in some places and fatal in others: a stray ``=objective`` line
-silently replaces a header value and the process dies with SIGSEGV, most format errors end in
-``std::terminate`` (the whole process, not a Python exception), and a tree whose indices lie
-outside the model is read out of bounds when it predicts. The artifact files are covered by
-``SHA256SUMS``, so this matters only for a file somebody made on purpose; the check turns such a
-file into an ``ArtifactError``.
+Текстовый парсер LightGBM местами слишком снисходителен, а местами фатален: лишняя строка
+``=objective`` молча подменяет заголовок и роняет процесс по SIGSEGV, большинство ошибок формата
+заканчиваются ``std::terminate`` (убивает весь процесс, а не бросает Python-исключение), а дерево
+с индексами за пределами модели при предсказании читает чужую память. Файлы артефакта защищены
+``SHA256SUMS``, так что это актуально только для намеренно подменённого файла; проверка превращает
+такой файл в ``ArtifactError``.
 
-Instead of "what LightGBM would still accept" it accepts exactly ONE form: what
-``Booster.model_to_string`` writes for a 3-class ``multiclass`` model without categorical or
-linear trees (format ``v4``, LightGBM 4.x).
+Вместо «всего, что LightGBM ещё проглотит» принимается ровно ОДНА форма: та, которую пишет
+``Booster.model_to_string`` для 3-классовой модели ``multiclass`` без категориальных и линейных
+деревьев (формат ``v4``, LightGBM 4.x).
 
-* the text is printable ASCII and LF only (no CR, NUL, tab or non-ASCII);
-* the header is ``tree`` and then the keys of ``_HEADER_KEYS``, each once, in this order, as
-  ``key=value`` (no empty or repeated key, no ``Tree=`` line); ``tree_sizes`` is the byte length
-  of every tree block;
-* every tree block is ``Tree=i`` and then the keys of ``_TREE_KEYS``, each once, in this order
-  (a single-leaf tree has the same keys with empty arrays), followed by two blank lines; array
-  lengths, the numeric tokens, the feature indices and the shape of the tree (one binary tree
-  rooted at node 0) are checked;
-* after the last tree comes exactly ``end of trees``, the importance list, the ``parameters:``
-  block of ``[key: value]`` lines, ``end of parameters`` and ``pandas_categorical:null``; nothing
-  follows.
+* текст состоит только из печатных ASCII и LF (без CR, NUL, табов и не-ASCII);
+* заголовок: ``tree``, затем ключи ``_HEADER_KEYS`` по одному разу строго в этом порядке в виде
+  ``key=value`` (без пустых и повторяющихся ключей, без строки ``Tree=``); ``tree_sizes`` задаёт
+  размер каждого блока дерева в байтах;
+* каждый блок дерева: ``Tree=i``, затем ключи ``_TREE_KEYS`` по одному разу в этом порядке
+  (у однолистового дерева те же ключи с пустыми массивами), после чего две пустые строки;
+  проверяются длины массивов, числовые токены, индексы фич и топология дерева (одно бинарное
+  дерево с корнем в узле 0);
+* после последнего дерева идут строго ``end of trees``, список важностей, блок ``parameters:`` из
+  строк ``[key: value]``, ``end of parameters`` и ``pandas_categorical:null``; дальше — ничего.
 
-Numeric tokens are short plain decimals (no ``inf``/``nan``: LightGBM writes ``1e+300`` for an
-infinite threshold) matched by regexes that cannot backtrack badly.
+Числовые токены — короткие десятичные числа (без ``inf``/``nan``: для бесконечного порога LightGBM
+пишет ``1e+300``), проверяемые регулярками без экспоненциального бэктрекинга.
 """
 
 from __future__ import annotations
@@ -107,7 +106,7 @@ def _fail(reason: str) -> ArtifactError:
 
 
 def _fields(lines: list[str], keys: tuple[str, ...], what: str) -> dict[str, str]:
-    """``key=value`` lines of exactly ``keys`` in this order: no empty, repeated or extra key."""
+    """Строки ``key=value`` ровно для ``keys`` в заданном порядке: без пустых, дублей и лишних."""
     pairs = [line.partition("=") for line in lines]
     if [key for key, _, _ in pairs] != list(keys) or any(
         sep != "=" or "=" in value for _, sep, value in pairs
@@ -124,7 +123,7 @@ def _tokens(
     *,
     longest: int = _MAX_TOKEN,
 ) -> list[str]:
-    """``value`` split on single spaces (as LightGBM does); every token must match ``pattern``."""
+    """Разбить ``value`` по одиночным пробелам (как LightGBM) и сверить токены с ``pattern``."""
     parts = value.split(" ") if value else []
     if count is not None and len(parts) != count:
         raise _fail(f"{name} must hold {count} numbers, not {len(parts)}")
@@ -134,13 +133,13 @@ def _tokens(
 
 
 def _check_shape(left: list[int], right: list[int], leaves: int) -> None:
-    """The children must form one binary tree over ``leaves - 1`` internal nodes, root 0."""
+    """Проверить, что потомки образуют одно бинарное дерево на ``leaves - 1`` узлах с корнем 0."""
     children = [*left, *right]
     internal = sorted(c for c in children if c >= 0)
     leaf = sorted(~c for c in children if c < 0)
     if internal != list(range(1, leaves - 1)) or leaf != list(range(leaves)):
         raise _fail("tree children are not a binary tree")
-    reached, stack = 0, [0]  # every node but the root has exactly one parent: no node repeats
+    reached, stack = 0, [0]  # у каждого узла, кроме корня, ровно один родитель: циклов нет
     while stack:
         node = stack.pop()
         reached += 1
@@ -168,7 +167,7 @@ def _check_tree(block: bytes, index: int, n_features: int) -> None:
         for name, pattern in _INTERNAL.items()
     }
     for name, pattern in _LEAF.items():
-        # LightGBM writes no leaf weights for a single-leaf tree
+        # Для однолистового дерева LightGBM не пишет веса листьев
         _tokens(fields[name], pattern, name, 0 if name == "leaf_weight" and leaves == 1 else leaves)
     if not all(int(f) < n_features for f in internal["split_feature"]):
         raise _fail(f"Tree={index}: split_feature outside the {n_features} features")
@@ -182,7 +181,7 @@ def _check_tree(block: bytes, index: int, n_features: int) -> None:
 
 
 def _header(data: bytes) -> tuple[tuple[str, ...], list[int], int]:
-    """Feature names, tree sizes and the offset of the first tree, from the checked header."""
+    """Имена фич, размеры деревьев и смещение первого дерева из проверенного заголовка."""
     head_end = data.find(b"\n\n")
     if head_end < 0:
         raise _fail("not a LightGBM text model")
@@ -212,7 +211,7 @@ def _header(data: bytes) -> tuple[tuple[str, ...], list[int], int]:
 
 
 def _check_importances(text: str, names: tuple[str, ...]) -> None:
-    """``name=count`` lines, each ended by LF; every name a feature, once."""
+    """Строки ``name=count`` с LF на конце; каждое имя — известная фича, без повторов."""
     lines = text.split("\n")
     if lines[-1] != "":
         raise _fail("the feature importance list is not LF-terminated")
@@ -225,7 +224,7 @@ def _check_importances(text: str, names: tuple[str, ...]) -> None:
 
 
 def _check_parameters(text: str) -> None:
-    """``[key: value]`` lines, each ended by LF; no key twice."""
+    """Строки ``[key: value]`` с LF на конце; без повторяющихся ключей."""
     lines = text.split("\n")
     matches = [_PARAMETER.fullmatch(line) for line in lines[:-1]]
     keys = [m.group(1) for m in matches if m is not None]
@@ -246,10 +245,10 @@ def _check_tail(tail: bytes, names: tuple[str, ...]) -> None:
 
 
 def check_lgbm_text(data: bytes) -> tuple[str, ...]:
-    """Feature names of a canonical 3-class multiclass LightGBM text model.
+    """Вернуть имена фич канонической 3-классовой текстовой модели LightGBM.
 
-    Anything else is an ``ArtifactError``. Nothing of ``data`` is handed to LightGBM here: call
-    this first, then build the booster.
+    Любое отклонение приводит к ``ArtifactError``. Здесь ``data`` в LightGBM не передаётся:
+    сначала вызывайте эту проверку, и только потом собирайте бустер.
     """
     if data.translate(None, _PRINTABLE_LF):
         raise _fail("the text holds bytes other than printable ASCII and LF")
@@ -265,9 +264,9 @@ def check_lgbm_text(data: bytes) -> tuple[str, ...]:
 
 
 def trees_part(data: bytes) -> bytes:
-    """The header and the trees of a checked model, up to and including ``end of trees``.
+    """Заголовок и деревья проверенной модели вплоть до ``end of trees`` включительно.
 
-    It leaves out the importance list and the parameters block, which carry the parameters the
-    model was trained with (thread count, seeds, ...) but no tree.
+    Исключает список важностей и блок параметров (число потоков, seed и т. п.), которые не
+    содержат самих деревьев.
     """
     return data[: data.index(_TRAILER) + len(_TRAILER)]

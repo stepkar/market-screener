@@ -1,4 +1,4 @@
-"""Live status: counters, ring buffers, snapshot, HTTP endpoints, no secrets, worker wiring."""
+"""Live-статус: счётчики, кольцевые буферы, снапшот, HTTP, без секретов, связка с воркером."""
 
 from __future__ import annotations
 
@@ -42,7 +42,7 @@ if TYPE_CHECKING:
     from transport.conftest import FakeApi
 
 BAR = 60_000
-END = 1_767_230_520_000  # windowEnd of fixtures/windows/ready.json
+END = 1_767_230_520_000  # windowEnd из fixtures/windows/ready.json
 ROOT = Path(__file__).resolve().parents[3]
 TOKEN = "LIVE_TOKEN_987"  # noqa: S105
 SECRET_URL = "https://ds.example:8443/secret/path?apikey=QUERYSECRET"  # noqa: S105
@@ -63,7 +63,7 @@ def get(port: int, path: str) -> tuple[int, Any]:
 
 
 class Rig:
-    """Real pipeline on a replay clock + a monitor fed like the worker does."""
+    """Реальный пайплайн на ReplayClock и монитор с подачей данных как в воркере."""
 
     def __init__(self, settings: ServiceSettings, **monitor_args: Any) -> None:
         self.clock = ReplayClock(ms_to_datetime(END + 5 * BAR))
@@ -100,18 +100,18 @@ def with_warmup(raw: str) -> str:
 def test_status_counts_states_results_and_age(rig: Rig, make_envelope: Callable[..., str]) -> None:
     raw = with_warmup(make_envelope(END, ("BTCUSDT",)))
     rig.feed(raw, END + 5 * BAR)
-    rig.feed(raw, END + 5 * BAR + 30_000)  # same windows again: duplicates
+    rig.feed(raw, END + 5 * BAR + 30_000)  # те же окна повторно — дубликаты
     status = rig.monitor.status()
     assert status["source"] == "mock"
-    assert status["api_host"] == "ds.example:8443"  # host only: no path, no query
+    assert status["api_host"] == "ds.example:8443"  # только хост, без пути и query
     assert status["envelopes"] == 2
     assert status["items_by_state"] == {"READY": 2, "WARMUP": 2}
     assert status["warmup_reasons"] == {"not_enough_points": 2}
     results = status["results"]
-    # WARMUP results are not stored, so each poll counts them; the OK window is replayed once
+    # WARMUP не сохраняется, поэтому учитывается в каждом опросе; OK-окно повторяется один раз
     assert results == {"NO_SIGNAL/WARMUP": 2, "OK": 1, "OK/DUPLICATE": 1}
     age = status["age_from_close"]
-    assert age["n"] == 1  # duplicates are not new windows
+    assert age["n"] == 1  # дубликаты не считаются новыми окнами
     assert age["median_ms"] == age["p95_ms"] == age["max_ms"] == 4 * BAR
     assert age["share_over_15min"] == 0.0
     assert status["poll"] is None
@@ -180,17 +180,17 @@ def test_ring_buffers_are_bounded(
 def test_paper_state_feeds_from_ready_windows_and_receive_time(
     rig: Rig, make_envelope: Callable[..., str]
 ) -> None:
-    rig.feed(make_envelope(END, ("BTCUSDT",)), END + 5 * BAR)  # received 5 min after the end
+    rig.feed(make_envelope(END, ("BTCUSDT",)), END + 5 * BAR)  # получено через 5 мин после конца
     paper = rig.monitor.paper()
-    assert paper["source"] == "api"  # the trader's own label (the rig builds it by hand)
+    assert paper["source"] == "api"  # метка самого трейдера (стенд создаёт его вручную)
     assert paper["symbols"] == 1
     assert paper["bars"] == 64
     assert paper["pending_signals"] == 1
     assert paper["disclaimer"].startswith("Not a profitability claim")
-    # entry bar = first open >= receive time, i.e. END + 5 bars (offline would be END + 1 bar)
+    # бар входа — первый open >= времени приёма, т.е. END + 5 баров (офлайн был бы END + 1)
     assert rig.trader.add_signal("BTCUSDT", END + BAR, END + 5 * BAR, 1) is True
     report = rig.trader.report(END + 5 * BAR)
-    assert report["pending_signals"] == 1  # same entry bar: still one slot
+    assert report["pending_signals"] == 1  # тот же бар входа — слот остаётся один
     assert report["positions"] == {"BTCUSDT": {"position": 1, "signal_window_end_ts": END + BAR}}
 
 
@@ -233,7 +233,7 @@ def test_snapshot_is_written_periodically_and_atomically(
     )
     raw = make_envelope(END, ("BTCUSDT",))
     monitor.observe(raw, pipeline.process(raw), datetime_to_ms(clock.now()))
-    assert not target.exists()  # interval not reached yet
+    assert not target.exists()  # интервал ещё не истёк
     clock.step(61)
     raw2 = make_envelope(END + BAR, ("BTCUSDT",))
     monitor.observe(raw2, pipeline.process(raw2), datetime_to_ms(clock.now()))
@@ -252,7 +252,7 @@ def test_snapshot_failure_is_logged_not_raised(
     monitor = LiveMonitor(
         clock=ReplayClock(ms_to_datetime(END)),
         trader=OnlinePaperTrader(),
-        snapshot=blocker / "live-paper.json",  # parent is a file
+        snapshot=blocker / "live-paper.json",  # родительский путь — файл
     )
     with caplog.at_level(logging.ERROR):
         assert monitor.write_snapshot() is False
@@ -264,7 +264,7 @@ def served(rig: Rig, make_envelope: Callable[..., str]) -> Iterator[StatusServer
     rig.feed(make_envelope(END, ("BTCUSDT", "ETHUSDT")), END + 5 * BAR)
     server = StatusServer(rig.monitor, "127.0.0.1", 0)
     server.start()
-    server.start()  # idempotent
+    server.start()  # идемпотентный вызов
     try:
         yield server
     finally:
@@ -295,7 +295,7 @@ def test_http_errors_and_no_secrets(served: StatusServer) -> None:
     )
     with pytest.raises(urllib.error.HTTPError) as caught:
         urllib.request.urlopen(request, timeout=5)  # noqa: S310
-    assert caught.value.code == 501  # read-only
+    assert caught.value.code == 501  # только чтение
     for path in ("/live/status", "/live/recent", "/live/paper"):
         with urllib.request.urlopen(f"http://127.0.0.1:{served.port}{path}", timeout=5) as response:
             body = response.read().decode()
@@ -307,12 +307,12 @@ def test_http_errors_and_no_secrets(served: StatusServer) -> None:
 def test_server_stop_frees_the_port(rig: Rig) -> None:
     server = StatusServer(rig.monitor, "127.0.0.1", 0)
     port = server.port
-    server.stop()  # never started: still closes the socket
+    server.stop()  # сервер не запускался, но сокет всё равно закрывается
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", port))
 
 
-# --- ApiSource counters ---------------------------------------------------------------------
+# --- Счётчики ApiSource ---------------------------------------------------------------------
 
 
 def test_api_source_stats_cover_success_failure_and_auth(
@@ -325,7 +325,7 @@ def test_api_source_stats_cover_success_failure_and_auth(
     list(source.read())
     ok = source.stats()
     assert (ok.polls_ok, ok.polls_failed, ok.last_status) == (1, 0, 200)
-    assert ok.last_latency_ms == 0  # frozen clock
+    assert ok.last_latency_ms == 0  # часы заморожены
     assert ok.last_poll_ts_ms == END + 5 * BAR
     assert not ok.auth_failed
     fake_api.script = [httpx.Response(404)]
@@ -338,7 +338,7 @@ def test_api_source_stats_cover_success_failure_and_auth(
     assert TOKEN not in repr(source.stats())
 
 
-# --- worker wiring ---------------------------------------------------------------------------
+# --- Связка с воркером -----------------------------------------------------------------------
 
 
 class _Loop:
@@ -413,7 +413,7 @@ def test_worker_serves_status_and_writes_the_snapshot(
     saved = json.loads(snapshot.read_text("utf-8"))
     assert saved["symbols"] == 2
     assert TOKEN not in snapshot.read_text("utf-8")
-    with pytest.raises(urllib.error.URLError):  # the server is gone after the run
+    with pytest.raises(urllib.error.URLError):  # после завершения сервер остановлен
         get(port, "/live/status")
 
 
@@ -464,7 +464,7 @@ def test_status_settings_validation(make_settings: Callable[..., ServiceSettings
         make_settings(status_kind="live")
 
 
-# --- research paper-trade --recorded ---------------------------------------------------------
+# --- Режим research paper-trade --recorded ---------------------------------------------------
 
 
 def record_polls(directory: Path, make_envelope: Callable[..., str]) -> None:
@@ -492,7 +492,7 @@ def test_recorded_paper_trading_is_reproducible(
     second = run_recorded_paper_trade(tmp_path / "raw", tmp_path / "b.json", settings=settings)
     assert (tmp_path / "a.json").read_bytes() == (tmp_path / "b.json").read_bytes()
     assert first == second
-    assert first["envelopes"] == 3  # the failed poll has no body
+    assert first["envelopes"] == 3  # у упавшего опроса нет тела ответа
     assert first["pipeline_failures"] == 0
     assert first["recorded"] == "raw"
     paper = first["paper"]
@@ -500,7 +500,7 @@ def test_recorded_paper_trading_is_reproducible(
     assert paper["symbols"] == 2
     assert paper["pending_signals"] == 6
     assert paper["disclaimer"].startswith("Not a profitability claim")
-    # receive times come from the recording: windows delivered 4 min after their close
+    # время приёма берётся из записи: окна доставлены через 4 минуты после закрытия
     assert first["status"]["age_from_close"]["median_ms"] == 4 * BAR
     assert json.loads((tmp_path / "a.json").read_text("utf-8")) == first
 
@@ -542,16 +542,16 @@ def test_paper_trade_cli_recorded(
         ["research", "paper-trade", "--recorded", str(tmp_path / "raw"), "--out-json", str(again)],
     )
     assert repeat.exit_code == 0, repeat.output
-    assert again.read_bytes() == out.read_bytes()  # a replay of one recording is byte-identical
+    assert again.read_bytes() == out.read_bytes()  # повторный прогон идентичен побайтово
     default = runner.invoke(app, ["research", "paper-trade", "--recorded", str(tmp_path / "raw")])
     assert default.exit_code == 0, default.output
-    assert (tmp_path / DEFAULT_LIVE_PAPER_JSON).is_file()  # never the offline report path
+    assert (tmp_path / DEFAULT_LIVE_PAPER_JSON).is_file()  # не путь офлайн-отчёта
     assert not (tmp_path / "reports" / "paper-trading.json").exists()
     missing = runner.invoke(app, ["research", "paper-trade", "--recorded", str(tmp_path / "nope")])
     assert missing.exit_code == 1
 
 
-# --- review round 1 --------------------------------------------------------------------------
+# --- Граничные случаи и потокобезопасность ---------------------------------------------------
 
 
 def forced(
@@ -560,7 +560,7 @@ def forced(
     code: int | None = None,
     reason: ReasonCode | None = None,
 ) -> PipelineOutcome:
-    """The pipeline outcome with a chosen signal (``code``) or a transient failure (``reason``)."""
+    """Результат пайплайна с заданным сигналом (``code``) или временной ошибкой (``reason``)."""
     items = []
     for item in outcome.items:
         result = item.result
@@ -581,14 +581,14 @@ def forced(
 def test_entry_is_five_bars_later_than_the_offline_entry(
     make_settings: Callable[..., ServiceSettings], make_envelope: Callable[..., str]
 ) -> None:
-    """Receive time 5 minutes after the window close: online entry = offline entry + 5 bars."""
+    """Приём через 5 минут после закрытия окна: онлайн-вход = офлайн-вход + 5 баров."""
     rig = Rig(make_settings())
     raw = make_envelope(END, ("BTCUSDT",))
-    receive = END + BAR + 5 * BAR  # closes at END + 1 bar, delivered 5 minutes later
+    receive = END + BAR + 5 * BAR  # закрывается на END + 1 бар, приходит через 5 мин
     rig.clock.set(ms_to_datetime(receive))
     outcome = forced(rig.pipeline.process(raw), code=1)
     rig.monitor.observe(raw, outcome, receive)
-    # offline rule: the signal of bar t is held over bar t + 1
+    # офлайн-правило: сигнал бара t удерживается на баре t + 1
     frame = pd.DataFrame(
         {
             "symbol": "BTCUSDT",
@@ -617,11 +617,11 @@ def test_transient_failure_then_ok_of_the_same_window_is_entered(
     rig.clock.set(ms_to_datetime(END + 5 * BAR))
     outcome = rig.pipeline.process(raw)
     rig.monitor.observe(raw, forced(outcome, reason=ReasonCode.UNCLOSED_BAR), END + 30_000)
-    assert rig.trader.report(END + 3 * BAR)["pending_signals"] == 0  # nothing registered
+    assert rig.trader.report(END + 3 * BAR)["pending_signals"] == 0  # ничего не зарегистрировано
     rig.monitor.observe(raw, forced(outcome, code=-1), END + 3 * BAR)
     held = rig.trader.report(END + 3 * BAR + 1)["positions"]
     assert held == {"BTCUSDT": {"position": -1, "signal_window_end_ts": END}}
-    # a terminal NO_SIGNAL (STALE) is final: a later OK of that window does not re-enter
+    # терминальный NO_SIGNAL (STALE) окончателен: последующий OK по этому окну не открывает вход
     rig.monitor.observe(raw, forced(outcome, reason=ReasonCode.STALE), END + 4 * BAR)
     rig.monitor.observe(raw, forced(outcome, code=1), END + 9 * BAR)
     assert rig.trader.report(END + 9 * BAR + 1)["positions"] == {}
@@ -639,7 +639,7 @@ def test_state_and_reason_keys_are_capped(rig: Rig) -> None:
     rig.monitor.observe(raw, PipelineOutcome(None, ()), END)
     status = rig.monitor.status()
     states = status["items_by_state"]
-    assert len(states) == MAX_KEYS + 1  # 50 distinct keys and "other"
+    assert len(states) == MAX_KEYS + 1  # 50 уникальных ключей и "other"
     assert states["other"] == 160 - MAX_KEYS
     assert len(status["warmup_reasons"]) == MAX_KEYS + 1
     assert status["warmup_reasons"]["other"] == 80 - MAX_KEYS
@@ -702,7 +702,7 @@ def test_server_closes_idle_connections_and_caps_concurrency(
     server = StatusServer(rig.monitor, "127.0.0.1", 0, max_connections=1)
     server.start()
     try:
-        idle = socket.create_connection(("127.0.0.1", server.port), timeout=5)  # takes the slot
+        idle = socket.create_connection(("127.0.0.1", server.port), timeout=5)  # занимает слот
         time.sleep(0.15)
         second = socket.create_connection(("127.0.0.1", server.port), timeout=5)
         second.sendall(b"GET /live/status HTTP/1.0\r\n\r\n")
@@ -710,11 +710,11 @@ def test_server_closes_idle_connections_and_caps_concurrency(
             refused = second.recv(1024) == b""
         except ConnectionResetError:
             refused = True
-        assert refused  # over the cap: closed without an answer
+        assert refused  # сверх лимита: закрыто без ответа
         second.close()
-        assert idle.recv(1024) == b""  # the handler timed out and closed the idle connection
+        assert idle.recv(1024) == b""  # обработчик закрыл неактивное соединение по таймауту
         idle.close()
-        assert get(server.port, "/live/status")[0] == 200  # the slot is free again
+        assert get(server.port, "/live/status")[0] == 200  # слот снова свободен
     finally:
         server.stop()
 

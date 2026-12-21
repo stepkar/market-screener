@@ -1,7 +1,7 @@
-"""Docker contour: fixture-source -> mock-receiver (``make e2e``, marker ``e2e``).
+"""Docker-контур: fixture-source -> mock-receiver (``make e2e``, маркер ``e2e``).
 
-Same scenario and golden payloads as ``test_contour_inprocess.py``, over real containers
-(``deployment/docker-compose.yml``). Skipped when Docker is unavailable.
+Тот же сценарий и эталонные ответы, что в ``test_contour_inprocess.py``, но в реальных
+контейнерах (``deployment/docker-compose.yml``). Пропускается, если Docker недоступен.
 """
 
 from __future__ import annotations
@@ -45,7 +45,7 @@ def _free_port() -> int:
 
 @pytest.fixture
 def compose(request: pytest.FixtureRequest, contour: type[Contour]) -> Iterator[Any]:
-    """``(run, port)``; extra compose env via ``parametrize(..., indirect=True)``."""
+    """Пара ``(run, port)``; доп. env задаётся через ``parametrize(..., indirect=True)``."""
     if not _docker_ready():
         pytest.skip("docker is not available")
     root = contour.stream.parents[2]
@@ -57,7 +57,7 @@ def compose(request: pytest.FixtureRequest, contour: type[Contour]) -> Iterator[
         **os.environ,
         "MS_ARTIFACTS_HOST": str(artifacts),
         "MS_RECEIVER_PORT": str(port),
-        # the golden stream asserts UNKNOWN_SYMBOL for DOGEUSDT; compose defaults to `*`
+        # эталонный поток ждёт UNKNOWN_SYMBOL для DOGEUSDT; по умолчанию в compose стоит `*`
         "MS_ALLOWED_SYMBOLS": "BTCUSDT,ETHUSDT",
         **getattr(request, "param", {}),
     }
@@ -106,7 +106,7 @@ def test_contour_in_docker(compose: Any, contour: type[Contour]) -> None:
     assert report["count"] == 9
     contour.assert_matches_golden(contour.check_contour(report))
 
-    # restart of the worker with fresh state (tmpfs): same keys again -> receiver dedups
+    # перезапуск воркера с чистым state (tmpfs): те же ключи снова -> дедупликация на приёмнике
     again = run("run", "--rm", "fixture-source")
     assert again.returncode == 0, again.stdout + again.stderr
     after = _received(port)
@@ -117,7 +117,7 @@ def test_contour_in_docker(compose: Any, contour: type[Contour]) -> None:
 
 @pytest.mark.parametrize("compose", [{"MS_OUTPUT_FORMAT": "mifi-signal.v0"}], indirect=True)
 def test_mifi_signal_contour_in_docker(compose: Any, contour: type[Contour]) -> None:
-    """Containers with ``MS_OUTPUT_FORMAT=mifi-signal.v0``: only the OK windows arrive, once."""
+    """Контейнеры с ``MS_OUTPUT_FORMAT=mifi-signal.v0``: приходят только OK-окна, по одному разу."""
     run, port = compose
     up = run("up", "--build", "-d", "--wait", "mock-receiver")
     assert up.returncode == 0, up.stderr

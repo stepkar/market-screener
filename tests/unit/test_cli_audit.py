@@ -1,4 +1,4 @@
-"""`ms-trend data audit` command."""
+"""Команда `ms-trend data audit`."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ runner = CliRunner()
 
 @pytest.fixture(autouse=True)
 def _isolated_cwd(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Default relative paths (manifest, outputs) must never touch the repository."""
+    """Относительные пути по умолчанию (манифест, выводы) не должны затрагивать репозиторий."""
     cwd = tmp_path / "cwd"
     cwd.mkdir()
     monkeypatch.chdir(cwd)
@@ -65,7 +65,7 @@ def _audit(raw_dir: Path, outputs: dict[str, Path], *extra: str) -> Result:
 def test_one_command_writes_both_files(
     raw_dir: Path, outputs: dict[str, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.chdir(tmp_path)  # no default manifest here
+    monkeypatch.chdir(tmp_path)  # здесь нет дефолтного манифеста
     result = _audit(raw_dir, outputs, "--no-figures")
     assert result.exit_code == 0, result.output
     assert f"OK 3 symbols 20777 rows -> {outputs['json']}, {outputs['report']}" in result.output

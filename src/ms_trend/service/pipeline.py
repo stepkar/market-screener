@@ -1,53 +1,55 @@
-"""Inference pipeline: validate -> idempotency -> features -> model -> postprocess -> result.
+"""Пайплайн инференса: validate -> idempotency -> features -> model -> postprocess -> result.
 
-Architecture 11.1, 11.3-11.5, ADR-8 (fail-closed). ``Pipeline.process`` never raises; every
-failure becomes a ``NO_SIGNAL`` result (or, when the identity of an item is unreadable, an
-outcome without a result) and is logged without any window values.
+Принцип fail-closed: ``Pipeline.process`` никогда не выбрасывает исключений; любой сбой
+превращается в результат ``NO_SIGNAL`` (или, если идентификатор элемента нечитаем, в исход без
+результата) и логируется без значений окна.
 
-Decisions where the plan was ambiguous (all fail-closed):
+Ключевые правила работы (fail-closed):
 
-* **One result per task per window.** ``ItemOutcome`` carries the task; with the default single
-  task ``direction_state`` there is one outcome per envelope item.
-* **Duplicate = stored result.** When the extended key (symbol, timeframe, window end, task,
-  active ``model_version``) is already stored, ``ItemOutcome.result`` is the stored result
-  unchanged (same ``processing_id``, ``generated_at``, ``latency_ms``), ``duplicate=True``,
-  ``publish=False`` and ``ItemOutcome.reason`` is ``DUPLICATE`` (what ``fixtures/windows/EXPECTED``
-  expects of the validator verdict) while ``result.status`` stays that of the original.
-* **What is stored:** only ``OK`` results. ``MODEL_ERROR`` is never stored (a transient failure
-  must not poison the window), nor are validator rejections, ``MODEL_UNAVAILABLE`` and
-  ``MODEL_INCOMPATIBLE``. Their ``processing_id`` stays deterministic: ``uuid5`` of the key with
-  the model version (``MODEL_ERROR``) or ``"none"`` (everything else).
-* **Logs** never contain window values; a payload symbol is logged only if it is in the allowed
-  set (capped at 32 chars), else a fixed placeholder.
-* **Storage failure** (``StateError`` on read/write, corrupt stored JSON): no new reason codes
-  exist, so the item becomes ``NO_SIGNAL`` with ``MODEL_UNAVAILABLE`` (the service cannot
-  guarantee idempotency, hence cannot serve). An ``OK`` result is never returned unless it was
-  durably stored first. Failure to open the store is raised by ``StateStore`` itself.
-* **Hook / clock faults** (``is_duplicate`` hook or ``clock.now()`` raising) reach the caller as
-  ``SCHEMA_ERROR`` (validator behaviour, unchanged). The pipeline additionally logs a WARNING
-  ``pipeline.hook_failure`` and increments :attr:`Pipeline.service_faults`; storage faults of the
-  main path increment the same counter.
-* **Unreadable identity** (no usable symbol / timeframe / window end): no contract-valid
-  ``MsResult`` can be built, so ``ItemOutcome.result`` is ``None`` (never a fabricated identity).
-  The envelope-level reason is in ``PipelineOutcome.envelope_reason``.
-* **Model output checks:** probabilities must be a finite ``(1, n_classes)`` array in ``[0, 1]``
-  summing to 1 within 1e-6, and ``classes_`` must equal the task's class codes, else
-  ``MODEL_ERROR`` / ``MODEL_INCOMPATIBLE`` (the latter at load time). Ties in argmax go to the
-  lowest class code.
-* **Artifacts** are loaded lazily and cached per key, failures included; :meth:`Pipeline.reload`
-  drops the cache.
-* The default feature builder, :class:`FlattenWindowFeatures`, reports the feature schema of the
-  dummy artifact (``make_dummy_artifact`` default), so its hash matches that artifact.
-* **Real direction models (S3.4).** Without an explicit ``features`` builder the pipeline accepts
-  either the dummy artifact (flatten schema hash) or a trained direction artifact whose
-  ``feature-schema.json`` describes a ``window_v1`` feature set: the feature config is rebuilt from
-  that file and :meth:`DirectionHead.from_artifact` checks that this code produces the very same
-  schema hash (other maths or parameters: ``MODEL_INCOMPATIBLE``). Such artifacts go through
-  ``DirectionHead.predict_windows(window, window_end_ts)``: calibrated, smoothed over the ``k``
-  last positions of the window and confirmed. An abstention (confidence below ``tau_conf``) is
-  an ``OK`` result with ``abstained=true`` and the NEUTRAL label (the contract has no reason
-  code for it); an unconfirmed switch is NEUTRAL with ``raw_label`` showing the unconfirmed side.
-  A window end that is not on the minute grid cannot be featurized: ``NO_SIGNAL`` with ``GAP``.
+* **Один результат на задачу для каждого окна.** ``ItemOutcome`` хранит задачу; при единственной
+  задаче по умолчанию ``direction_state`` получается один исход на элемент конверта.
+* **Дубликат = сохранённый результат.** Если расширенный ключ (symbol, timeframe, конец окна,
+  задача, активная ``model_version``) уже есть в хранилище, ``ItemOutcome.result`` возвращает
+  сохранённый результат без изменений (те же ``processing_id``, ``generated_at``,
+  ``latency_ms``), ``duplicate=True``, ``publish=False``, ``ItemOutcome.reason`` равен
+  ``DUPLICATE`` (как ожидается от вердикта валидатора), а ``result.status`` остаётся исходным.
+* **Что сохраняется:** только результаты ``OK``. ``MODEL_ERROR`` никогда не сохраняется
+  (временный сбой не должен отравлять окно), как и отказы валидатора, ``MODEL_UNAVAILABLE`` и
+  ``MODEL_INCOMPATIBLE``. Их ``processing_id`` остаётся детерминированным: ``uuid5`` от ключа с
+  версией модели (для ``MODEL_ERROR``) или ``"none"`` (для остальных случаев).
+* **Логи** никогда не содержат значений окна; ``symbol`` из payload логируется только если он
+  входит в разрешённый набор (не длиннее 32 символов), иначе выводится заглушка.
+* **Сбой хранилища** (``StateError`` при чтении/записи, битый JSON в БД): отдельных кодов причин
+  нет, поэтому элемент получает ``NO_SIGNAL`` с ``MODEL_UNAVAILABLE`` (сервис не может гарантировать
+  идемпотентность, а значит и выдавать сигнал). Результат ``OK`` не возвращается, пока он не
+  сохранён на диск. Ошибка открытия БД пробрасывается самим ``StateStore``.
+* **Сбои хуков и часов** (исключение в хуке ``is_duplicate`` или ``clock.now()``) доходят до
+  вызывающего как ``SCHEMA_ERROR`` (поведение валидатора). Пайплайн дополнительно пишет WARNING
+  ``pipeline.hook_failure`` и увеличивает :attr:`Pipeline.service_faults`; ошибки хранилища на
+  основном пути увеличивают тот же счётчик.
+* **Нечитаемый идентификатор** (нет валидных symbol / timeframe / window end): контрактно-валидный
+  ``MsResult`` собрать нельзя, поэтому ``ItemOutcome.result`` равен ``None`` (идентификатор
+  никогда не выдумывается). Причина уровня конверта кладётся в ``PipelineOutcome.envelope_reason``.
+* **Проверки выхода модели:** вероятности должны быть конечным массивом ``(1, n_classes)`` из
+  ``[0, 1]`` с суммой 1 в пределах 1e-6, а ``classes_`` обязан совпадать с кодами классов задачи,
+  иначе ``MODEL_ERROR`` или ``MODEL_INCOMPATIBLE`` (при загрузке). При равенстве argmax выбирается
+  наименьший код класса.
+* **Артефакты** загружаются лениво и кешируются по ключу вместе с ошибками загрузки;
+  :meth:`Pipeline.reload` сбрасывает кеш.
+* Построитель признаков по умолчанию :class:`FlattenWindowFeatures` возвращает схему признаков
+  фиктивного артефакта (по умолчанию для ``make_dummy_artifact``), поэтому их хеши совпадают.
+* **Боевые модели направления.** Без явно переданного построителя ``features`` пайплайн принимает
+  либо фиктивный артефакт (хеш flatten-схемы), либо обученный артефакт направления, чей
+  ``feature-schema.json`` описывает набор признаков ``window_v1``: конфигурация признаков
+  восстанавливается из этого файла, а :meth:`DirectionHead.from_artifact` проверяет, что текущий
+  код даёт точно такой же хеш схемы (при расхождении формул или параметров —
+  ``MODEL_INCOMPATIBLE``). Такие артефакты прогоняются через
+  ``DirectionHead.predict_windows(window, window_end_ts)``: калибровка, сглаживание по ``k``
+  последним позициям окна и подтверждение. Воздержание (уверенность ниже ``tau_conf``) даёт
+  результат ``OK`` с ``abstained=true`` и меткой ``NEUTRAL`` (в контракте нет отдельного кода
+  причины); неподтверждённое переключение — ``NEUTRAL`` с ``raw_label``, указывающим на
+  неподтверждённую сторону. Окно, конец которого не лежит на минутной сетке, не может быть
+  преобразовано в признаки: ``NO_SIGNAL`` с причиной ``GAP``.
 """
 
 from __future__ import annotations
@@ -128,7 +130,7 @@ _BATCH_NDIM: Final = 2
 
 
 class FlattenWindowFeatures:
-    """Default builder for the dummy artifact: ``float32`` cast and flatten ``(..., L, 6)``."""
+    """Построитель для фиктивного артефакта: ``float32`` и разворот ``(..., L, 6)``."""
 
     def __init__(self, window_length: int = LOOKBACK_STEPS) -> None:
         if window_length < 1:
@@ -139,26 +141,26 @@ class FlattenWindowFeatures:
 
     @property
     def name(self) -> str:
-        """Feature set name."""
+        """Имя набора признаков."""
         return "flatten"
 
     @property
     def version(self) -> str:
-        """Feature set version (equals the dummy artifact feature schema version)."""
+        """Версия набора признаков (совпадает с версией схемы фиктивного артефакта)."""
         return str(FLATTEN_SCHEMA["version"])
 
     @property
     def window_length(self) -> int:
-        """Bars per window."""
+        """Число баров в окне."""
         return self._length
 
     @property
     def feature_names(self) -> tuple[str, ...]:
-        """``<column>_<step>`` names, oldest step first."""
+        """Имена ``<column>_<step>``, начиная с самого старого шага."""
         return self._names
 
     def build(self, windows: npt.NDArray[np.float64]) -> npt.NDArray[np.float32]:
-        """Map ``(..., L, 6)`` to ``(..., L * 6)`` as ``float32``."""
+        """Преобразовать ``(..., L, 6)`` в ``(..., L * 6)`` типа ``float32``."""
         if windows.ndim < _MIN_NDIM or windows.shape[-2:] != (self._length, len(DS_COLUMNS)):
             msg = "unexpected window shape"
             raise ValueError(msg)
@@ -166,22 +168,22 @@ class FlattenWindowFeatures:
         return np.ascontiguousarray(flat)
 
     def schema(self) -> Mapping[str, object]:
-        """Feature schema; identical to the default dummy artifact schema."""
+        """Схема признаков; совпадает со схемой фиктивного артефакта по умолчанию."""
         return FLATTEN_SCHEMA
 
     def schema_hash(self) -> str:
-        """Canonical hash of :meth:`schema`."""
+        """Канонический хеш схемы :meth:`schema`."""
         return canonical_json_sha256(FLATTEN_SCHEMA)
 
 
 @dataclass(frozen=True, slots=True)
 class StageTimes:
-    """Wall time in milliseconds of the stages of one freshly computed ``OK`` result.
+    """Затраченное время (wall time, мс) по этапам для свежевычисленного ``OK``-результата.
 
-    ``validate_ms`` is the validation of the whole envelope. ``other_ms`` is the rest of
-    ``MsResult.latency_ms`` (idempotency lookup, result building, durable store), so the five
-    stages add up to ``latency_ms``; ``publish_ms`` happens after the result and is measured by
-    the caller (the service app), it is not part of ``latency_ms``.
+    ``validate_ms`` — валидация всего конверта. ``other_ms`` — остаток ``MsResult.latency_ms``
+    (проверка идемпотентности, сборка результата, запись на диск), так что пять этапов в сумме
+    дают ``latency_ms``; ``publish_ms`` выполняется позже и измеряется вызывающим кодом
+    (приложением сервиса), не входя в ``latency_ms``.
     """
 
     validate_ms: float
@@ -193,11 +195,11 @@ class StageTimes:
 
 @dataclass(frozen=True, slots=True)
 class ItemOutcome:
-    """Outcome for one task of one envelope item.
+    """Исход обработки одной задачи для одного элемента конверта.
 
-    ``result`` is ``None`` only when the item identity is unreadable. ``reason`` is the result
-    reason, or ``DUPLICATE`` for a replayed result. ``publish`` is ``False`` for duplicates and
-    when there is no result.
+    ``result`` равен ``None`` только при нечитаемом идентификаторе элемента. ``reason`` хранит
+    причину результата либо ``DUPLICATE`` для повторной выдачи. ``publish`` равно ``False`` для
+    дубликатов и при отсутствии результата.
     """
 
     item_index: int
@@ -213,7 +215,7 @@ class ItemOutcome:
 
 @dataclass(frozen=True, slots=True)
 class PipelineOutcome:
-    """Outcome of one envelope; ``items`` is empty when ``envelope_reason`` is set."""
+    """Исход обработки конверта; при заданном ``envelope_reason`` список ``items`` пуст."""
 
     envelope_reason: ReasonCode | None
     items: tuple[ItemOutcome, ...]
@@ -227,7 +229,7 @@ class _Resolved:
 
 
 class _GuardedClock:
-    """Wraps the injected clock; records its value and failures for the current thread."""
+    """Обёртка над часами: фиксирует полученное время и сбои в thread-local текущего потока."""
 
     def __init__(self, clock: Clock, local: threading.local) -> None:
         self._clock = clock
@@ -238,7 +240,7 @@ class _GuardedClock:
             value = self._clock.now()
             if value.tzinfo is None or value.utcoffset() is None:
                 msg = "clock returned a naive datetime"
-                raise ValueError(msg)  # recorded as a clock fault below
+                raise ValueError(msg)  # фиксируется ниже как сбой часов
             utc = value.astimezone(UTC)
         except Exception:
             self._local.fault = "clock"
@@ -248,7 +250,7 @@ class _GuardedClock:
 
 
 def _feature_config(schema: Mapping[str, Any]) -> FeatureSetConfig:
-    """The ``window_v1`` feature config a stored ``feature-schema.json`` describes."""
+    """Конфигурация признаков ``window_v1``, описанная в ``feature-schema.json``."""
     if schema["feature_set"] != "window_v1":
         msg = f"unsupported feature set {schema['feature_set']!r}"
         raise ValueError(msg)
@@ -264,10 +266,10 @@ def _feature_config(schema: Mapping[str, Any]) -> FeatureSetConfig:
 
 
 def _direction_head(artifact: LoadedArtifact) -> DirectionHead:
-    """The head of a trained artifact; ``ModelIncompatibleError`` when this code cannot serve it.
+    """Голова обученного артефакта; ``ModelIncompatibleError``, если текущий код несовместим.
 
-    The feature config comes from the artifact's own schema file and the head then demands that
-    the schema this code builds from it hashes to ``manifest.feature_schema.hash``.
+    Конфигурация признаков берётся из файла схемы артефакта, после чего голова проверяет, что
+    сгенерированная текущим кодом схема имеет хеш ``manifest.feature_schema.hash``.
     """
     try:
         document = json.loads((artifact.path / FEATURE_SCHEMA_NAME).read_text(encoding="utf-8"))
@@ -283,13 +285,13 @@ def _direction_head(artifact: LoadedArtifact) -> DirectionHead:
 
 
 def _trace(exc: BaseException) -> str:
-    """Frames only: exception messages may echo data, so they are never logged."""
+    """Только фреймы стека: тексты исключений могут содержать данные, поэтому их не логируем."""
     frames = traceback.extract_tb(exc.__traceback__)
     return " <- ".join(f"{f.filename.rsplit('/', 1)[-1]}:{f.lineno}:{f.name}" for f in frames)
 
 
 def _raw_identity(raw: bytes | str | Mapping[str, Any], index: int) -> WindowKey | None:
-    """Best-effort window identity of a raw item; only exactly typed values are accepted."""
+    """Попытка извлечь идентификатор окна из сырого элемента; только строго типизированные поля."""
     try:
         payload: object = json.loads(raw) if isinstance(raw, bytes | str) else raw
         if not isinstance(payload, Mapping):
@@ -307,7 +309,7 @@ def _raw_identity(raw: bytes | str | Mapping[str, Any], index: int) -> WindowKey
 
 
 def _replayed(stored: StoredResult, verdict: WindowVerdict, task: Task) -> ItemOutcome:
-    """Outcome carrying the stored result unchanged; ``ValueError`` if it is inconsistent."""
+    """Исход с сохранённым результатом без изменений; ``ValueError`` при несогласованности."""
     result = MsResult.model_validate_json(stored.result_json)
     key = verdict.key
     if (
@@ -335,9 +337,9 @@ def _replayed(stored: StoredResult, verdict: WindowVerdict, task: Task) -> ItemO
 
 
 class Pipeline:
-    """Validate, deduplicate, infer and wrap results of DS window envelopes."""
+    """Валидация, дедупликация, инференс и упаковка результатов для конвертов окон DS."""
 
-    def __init__(  # noqa: PLR0913 # explicit wiring of collaborators
+    def __init__(  # noqa: PLR0913 # явная передача зависимостей
         self,
         *,
         artifacts_dir: Path,
@@ -374,19 +376,19 @@ class Pipeline:
 
     @property
     def service_faults(self) -> int:
-        """Count of service-side faults (clock, duplicate hook, storage); not payload errors."""
+        """Число внутренних сбоев сервиса (часы, хук дубликатов, БД), без ошибок payload."""
         with self._lock:
             return self._faults
 
     def reload(self) -> None:
-        """Forget cached artifacts (and cached load failures); the next call loads again."""
+        """Сбросить кеш артефактов (включая кеш ошибок); следующий вызов загрузит их заново."""
         with self._lock:
             self._cache.clear()
 
-    # --- envelope ---------------------------------------------------------------------------
+    # --- конверт ----------------------------------------------------------------------------
 
     def process(self, raw: bytes | str | Mapping[str, Any]) -> PipelineOutcome:
-        """Process one envelope; never raises."""
+        """Обработать один конверт; никогда не выбрасывает исключений."""
         self._local.fault = None
         self._local.now = None
         self._local.validate_ms = 0.0
@@ -412,13 +414,13 @@ class Pipeline:
         items: list[ItemOutcome] = []
         for item_verdict in verdict.verdicts:
             if not item_verdict.ok and item_verdict.key is None:
-                item_verdict = replace(  # noqa: PLW2901 # identity recovered from the raw item
+                item_verdict = replace(  # noqa: PLW2901 # идентификатор восстановлен из сырого элемента
                     item_verdict, key=_raw_identity(raw, item_verdict.item_index)
                 )
-            assert generated_at is not None  # noqa: S101 # verdicts imply the clock was read
+            assert generated_at is not None  # noqa: S101 # вердикты гарантируют чтение часов
             try:
                 items.extend(self._item(item_verdict, generated_at, started))
-            except Exception as exc:  # one bad item must not affect the others
+            except Exception as exc:  # сбой одного элемента не должен влиять на остальные
                 self._bump()
                 _log.error(
                     "pipeline.item_failure symbol=%s exc=%s trace=%s",
@@ -440,7 +442,7 @@ class Pipeline:
         if verdict.ok:
             return [self._run_task(verdict, task, generated_at, started) for task in self._tasks]
         reason = verdict.reason
-        assert reason is not None  # noqa: S101 # verdict invariant
+        assert reason is not None  # noqa: S101 # инвариант вердикта
         if reason is ReasonCode.DUPLICATE:
             return [self._replay(verdict, task, generated_at, started) for task in self._tasks]
         if reason is ReasonCode.WARMUP:
@@ -451,10 +453,10 @@ class Pipeline:
             self._no_signal(verdict, task, reason, generated_at, started) for task in self._tasks
         ]
 
-    # --- duplicate hook ---------------------------------------------------------------------
+    # --- хук дубликатов ---------------------------------------------------------------------
 
     def _is_duplicate(self, key: WindowKey) -> bool:
-        """Validator hook: duplicate iff every task's extended key is already stored."""
+        """Хук валидатора: дубликат тогда и только тогда, когда ключи всех задач уже в БД."""
         try:
             for task in self._tasks:
                 artifact = self._resolve(task).artifact
@@ -471,7 +473,7 @@ class Pipeline:
             _log.warning("pipeline.hook_failure component=is_duplicate")
             raise
 
-    # --- artifacts --------------------------------------------------------------------------
+    # --- артефакты --------------------------------------------------------------------------
 
     def _resolve(self, task: Task) -> _Resolved:
         with self._lock:
@@ -508,7 +510,7 @@ class Pipeline:
             return _Resolved(None, reason)
         return _Resolved(artifact, None, head)
 
-    # --- results ----------------------------------------------------------------------------
+    # --- результаты -------------------------------------------------------------------------
 
     def _latency_ms(self, started: float) -> float:
         return max(0.0, (time.monotonic() - started) * 1000.0)
@@ -522,7 +524,7 @@ class Pipeline:
         other = max(0.0, total - validate - features - predict - postprocess)
         return StageTimes(validate, features, predict, postprocess, other)
 
-    def _no_signal(  # noqa: PLR0913 # explicit result parameters
+    def _no_signal(  # noqa: PLR0913 # явные параметры результата
         self,
         verdict: WindowVerdict,
         task: Task,
@@ -534,7 +536,7 @@ class Pipeline:
         schema_hash: str | None = None,
         duplicate: bool = False,
     ) -> ItemOutcome:
-        """``NO_SIGNAL`` outcome; ``result`` is ``None`` when the identity is unreadable."""
+        """Исход ``NO_SIGNAL``; ``result`` равен ``None``, если идентификатор нечитаем."""
         key = verdict.key
         pid: str | None = None
         result: MsResult | None = None
@@ -581,7 +583,7 @@ class Pipeline:
             pid,
         )
 
-    def _run_task(  # noqa: PLR0911 # one fail-closed return per failure kind
+    def _run_task(  # noqa: PLR0911 # отдельный fail-closed возврат на каждый вид сбоя
         self, verdict: WindowVerdict, task: Task, generated_at: dt.datetime, started: float
     ) -> ItemOutcome:
         resolved = self._resolve(task)
@@ -593,7 +595,7 @@ class Pipeline:
         schema_hash = artifact.manifest.feature_schema.hash
         key = verdict.key
         window = verdict.window
-        if key is None or window is None:  # unreachable for ok verdicts; fail closed
+        if key is None or window is None:  # недостижимо для ok-вердиктов; fail-closed
             return self._no_signal(verdict, task, ReasonCode.MODEL_ERROR, generated_at, started)
         try:
             ikey = idempotency_key(key.symbol, key.timeframe, key.window_end_ts_ms, task, version)
@@ -637,7 +639,7 @@ class Pipeline:
                 ),
                 processing_id=pid,
             )
-        except Exception as exc:  # model / features / postprocess: fail closed, keep going
+        except Exception as exc:  # ошибка модели/признаков/постобработки: fail-closed
             self._bump()
             _log.error(
                 "pipeline.model_error task=%s symbol=%s window_end_ts_ms=%d exc=%s trace=%s",
@@ -676,7 +678,7 @@ class Pipeline:
             started=started,
         )
 
-    def _commit(  # noqa: PLR0913 # explicit storage parameters
+    def _commit(  # noqa: PLR0913 # явные параметры сохранения
         self,
         outcome: ItemOutcome,
         verdict: WindowVerdict,
@@ -686,14 +688,14 @@ class Pipeline:
         generated_at: dt.datetime,
         started: float,
     ) -> ItemOutcome:
-        """Persist a new result; the loser of a race returns the winner's stored result.
+        """Сохранить новый результат; проигравший в гонке возвращает результат победителя.
 
-        A result that cannot be made durable is never returned as ``OK``.
+        Результат, который не удалось надёжно записать на диск, никогда не возвращается как ``OK``.
         """
         result, key, pid = outcome.result, verdict.key, outcome.processing_id
-        assert result is not None  # noqa: S101 # callers guarantee a result
-        assert key is not None  # noqa: S101 # a result implies a readable key
-        assert pid is not None  # noqa: S101 # a result implies an id
+        assert result is not None  # noqa: S101 # вызывающий гарантирует наличие результата
+        assert key is not None  # noqa: S101 # наличие результата гарантирует читаемый ключ
+        assert pid is not None  # noqa: S101 # наличие результата гарантирует processing_id
         try:
             won = self._state.put_if_absent(
                 ikey,
@@ -709,7 +711,7 @@ class Pipeline:
             if won:
                 return outcome
             stored = self._state.get(ikey)
-            if stored is None:  # rows are never deleted: corruption, fail closed
+            if stored is None:  # строки не удаляются: повреждение данных, fail-closed
                 msg = "stored result vanished"
                 raise StateError(msg)
             return _replayed(stored, verdict, outcome.task)
@@ -730,7 +732,7 @@ class Pipeline:
                 model_version=model_version,
             )
 
-    def _state_fault(  # noqa: PLR0913 # explicit result parameters
+    def _state_fault(  # noqa: PLR0913 # явные параметры результата
         self,
         verdict: WindowVerdict,
         task: Task,
@@ -781,7 +783,7 @@ class Pipeline:
     def _replay(
         self, verdict: WindowVerdict, task: Task, generated_at: dt.datetime, started: float
     ) -> ItemOutcome:
-        """Validator said ``DUPLICATE``: return the stored result of this task."""
+        """Валидатор вернул ``DUPLICATE``: достать сохранённый результат для этой задачи."""
         key = verdict.key
         try:
             artifact = self._resolve(task).artifact
@@ -813,7 +815,7 @@ class Pipeline:
                 verdict, task, ReasonCode.DUPLICATE, generated_at, started, duplicate=True
             )
 
-    # --- model ------------------------------------------------------------------------------
+    # --- модель -----------------------------------------------------------------------------
 
     def _predict(
         self,
@@ -855,7 +857,7 @@ class Pipeline:
         row = row[order]
         names = [task.classes(code).name for code in codes]
         probabilities = {name: float(p) for name, p in zip(names, row, strict=True)}
-        best = int(np.argmax(row))  # first maximum = lowest class code
+        best = int(np.argmax(row))  # первый максимум = наименьший код класса
         label = task.classes(codes[best])
         return Prediction(
             task=task,
@@ -874,7 +876,7 @@ class Pipeline:
         window_end_ts_ms: int,
         timings: dict[str, float],
     ) -> Prediction:
-        """Calibrated, smoothed and confirmed decision of a trained direction model."""
+        """Откалиброванное, сглаженное и подтверждённое решение обученной модели направления."""
         out = head.predict_windows(
             np.ascontiguousarray(window[None]),
             np.array([window_end_ts_ms], dtype=np.int64),
@@ -902,7 +904,7 @@ class Pipeline:
         )
 
     def _safe(self, symbol: str | None) -> str:
-        """Log-safe symbol: allowed symbols only (capped), else a placeholder."""
+        """Безопасный для логов symbol: только разрешённые символы (с обрезкой), иначе заглушка."""
         if symbol is not None and (
             symbol in self._allowed or (ALL_SYMBOLS in self._allowed and is_log_safe_symbol(symbol))
         ):

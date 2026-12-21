@@ -1,4 +1,4 @@
-"""Static checks of the deployment files (no docker): non-root, healthcheck, outbox factory."""
+"""Статические проверки файлов деплоя (без Docker): non-root, healthcheck, фабрика outbox."""
 
 from __future__ import annotations
 
@@ -63,7 +63,7 @@ def test_train_image_is_cpu_only_and_locked() -> None:
 
 
 def test_train_image_runs_reproduce_part1_unprivileged() -> None:
-    assert "UV_NO_SYNC=1" in TRAIN  # `uv run` must not reach for the network at run time
+    assert "UV_NO_SYNC=1" in TRAIN  # `uv run` не должен ходить в сеть в рантайме
     assert re.search(r"^CMD \[.*reproduce-part1", TRAIN, re.MULTILINE)
     assert "make" in TRAIN
     users = re.findall(r"^USER (\S+)", TRAIN, re.MULTILINE)
@@ -103,10 +103,10 @@ def test_dependencies_install_from_hashed_requirements() -> None:
         assert "--hash=sha256:" in text
     packages = [ln for ln in requirements.splitlines() if re.match(r"^[A-Za-z0-9_.\-\[\]]+==", ln)]
     assert packages
-    assert all("\\" in ln for ln in packages)  # every pin is followed by hashes
+    assert all("\\" in ln for ln in packages)  # за каждым пином идут хеши
     assert not re.search(
         r"^(xgboost|catboost|torch)==", requirements, re.MULTILINE
-    )  # LightGBM only
+    )  # только LightGBM
     assert re.search(r"^lightgbm==", requirements, re.MULTILINE)
 
 
@@ -127,7 +127,7 @@ def test_project_wheel_is_built_by_a_hash_pinned_hatchling() -> None:
     )
     assert f"HATCHLING_VERSION := {pin.group(1)}" in (ROOT / "Makefile").read_text(encoding="utf-8")
     packages = [ln for ln in build.splitlines() if re.match(r"^[A-Za-z0-9_.\-]+==", ln)]
-    assert all(ln.endswith("\\") for ln in packages)  # every pin is followed by hashes
+    assert all(ln.endswith("\\") for ln in packages)  # за каждым пином идут хеши
     for dockerfile in (SERVICE_BUILDER, TRAIN):
         assert "--require-hashes --no-deps -r requirements-build.txt" in dockerfile
         assert "-m hatchling build -t wheel" in dockerfile
@@ -140,7 +140,7 @@ def test_train_profile_writes_only_to_its_output_directory() -> None:
     assert targets == {"/app/data/marketscreener-2026-10-v1", "/app/out"}
     assert "WORKDIR=/app/out" in train["command"]
     assert "${MS_TRAIN_OUT_HOST:-../build/train-out}:/app/out" in train["volumes"]
-    # the frozen split and the reference baked into the image stay read-only for the app user
+    # замороженный сплит и эталон в образе остаются read-only для пользователя app
     chowned = re.search(r"chown -R app:app ([^\n]+)", TRAIN)
     assert chowned
     assert "/app/manifests" not in chowned.group(1)
@@ -212,7 +212,7 @@ def test_api_workers_record_into_their_state_volume() -> None:
         assert f"{volume}:/app/state" in worker["volumes"]
         env = worker["environment"]
         assert env["MS_SOURCE"] == "api"
-        assert env["MS_SOURCE_RECORD_DIR"] == "/app/state/api-raw"  # inside the volume
+        assert env["MS_SOURCE_RECORD_DIR"] == "/app/state/api-raw"  # внутри тома
         assert env["MS_STATE_DB"] == "/app/state/ms.sqlite"
         assert worker["command"][-1] == "--loop"
         assert worker["stop_grace_period"] == "30s"
@@ -225,7 +225,7 @@ def test_api_workers_publish_the_status_port_on_loopback_only() -> None:
         assert worker["ports"] == ["127.0.0.1:8100:8100"], name
         env = worker["environment"]
         assert env["MS_STATUS_PORT"] == "8100"
-        assert env["MS_STATUS_HOST"] == "0.0.0.0"  # noqa: S104 # in the container; the host side is loopback
+        assert env["MS_STATUS_HOST"] == "0.0.0.0"  # noqa: S104 # в контейнере; хост — loopback
     assert SERVICES["api-worker-mock"]["environment"]["MS_STATUS_KIND"] == "mock"
     assert "MS_STATUS_KIND" not in SERVICES["api-worker"]["environment"]
     for name in ("service", "mock-receiver", "mock-api"):

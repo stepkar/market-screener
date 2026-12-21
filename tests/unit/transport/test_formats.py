@@ -1,4 +1,4 @@
-"""``mifi-signal.v0`` view: mapper, schema, publishers, examples; format never changes the key."""
+"""Формат ``mifi-signal.v0``: маппер, схема, публикаторы, примеры; ключ не зависит от формата."""
 
 from __future__ import annotations
 
@@ -66,7 +66,7 @@ def _abstained(result: MsResult) -> MsResult:
     return MsResult.model_validate(data)
 
 
-# --- mapper -----------------------------------------------------------------------------------
+# --- Маппер -----------------------------------------------------------------------------------
 
 
 def test_ok_golden_message() -> None:
@@ -138,7 +138,7 @@ def test_unknown_format_is_rejected() -> None:
         render_output(_golden()[0], "mifi-signal.v9")
 
 
-# --- schema -----------------------------------------------------------------------------------
+# --- Схема ------------------------------------------------------------------------------------
 
 
 def test_schema_accepts_mapper_output_and_declares_the_customer_fields() -> None:
@@ -186,7 +186,7 @@ def test_model_rejects_probabilities_with_wrong_keys_or_sum() -> None:
             MifiSignal.model_validate({**message, "state_probabilities": bad})
 
 
-# --- examples ---------------------------------------------------------------------------------
+# --- Примеры ----------------------------------------------------------------------------------
 
 
 def test_success_example_is_the_mapper_output() -> None:
@@ -210,7 +210,7 @@ def test_skip_and_error_examples_publish_nothing() -> None:
     assert error["http_response"] == {"envelope_reason": "SCHEMA_ERROR", "items": [], "results": []}
 
 
-# --- publishers -------------------------------------------------------------------------------
+# --- Публикаторы ------------------------------------------------------------------------------
 
 
 def test_file_publisher_writes_the_view_and_skips_no_signal(tmp_path: Path) -> None:

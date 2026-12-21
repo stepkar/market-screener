@@ -1,4 +1,4 @@
-"""Shared validation, grouping, run and matching helpers for direction metrics."""
+"""Общие хелперы валидации, группировки, серий и сопоставления для метрик направления."""
 
 from __future__ import annotations
 
@@ -18,12 +18,12 @@ MINUTES_PER_DAY = 1440
 
 
 def code_name(code: int) -> str:
-    """Name of a direction-state code."""
+    """Имя класса по коду состояния направления."""
     return CLASS_NAMES[CLASS_CODES.index(code)]
 
 
 def check_labels(name: str, values: object) -> np.ndarray:
-    """Validate a 1-D integer array with codes in {-1, 0, 1}."""
+    """Проверить одномерный целочисленный массив с кодами из {-1, 0, 1}."""
     arr = np.asarray(values)
     if arr.ndim != 1:
         raise ValueError(f"{name} must be 1-D, got ndim={arr.ndim}")
@@ -36,7 +36,7 @@ def check_labels(name: str, values: object) -> np.ndarray:
 
 
 def check_same_length(**arrays: np.ndarray) -> int:
-    """Return the common length or raise ``ValueError``."""
+    """Вернуть общую длину массивов или выбросить ``ValueError``."""
     lengths = {k: len(v) for k, v in arrays.items()}
     if len(set(lengths.values())) > 1:
         raise ValueError(f"length mismatch: {lengths}")
@@ -44,7 +44,7 @@ def check_same_length(**arrays: np.ndarray) -> int:
 
 
 def check_proba(proba: object, n: int) -> np.ndarray:
-    """Validate an ``(n, 3)`` probability matrix."""
+    """Проверить матрицу вероятностей формы ``(n, 3)``."""
     arr = np.asarray(proba, dtype=np.float64)
     if arr.shape != (n, len(CLASS_CODES)):
         raise ValueError(f"proba must have shape ({n}, 3), got {arr.shape}")
@@ -56,21 +56,21 @@ def check_proba(proba: object, n: int) -> np.ndarray:
 
 
 def check_minutes(minutes_per_bar: int) -> int:
-    """Validate bar size in minutes."""
+    """Проверить размер бара в минутах."""
     if minutes_per_bar < 1:
         raise ValueError("minutes_per_bar must be >= 1")
     return minutes_per_bar
 
 
 def check_tol(tol: int) -> int:
-    """Validate a non-negative tolerance in bars."""
+    """Проверить неотрицательный допуск в барах."""
     if tol < 0:
         raise ValueError("tol must be >= 0")
     return tol
 
 
 def group_ids(groups: object | None, n: int) -> np.ndarray:
-    """Map ``groups`` to block numbers 0..g-1; each id must be one contiguous block."""
+    """Преобразовать ``groups`` в номера блоков 0..g-1; каждый id — один связный блок."""
     if groups is None:
         return np.zeros(n, dtype=np.int64)
     arr = np.asarray(groups)
@@ -86,7 +86,7 @@ def group_ids(groups: object | None, n: int) -> np.ndarray:
 
 
 def group_bounds(gid: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Per index: first index of its group and exclusive end index of its group."""
+    """Для каждого индекса вернуть начало его группы и исключающий конец."""
     n = len(gid)
     if n == 0:
         empty = np.zeros(0, dtype=np.int64)
@@ -98,14 +98,14 @@ def group_bounds(gid: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 
 
 def bars_per_day(minutes_per_bar: int) -> float:
-    """Number of bars in one day."""
+    """Число баров в сутках."""
     return MINUTES_PER_DAY / check_minutes(minutes_per_bar)
 
 
 def runs(y: np.ndarray, gid: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """Maximal runs within groups: ``(start, end_exclusive, value, censored)``.
+    """Максимальные серии внутри групп: ``(start, end_exclusive, value, censored)``.
 
-    A run is censored when it touches the start or the end of its group.
+    Серия считается цензурированной, если касается начала или конца своей группы.
     """
     n = len(y)
     if n == 0:
@@ -120,7 +120,7 @@ def runs(y: np.ndarray, gid: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.nda
 
 
 def switch_indices(y: np.ndarray, gid: np.ndarray) -> np.ndarray:
-    """Indices ``i`` with ``y[i] != y[i-1]`` and ``i-1`` in the same group."""
+    """Индексы ``i``, где ``y[i] != y[i-1]`` и ``i-1`` лежит в той же группе."""
     if len(y) < 2:  # noqa: PLR2004
         return np.zeros(0, dtype=np.int64)
     mask = (y[1:] != y[:-1]) & (gid[1:] == gid[:-1])
@@ -128,7 +128,7 @@ def switch_indices(y: np.ndarray, gid: np.ndarray) -> np.ndarray:
 
 
 def onset_indices(y: np.ndarray, gid: np.ndarray, state: int) -> np.ndarray:
-    """Indices where ``state`` starts inside a group (group-start runs are censored)."""
+    """Индексы начала ``state`` внутри группы (серии от начала группы цензурированы)."""
     if len(y) < 2:  # noqa: PLR2004
         return np.zeros(0, dtype=np.int64)
     mask = (y[1:] == state) & (y[:-1] != state) & (gid[1:] == gid[:-1])
@@ -143,12 +143,12 @@ def match_switches(  # noqa: PLR0913, PLR0917
     gid: np.ndarray,
     tol: int,
 ) -> np.ndarray:
-    """One-to-one greedy matching of predicted to true switches.
+    """Жадное сопоставление «один к одному» предсказанных и истинных переключений.
 
-    Predicted switches are visited in time order; each takes the unmatched true
-    switch of the same group and destination with ``|i_pred - i_true| <= tol``
-    and the smallest distance (tie -> earlier true). Returns, per predicted
-    switch, the position in ``true_idx`` of its match or ``-1``.
+    Предсказанные переключения проходятся по порядку времени; каждое берёт свободное
+    истинное переключение в той же группе и в тот же класс с ``|i_pred - i_true| <= tol``
+    и минимальной дистанцией (при равенстве — более раннее истинное). Возвращает для
+    каждого предсказанного переключения позицию в ``true_idx`` или ``-1``.
     """
     check_tol(tol)
     result = np.full(len(pred_idx), -1, dtype=np.int64)
@@ -181,10 +181,10 @@ def match_onsets(
     tol: int,
     horizon: int,
 ) -> np.ndarray:
-    """Match true onsets to the earliest unmatched predicted onset in their window.
+    """Сопоставить истинные начала серий с самым ранним свободным предсказанием в окне.
 
-    Window for true onset ``i`` is ``[i - tol, i + 2*horizon]`` clipped to the
-    group of ``i``. Returns, per true onset, the matched predicted index or ``-1``.
+    Окно для истинного начала ``i`` — ``[i - tol, i + 2*horizon]``, обрезанное по
+    границам группы ``i``. Возвращает сопоставленный предсказанный индекс или ``-1``.
     """
     check_tol(tol)
     gstart, gend = group_bounds(gid)
@@ -207,7 +207,7 @@ def match_onsets(
 def dist_stats(
     values: Sequence[float] | np.ndarray,
 ) -> tuple[float | None, float | None, float | None]:
-    """``(median, p90, mean)`` with linear percentiles; ``None`` triple if empty."""
+    """``(median, p90, mean)`` с линейными перцентилями; тройка ``None``, если пусто."""
     arr = np.asarray(values, dtype=np.float64)
     if arr.size == 0:
         return None, None, None
@@ -219,5 +219,5 @@ def dist_stats(
 
 
 def scale(value: float | None, factor: int) -> float | None:
-    """Multiply an optional value."""
+    """Умножить опциональное значение на коэффициент."""
     return None if value is None else value * factor

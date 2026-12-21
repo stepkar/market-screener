@@ -1,22 +1,21 @@
-"""XGBoost direction model: ``hist`` trees, ``multi:softprob`` over ``-1/0/1``, deterministic.
+"""Модель направления на XGBoost: ``hist``, ``multi:softprob`` по ``-1/0/1``, детерминированная.
 
-The same contract as ``LgbmDirection`` (``gbm.py``), so the model zoo compares learners and
-nothing else:
+Тот же контракт, что у ``LgbmDirection`` (``gbm.py``), чтобы model zoo сравнивал только алгоритмы:
 
-* **Parameters** come from ``ModelSpec.params`` with the same names for the shared knobs
-  (``seed``, ``num_threads``, ``n_estimators``, ``early_stopping_rounds``); a key outside the
-  supported set is a ``ConfigError``. ``tree_method=hist``, ``objective=multi:softprob``,
-  ``num_class=3`` and ``eval_metric=mlogloss`` are fixed.
-* **Class weights** ``n / (K * n_c)`` of the labels given to ``fit`` weigh the train rows AND the
-  eval rows, as in LightGBM.
-* **Early stopping** looks at the one ``eval_set``; only the best iteration is kept, and the
-  in-memory booster is rebuilt from the saved bytes.
-* **Persistence** is XGBoost's JSON (``model.xgb.json``): data, not code. XGBoost's own loader
-  aborts the process on an empty buffer and hangs on a truncated UBJSON, so ``from_bytes`` first
-  parses the text as JSON itself and checks its structure (feature names, objective, class
-  count); only then XGBoost loads it, and a probe prediction must come out right.
-  Hashes are comparable only on the same platform and XGBoost build and the same ``num_threads``.
-* ``predict_proba`` refuses non-finite input.
+* **Параметры** берутся из ``ModelSpec.params`` под общими именами (``seed``, ``num_threads``,
+  ``n_estimators``, ``early_stopping_rounds``); неподдерживаемый ключ даёт ``ConfigError``.
+  ``tree_method=hist``, ``objective=multi:softprob``, ``num_class=3`` и ``eval_metric=mlogloss``
+  зафиксированы.
+* **Веса классов** ``n / (K * n_c)`` по меткам из ``fit`` взвешивают строки и train, и eval,
+  как в LightGBM.
+* **Ранняя остановка** смотрит только на один ``eval_set``; остаётся лучшая итерация, а бустер в
+  памяти пересобирается из сохранённых байтов.
+* **Сериализация** — JSON-формат XGBoost (``model.xgb.json``): данные, не код. Нативный загрузчик
+  XGBoost роняет процесс на пустом буфере и зависает на обрезанном UBJSON, поэтому ``from_bytes``
+  сначала сам парсит текст как JSON и проверяет структуру (имена признаков, objective, число
+  классов); только потом файл отдаётся XGBoost, после чего проверяется пробное предсказание.
+  Хэши сопоставимы только на той же платформе, сборке XGBoost и при том же ``num_threads``.
+* ``predict_proba`` отклоняет нечисловые (``NaN``/``inf``) входы.
 """
 
 from __future__ import annotations
@@ -128,14 +127,14 @@ def _matrix(x: npt.NDArray[np.float32], names: tuple[str, ...], **kwargs: object
 
 
 def _require_brace(data: bytes) -> None:
-    """The document must start with ``{`` at byte 0 (no whitespace, no BOM)."""
+    """Документ обязан начинаться с ``{`` в нулевом байте (без пробелов и BOM)."""
     if data[:1] != b"{":
         msg = f"{XGB_MODEL_FILE}: not a JSON object (must start with '{{')"
         raise ArtifactError(msg)
 
 
 def _check_document(data: bytes, names: tuple[str, ...]) -> None:
-    """Strict JSON parse and structure check, before XGBoost sees the bytes."""
+    """Строгий парсинг JSON и проверка структуры до передачи байтов в XGBoost."""
     _require_brace(data)
     try:
         raw: object = json.loads(data.decode("utf-8"))
@@ -165,7 +164,7 @@ def _check_document(data: bytes, names: tuple[str, ...]) -> None:
 
 
 def _booster_of(data: bytes, names: tuple[str, ...], threads: int) -> xgb.Booster:
-    """The booster XGBoost parses from ``data``, checked against the expected shape."""
+    """Бустер, разобранный XGBoost из ``data`` и проверенный на ожидаемую структуру."""
     _check_document(data, names)
     booster = xgb.Booster()
     try:
@@ -190,7 +189,7 @@ def _booster_of(data: bytes, names: tuple[str, ...], threads: int) -> xgb.Booste
 
 
 class XgbDirection:
-    """XGBoost multiclass over the direction classes ``(-1, 0, 1)``; satisfies ``Model``."""
+    """Мультиклассовый XGBoost по классам направления ``(-1, 0, 1)``; реализует ``Model``."""
 
     def __init__(self, params: Mapping[str, JsonValue], feature_names: Sequence[str]) -> None:
         self._params: _Params | None = _resolve_params(params)
@@ -202,32 +201,32 @@ class XgbDirection:
         self.class_weights_: dict[int, float] = {}
 
     MODEL_FORMAT: Final = (XGB_FORMAT, XGB_MODEL_FILE, "xgb-direction", "xgboost")
-    """``(model_format, model_file, default model name, training_env key)`` for the exporter."""
+    """``(model_format, model_file, имя модели по умолчанию, ключ training_env)`` для экспорта."""
 
     @property
     def task(self) -> Task:
-        """Task this model serves."""
+        """Задача, которую решает модель."""
         return Task.DIRECTION_STATE
 
     @property
     def classes_(self) -> tuple[int, ...]:
-        """Class codes, in the column order of ``predict_proba``."""
+        """Коды классов в порядке столбцов ``predict_proba``."""
         return CLASSES
 
     @property
     def feature_names_(self) -> tuple[str, ...]:
-        """Feature names, in the column order of ``X``."""
+        """Имена признаков в порядке столбцов ``X``."""
         return self._names
 
     def fit(
         self,
-        X: npt.NDArray[np.float32],  # noqa: N803  # sklearn convention
+        X: npt.NDArray[np.float32],  # noqa: N803  # соглашение sklearn
         y: npt.NDArray[np.int8],
         *,
         eval_set: tuple[npt.NDArray[np.float32], npt.NDArray[np.int8]] | None = None,
         sample_weight: npt.NDArray[np.float64] | None = None,
     ) -> Self:
-        """Train on ``(X, y)``; ``eval_set`` is the only data early stopping may look at."""
+        """Обучить на ``(X, y)``; ранняя остановка видит только ``eval_set``."""
         if self._params is None:
             msg = "a model restored from bytes has no training parameters and cannot be refitted"
             raise ConfigError(msg)
@@ -276,7 +275,7 @@ class XgbDirection:
         return self
 
     def _adopt(self, data: bytes) -> None:
-        """Make ``data`` the model: the booster is rebuilt from it."""
+        """Принять ``data`` как текущую модель, пересобрав бустер из этих байтов."""
         booster = _booster_of(data, self._names, self._threads)
         self._booster, self._data = booster, data
         self.best_iteration_ = booster.num_boosted_rounds()
@@ -287,8 +286,8 @@ class XgbDirection:
             raise RuntimeError(msg)
         return self._booster, self._data
 
-    def predict_proba(self, X: npt.NDArray[np.float32]) -> npt.NDArray[np.float32]:  # noqa: N803  # sklearn convention
-        """Class probabilities ``(n, 3)`` float32; ``X`` must be finite float32 ``(n, F)``."""
+    def predict_proba(self, X: npt.NDArray[np.float32]) -> npt.NDArray[np.float32]:  # noqa: N803  # соглашение sklearn
+        """Вероятности классов ``(n, 3)`` float32; ``X`` — конечный float32 ``(n, F)``."""
         booster, _ = self._fitted()
         x = check_features(X, len(self._names), name="X", error=ValueError)
         if x.shape[0] == 0:
@@ -297,15 +296,15 @@ class XgbDirection:
         return np.ascontiguousarray(raw.reshape(-1, _N_CLASSES), dtype=np.float32)
 
     def to_bytes(self) -> bytes:
-        """The XGBoost JSON model of the best iteration."""
+        """JSON-модель XGBoost на лучшей итерации."""
         return self._fitted()[1]
 
     def model_sha256(self) -> str:
-        """sha256 of ``to_bytes()``: the model hash."""
+        """sha256 от ``to_bytes()``: хэш модели."""
         return hashlib.sha256(self.to_bytes()).hexdigest()
 
     def params_summary(self) -> dict[str, JsonValue]:
-        """JSON-compatible description of the model for the manifest."""
+        """JSON-совместимое описание модели для манифеста."""
         summary: dict[str, JsonValue] = {
             "kind": "xgboost",
             "n_features": len(self._names),
@@ -321,7 +320,7 @@ class XgbDirection:
         return summary
 
     def save(self, path: Path) -> None:
-        """Write ``model.xgb.json`` into the directory ``path`` (created if missing)."""
+        """Записать ``model.xgb.json`` в директорию ``path`` (создаётся при необходимости)."""
         data = self.to_bytes()
         path.mkdir(parents=True, exist_ok=True)
         (path / XGB_MODEL_FILE).write_bytes(data)
@@ -334,7 +333,7 @@ class XgbDirection:
         *,
         num_threads: int = 1,
     ) -> Self:
-        """Parse an XGBoost JSON model; ``feature_names`` (if given) must equal the model's."""
+        """Разобрать JSON-модель XGBoost; ``feature_names`` (если заданы) должны совпадать."""
         _require_brace(data)
         if feature_names is None:
             try:
@@ -363,7 +362,7 @@ class XgbDirection:
 
     @classmethod
     def load(cls, path: Path) -> Self:
-        """Read ``model.xgb.json`` from the directory ``path``."""
+        """Прочитать ``model.xgb.json`` из директории ``path``."""
         try:
             data = (path / XGB_MODEL_FILE).read_bytes()
         except OSError as exc:

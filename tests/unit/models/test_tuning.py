@@ -1,4 +1,4 @@
-"""Calibrator and post-processing fitted on val: disjoint pieces, no test, cross-fitted estimate."""
+"""Подбор калибратора и постобработки на val: непересекающиеся части, без test, кросс-оценка."""
 
 from __future__ import annotations
 
@@ -73,7 +73,7 @@ def _report(fit: HeadFit) -> str:
     return json.dumps(fit.report, sort_keys=True)
 
 
-# --------------------------------------------------------------------------- the pieces of val
+# --------------------------------------------------------------------------- части val
 
 
 def test_val_pieces_are_disjoint_ordered_in_time_and_inside_val(
@@ -84,16 +84,16 @@ def test_val_pieces_are_disjoint_ordered_in_time_and_inside_val(
     ts, available = matrix.timestamps, matrix.available_ts
     pieces = {"calib": parts.calib, "a": parts.tune_a, "b": parts.tune_b}
     everyone = np.concatenate(list(pieces.values()))
-    assert len(np.unique(everyone)) == len(everyone)  # no row in two pieces
-    assert split.parts["val"].mask[everyone].all()  # every row is a val example ...
-    assert not split.parts["test"].mask[everyone].any()  # ... and none is a test or train row
+    assert len(np.unique(everyone)) == len(everyone)  # строки не пересекаются
+    assert split.parts["val"].mask[everyone].all()  # все строки из val...
+    assert not split.parts["test"].mask[everyone].any()  # ...и ни одной из test или train
     assert not split.parts["train"].mask[everyone].any()
     assert ts[parts.calib].max() < parts.calib_cut_ms <= ts[parts.tune_a].min()
     assert ts[parts.tune_a].max() < parts.fold_cut_ms <= ts[parts.tune_b].min()
     embargo = split.embargo_ms
-    assert ts[parts.tune_a].min() >= parts.calib_cut_ms + embargo  # embargo after the cut
+    assert ts[parts.tune_a].min() >= parts.calib_cut_ms + embargo  # эмбарго после отсечки
     assert ts[parts.tune_b].min() >= parts.fold_cut_ms + embargo
-    # purge: no label of an earlier piece becomes known after the cut that ends it
+    # purge: ни одна метка ранней части не становится известной после её границы
     assert available[parts.calib].max() <= parts.calib_cut_ms
     assert available[parts.tune_a].max() <= parts.fold_cut_ms
     for part in pieces.values():
@@ -114,7 +114,7 @@ def test_the_calibration_cut_is_a_utc_midnight_when_val_spans_days() -> None:
     assert parts.calib_cut_ms % day == 0
     assert (
         parts.calib_cut_ms == base + day
-    )  # 0.4 of three days is 1.2 days -> the midnight at 1.0 day
+    )  # 0.4 от трёх дней — 1.2 дня, ближайшая полночь в 1.0 день
     assert stamps[parts.tune_a].min() >= parts.calib_cut_ms + split.embargo_ms
 
 
@@ -124,7 +124,7 @@ def test_the_calibration_cut_stays_exact_when_no_midnight_is_near(
     parts = split_val(direction_matrix, direction_split)
     assert parts.calib_cut_ms % 86_400_000 != 0
     assert parts.calib_cut_ms % MINUTE == 0
-    assert len(parts.calib) > 500  # about the 40 % of val that was asked for
+    assert len(parts.calib) > 500  # примерно запрошенные 40% от val
 
 
 def _keys(stamps: Array) -> Any:
@@ -188,7 +188,7 @@ def test_rows_outside_the_val_calendar_are_a_leak_error(
     val = direction_split.parts["val"]
     mask = val.mask.copy()
     test_rows = np.flatnonzero(direction_split.parts["test"].mask)
-    mask[test_rows[:3]] = True  # test rows slipped under the val mask
+    mask[test_rows[:3]] = True  # строки test пролезли под маску val
     bad = dataclasses.replace(
         direction_split, parts={**direction_split.parts, "val": dataclasses.replace(val, mask=mask)}
     )
@@ -204,11 +204,11 @@ def test_rows_outside_the_val_calendar_are_a_leak_error(
         )
 
 
-# --------------------------------------------------------------------------- no test, no train
+# --------------------------------------------------------------------------- без test и train
 
 
 def _replace(matrix: DirectionMatrix, rows: Array, *, shift: int = 0) -> DirectionMatrix:
-    """A copy whose rows ``rows`` are garbage: NaN features, flipped labels, other times."""
+    """Копия матрицы с мусором в строках ``rows``: NaN-фичи, инверсия меток, сдвиг времени."""
     keys = matrix.keys.copy()
     keys.loc[rows, "label"] = (-keys.loc[rows, "label"].to_numpy()).astype(np.int8)
     keys.loc[rows, "timestamp"] = keys.loc[rows, "timestamp"].to_numpy() + shift
@@ -225,9 +225,9 @@ def test_substituting_test_rows_changes_nothing(
     feature_config: FeatureSetConfig,
     fit: HeadFit,
 ) -> None:
-    """Test labels, features and times are replaced; the parameters and the report are identical.
+    """Метки, фичи и время test подменены; параметры и отчёт полностью совпадают.
 
-    The replaced features are NaN: any prediction made on a test row would raise.
+    Подменённые фичи — NaN: любая попытка предсказать на строке test упадёт.
     """
     test_rows = np.flatnonzero(direction_split.parts["test"].mask)
     assert len(test_rows) > 1000
@@ -245,7 +245,7 @@ def test_substituting_train_rows_changes_nothing(
     feature_config: FeatureSetConfig,
     fit: HeadFit,
 ) -> None:
-    """Neither labels nor features of train rows reach the calibrator or the thresholds."""
+    """Ни метки, ни фичи train не доходят до калибратора или порогов."""
     train_rows = np.flatnonzero(direction_split.parts["train"].mask)
     other = fit_head(
         _replace(direction_matrix, train_rows),
@@ -265,8 +265,8 @@ def test_only_each_pieces_own_labels_decide(
     model: LogRegDirection,
     feature_config: FeatureSetConfig,
 ) -> None:
-    """Tune labels cannot move the calibrator; calib labels cannot move the post-processing
-    (given the same calibrator)."""
+    """Метки tune не влияют на калибратор; метки calib не влияют на постобработку
+    (при фиксированном калибраторе)."""
     matrix = direction_matrix
     base = fit_head(matrix, direction_split, model, feature_config, horizon=HORIZON, **GRID)
     parts = split_val(matrix, direction_split)
@@ -283,7 +283,7 @@ def test_only_each_pieces_own_labels_decide(
         _section(base, "calibration")["log_loss_before"]
         == (_section(flipped_tune, "calibration")["log_loss_before"])
     )
-    # the calibrator is an INPUT of the tuning, so compare with the same (identity) calibrator
+    # калибратор — вход тюнинга, поэтому сравниваем с одним и тем же (identity) калибратором
     plain = fit_head(
         matrix, direction_split, model, feature_config, horizon=HORIZON, method="identity", **GRID
     )
@@ -307,7 +307,7 @@ def _replace_labels(matrix: DirectionMatrix, rows: Array) -> DirectionMatrix:
     return DirectionMatrix(keys=keys, X=matrix.X, feature_names=matrix.feature_names)
 
 
-# --------------------------------------------------------------------------- the fit itself
+# --------------------------------------------------------------------------- сам подбор
 
 
 def test_the_fit_is_deterministic(
@@ -346,7 +346,7 @@ def test_the_postprocess_estimate_is_cross_fitted(fit: HeadFit) -> None:
         ("tune_b", "tune_a"),
     ]
     scored = sum(f["heldout"]["n"] for f in folds)
-    assert scored == post["in_sample"]["n"] == parts["rows_scored"]  # each row held out once
+    assert scored == post["in_sample"]["n"] == parts["rows_scored"]  # каждая строка в holdout раз
     held = post["heldout_mean"]
     assert held["macro_f1"] == pytest.approx(np.mean([f["heldout"]["macro_f1"] for f in folds]))
     assert held["raw_macro_f1"] == pytest.approx(
@@ -397,7 +397,7 @@ def test_a_ratio_cap_smooths_and_an_absolute_cap_of_zero_is_reported(
         max_false_per_1000=1e9,
         **GRID,
     )
-    # with no effective cap the best macro-F1 over the grid is at least the raw one
+    # без жёсткого ограничения лучший macro-F1 по сетке не ниже сырого
     lpost: Any = loose.report["postprocess"]
     assert lpost["constraint_met"]
     assert lpost["in_sample"]["macro_f1"] >= lpost["in_sample_raw"]["macro_f1"] - 1e-12
@@ -412,12 +412,12 @@ def test_selection_rule_by_hand() -> None:
         smooth: _Score(0.48, 4.0, 1000),
         sharp: _Score(0.40, 1.0, 1000),
     }
-    assert _select(table, 5.0) == (smooth, True)  # best F1 among those under the cap
+    assert _select(table, 5.0) == (smooth, True)  # лучший F1 среди уложившихся в лимит
     assert _select(table, 1.0) == (sharp, True)
     assert _select(table, 20.0) == (raw, True)
-    assert _select(table, 0.5) == (sharp, False)  # nobody meets it: the fewest false switches
+    assert _select(table, 0.5) == (sharp, False)  # никто не уложился: минимум ложных переключений
     tie = {smooth: _Score(0.48, 4.0, 1), _Candidate("ema", 3, 0.0, 1): _Score(0.48, 4.0, 1)}
-    assert _select(tie, 5.0)[0].k == 3  # equal score: the smaller window
+    assert _select(tie, 5.0)[0].k == 3  # при равенстве берём меньшее окно
 
 
 def test_a_wrong_horizon_or_cap_is_refused(
@@ -452,7 +452,7 @@ def test_isotonic_method_is_selectable(
     assert 0.0 <= calibration["argmax_changed_share"] <= 1.0
 
 
-# --------------------------------------------------------------------------- end to end
+# --------------------------------------------------------------------------- сквозной тест
 
 
 def test_the_fit_goes_into_an_artifact_and_the_loaded_head_decides_like_the_fitted_one(  # noqa: PLR0913, PLR0917
@@ -490,7 +490,7 @@ def test_the_fit_goes_into_an_artifact_and_the_loaded_head_decides_like_the_fitt
     assert isinstance(fit.report["parts"], dict)
 
 
-# --------------------------------------------------------------------------- order, rows, caps
+# ------------------------------------------------------------------------- порядок, строки, лимиты
 
 
 def test_the_result_does_not_depend_on_the_row_order_of_the_matrix(
@@ -500,7 +500,7 @@ def test_the_result_does_not_depend_on_the_row_order_of_the_matrix(
     feature_config: FeatureSetConfig,
     fit: HeadFit,
 ) -> None:
-    """Switch metrics read neighbouring rows as neighbouring minutes: the order is fixed inside."""
+    """Метрики переключений считают соседние строки соседними минутами: порядок чинится внутри."""
     perm = np.random.default_rng(9).permutation(len(direction_matrix))
     shuffled = direction_matrix.take(perm)
     split = dataclasses.replace(
@@ -519,16 +519,16 @@ def test_the_result_does_not_depend_on_the_row_order_of_the_matrix(
 def test_the_scored_rows_are_those_with_all_positions_for_every_candidate(
     direction_matrix: DirectionMatrix, direction_split: SplitResult, fit: HeadFit
 ) -> None:
-    """Warm-up rows (a segment's first k_max-1 sample rows) are out for every k alike."""
+    """Строки разогрева (первые k_max-1 строк сегмента) исключаются одинаково для всех k."""
     parts = split_val(direction_matrix, direction_split)
     tune = np.concatenate([parts.tune_a, parts.tune_b])
     k_max = max(GRID["ks"])
     symbols = direction_matrix.keys["symbol"].astype(str).to_numpy()
     index, complete = position_index(symbols, direction_matrix.timestamps, k_max)
     assert int(complete[tune].sum()) == _section(fit, "parts")["rows_scored"]
-    assert not complete[tune].all()  # some tune rows are warm-up rows and were left out
+    assert not complete[tune].all()  # часть строк tune — разогрев, они отброшены
     post = _section(fit, "postprocess")
-    assert post["in_sample"]["n"] == post["in_sample_raw"]["n"]  # raw and tuned: the same rows
+    assert post["in_sample"]["n"] == post["in_sample_raw"]["n"]  # сырой и тюнинг на тех же строках
     assert _section(fit, "parts")["k_max"] == k_max
     assert index.shape == (len(direction_matrix), k_max)
 
@@ -553,7 +553,7 @@ def test_an_infeasible_cap_is_reported_not_hidden(
     post = _section(result, "postprocess")
     assert post["constraint_met"] is False
     assert post["false_cap_per_1000"] == 0.0
-    assert post["in_sample"]["false_per_1000"] > 0.0  # the raw predictions switch falsely
+    assert post["in_sample"]["false_per_1000"] > 0.0  # сырые прогнозы дают ложные переключения
     assert result.postprocessor.to_json() == {
         "smoothing": "none",
         "k": 1,

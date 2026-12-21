@@ -1,4 +1,4 @@
-"""Calibrators: fit, argmax and normalisation, exact JSON round trip, strict loader, batch."""
+"""Калибраторы: обучение, argmax и нормировка, точный JSON roundtrip, строгий загрузчик, батчи."""
 
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ def _softmax(z: Array) -> Array:
 
 
 def _overconfident(n: int = 4000, seed: int = 0, true_t: float = 2.0) -> tuple[Array, Array]:
-    """Probabilities that are too sharp by the factor ``true_t``, and labels from the truth."""
+    """Вероятности, заострённые в ``true_t`` раз, и метки из истинного распределения."""
     rng = np.random.default_rng(seed)
     logits = rng.normal(scale=2.0, size=(n, 3))
     truth = _softmax(logits)
@@ -46,7 +46,7 @@ def test_temperature_recovers_the_known_temperature_and_lowers_the_log_loss() ->
     proba, y = _overconfident()
     calibrator, report = fit_calibrator(proba, y, "temperature")
     assert isinstance(calibrator, TemperatureCalibrator)
-    assert calibrator.temperature == pytest.approx(2.0, abs=0.25)  # the model was 2x too sharp
+    assert calibrator.temperature == pytest.approx(2.0, abs=0.25)  # модель была в 2 раза резче
     assert report.improved
     assert report.log_loss_after < report.log_loss_before
     assert report.log_loss_after == pytest.approx(log_loss_of(calibrator.apply(proba), y))
@@ -65,9 +65,9 @@ def test_the_fit_is_deterministic() -> None:
 
 def test_temperature_keeps_the_argmax_the_order_and_the_normalisation() -> None:
     rng = np.random.default_rng(1)
-    raw = rng.dirichlet([0.2, 0.2, 0.2], size=5000)  # many rows are close to a corner
-    raw[:50] = [1.0, 0.0, 0.0]  # exact zeros are floored, not -inf
-    raw[50:100] = [0.0, 0.5, 0.5]  # an exact tie stays a tie (lowest code wins)
+    raw = rng.dirichlet([0.2, 0.2, 0.2], size=5000)  # много строк близко к углам симплекса
+    raw[:50] = [1.0, 0.0, 0.0]  # точные нули ограничиваются снизу, без -inf
+    raw[50:100] = [0.0, 0.5, 0.5]  # равенство сохраняется (побеждает меньший код)
     for t in (0.2, 0.7, 1.0, 1.6, 9.0):
         out = TemperatureCalibrator(t).apply(raw)
         assert np.isfinite(out).all()
@@ -101,17 +101,17 @@ def test_isotonic_never_leaves_its_fitting_rows_worse_and_keeps_the_rows_normali
     assert (out > 0.0).all()
     assert 0.0 <= report.argmax_changed_share <= 1.0
     for xs, ys in zip(calibrator.x, calibrator.y, strict=True):
-        assert (np.diff(xs) > 0.0).all()  # strictly increasing knots
-        assert (np.diff(ys) >= 0.0).all()  # monotone curve
-        assert len(xs) <= 100  # equal-count bins bound the JSON
+        assert (np.diff(xs) > 0.0).all()  # строго возрастающие узлы
+        assert (np.diff(ys) >= 0.0).all()  # монотонная кривая
+        assert len(xs) <= 100  # равные по числу бины ограничивают размер JSON
 
 
 def test_no_improvement_is_reported_with_the_reason_and_the_identity_is_returned() -> None:
-    """Constant predictions whose log-loss slope in 1/T is zero, with shifted class priors.
+    """Константные прогнозы с нулевым наклоном log-loss по 1/T и сдвинутыми априорами классов.
 
-    For constant p the slope at T = 1 vanishes when the share of the top class equals its
-    probability; the other two shares may differ. Scaling then cannot help, and the report must
-    say that class priors are the reason.
+    Для константного p наклон в T = 1 обнуляется, когда доля верхнего класса равна его
+    вероятности, а остальные две доли отличаются. Масштабирование здесь не поможет, и отчёт
+    должен указать, что причина — в априорах классов.
     """
     n = 600
     proba = np.tile([0.5, 0.25, 0.25], (n, 1))
@@ -234,17 +234,17 @@ def test_identity_report_and_json() -> None:
 
 
 def test_isotonic_can_change_the_argmax_and_says_so() -> None:
-    """Constant predictions, skewed labels: the per-class curves flip the top class."""
+    """Константные прогнозы и перекошенные метки: поклассовые кривые меняют верхний класс."""
     n = 400
     proba = np.tile([0.5, 0.3, 0.2], (n, 1))
     y = np.concatenate([np.full(160, -1), np.full(200, 0), np.full(40, 1)]).astype(np.int8)
     calibrator, report = fit_calibrator(proba, y, "isotonic")
     assert isinstance(calibrator, IsotonicCalibrator)
     assert report.improved
-    assert report.argmax_changed_share == 1.0  # raw argmax is SELL_HOLD, calibrated is NEUTRAL
+    assert report.argmax_changed_share == 1.0  # сырой argmax — SELL_HOLD, после — NEUTRAL
     assert np.argmax(calibrator.apply(proba[:1]), axis=1).tolist() == [1]
     temperature, t_report = fit_calibrator(proba, y, "temperature")
-    assert t_report.argmax_changed_share == 0.0  # temperature cannot do that
+    assert t_report.argmax_changed_share == 0.0  # температура менять argmax не умеет
     assert np.argmax(temperature.apply(proba[:1]), axis=1).tolist() == [0]
 
 
@@ -256,7 +256,7 @@ def test_rows_with_no_mass_are_refused() -> None:
 
 
 def _flattened(n: int = 6000, seed: int = 1) -> tuple[Array, Array]:
-    """Scores pulled towards uniform, as class weights do; labels ~70% NEUTRAL."""
+    """Скоры сдвинуты к равномерному, как с весами классов; меток NEUTRAL ~70%."""
     rng = np.random.default_rng(seed)
     y = rng.choice(CLASS_CODES, size=n, p=[0.15, 0.7, 0.15]).astype(np.int8)
     logits = rng.normal(scale=0.5, size=(n, 3))

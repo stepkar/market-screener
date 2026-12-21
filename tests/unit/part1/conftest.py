@@ -1,9 +1,9 @@
-"""One from-scratch run of the part-1 chain on fixtures, shared by the part-1 tests.
+"""Единый полный прогон цепочки части 1 на фикстурах, общий для тестов part1.
 
-``reproduce part1 --fixtures`` runs in a session temp directory: dataset manifest, audit, clean,
-labels, features, split freeze and check, train, val and final evaluation, activation, infer and
-the in-process e2e. Tests read its outputs and must not change them; anything they write goes to
-their own ``tmp_path``.
+Команда ``reproduce part1 --fixtures`` запускается во временном каталоге сессии: манифест
+датасета, аудит, очистка, разметка, признаки, заморозка и проверка сплита, обучение, оценка на
+val и финальном test, активация, инференс и внутрипроцессный e2e. Тесты только читают результаты
+и не должны их менять; всё новое пишется в собственный ``tmp_path``.
 """
 
 from __future__ import annotations
@@ -39,7 +39,7 @@ NOW_OF_READY = "2026-01-01T01:23:00Z"
 
 @contextmanager
 def in_repo() -> Iterator[None]:
-    """The chain uses repository-relative config paths."""
+    """Цепочка использует пути к конфигам относительно корня репозитория."""
     old = Path.cwd()
     os.chdir(ROOT)
     try:
@@ -49,7 +49,7 @@ def in_repo() -> Iterator[None]:
 
 
 def other_split_config(tmp: Path) -> Path:
-    """A valid split config whose hash differs from the fixture one."""
+    """Валидный конфиг сплита, хеш которого отличается от фикстурного."""
     text = SPLIT_CONFIG.read_text(encoding="utf-8")
     other = tmp / "split.other.yaml"
     other.write_text(
@@ -64,14 +64,14 @@ def other_split_config(tmp: Path) -> Path:
 
 @dataclass(frozen=True)
 class Part1:
-    """Outputs of the fixture run."""
+    """Артефакты и параметры прогона на фикстурах."""
 
     work: Path
     steps: int
     version: str
 
     def paths(self, *, verified: bool = True, work: Path | None = None) -> DataPaths:
-        """Data paths of the run; ``verified=False`` drops the manifests of labels and features."""
+        """Пути к данным прогона; ``verified=False`` отключает манифесты меток и признаков."""
         base = work or self.work
         manifests = self.work / "manifests"
         derived = manifests / "derived"
@@ -120,7 +120,7 @@ class Part1:
         return EvaluateRequest(**fields)  # type: ignore[arg-type]
 
     def cli_args(self, *, model: str | None = None) -> list[str]:
-        """Options every path-taking command shares, pointing at this run."""
+        """Общие CLI-опции путей для команд, указывающие на этот прогон."""
         return [
             *["--model", model or self.version],
             *["--config", str(CONFIG), "--split-config", str(SPLIT_CONFIG)],
@@ -135,7 +135,7 @@ class Part1:
 
 
 def baseline_model(part1: Part1, name: str) -> Any:
-    """The fitted baseline ``name`` that the trained model's run recorded."""
+    """Обученный бейзлайн ``name``, записанный в запуске модели."""
     root = part1.work / "artifacts/direction_state/1m"
     named = load_artifact(root / part1.version).manifest.metrics_summary["baselines"]
     assert isinstance(named, dict)

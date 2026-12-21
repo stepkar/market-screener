@@ -1,24 +1,24 @@
-"""Model + calibrator + post-processor: the whole direction decision, online and offline.
+"""Модель + калибратор + постпроцессор: полное решение по направлению онлайн и офлайн.
 
-``DirectionHead`` is the path ``features -> model -> calibration -> post-processing``. It has two
-entrances that must agree bit for bit:
+``DirectionHead`` задаёт цепочку ``фичи -> модель -> калибровка -> постпроцессинг``. У неё два
+входа, которые обязаны совпадать бит в бит:
 
-* ``predict_windows(windows, end_ts)`` - online and "raw window" offline. Takes ``(N, 64, 6)``
-  windows (``DS_COLUMNS`` order, float64) and their end timestamps. The features of the ``k`` last
-  positions come from the window itself: position ``j`` back is the builder applied to
-  ``window[:64-j]`` ending at ``end_ts - j`` minutes. The builder reads only its last
-  ``window_length + rd_lag_bars`` rows, so this is the same number the feature store holds for the
-  row of that minute (a sample whose own 64-bar window ends there).
-* ``predict_matrix(x, symbols, timestamps)`` - offline, from the stored feature matrix. Each row
-  takes the calibrated probabilities of the matrix rows of the same symbol at the ``k-1``
-  previous minutes (``position_index``). Rows missing one of them are ``complete=False`` and are
-  not predicted (the stored matrix has no row for the first positions of a segment; see
+* ``predict_windows(windows, end_ts)`` — онлайн и офлайн по сырым окнам. Принимает окна
+  ``(N, 64, 6)`` (в порядке ``DS_COLUMNS``, float64) и их конечные метки времени. Фичи последних
+  ``k`` позиций вычисляются из самого окна: позиция на ``j`` шагов назад — это построитель фич на
+  ``window[:64-j]`` с концом ``end_ts - j`` минут. Построитель читает только последние
+  ``window_length + rd_lag_bars`` строк, поэтому результат совпадает с тем, что лежит в хранилище
+  фич для строки той минуты (пример, чьё собственное 64-барное окно заканчивается там же).
+* ``predict_matrix(x, symbols, timestamps)`` — офлайн по сохранённой матрице фич. Каждая строка
+  берёт откалиброванные вероятности строк того же символа за ``k-1`` предыдущих минут
+  (``position_index``). Строки, у которых нет хотя бы одной из них, получают ``complete=False`` и
+  не предсказываются (в сохранённой матрице нет строк для первых позиций сегмента; см.
   ``postprocess.py``).
 
-A window is not a segment: the online path cannot know where a data segment started, so it always
-uses all ``k`` positions. Offline rows that are ``complete`` give exactly the online result.
+Окно — не сегмент: онлайн-путь не знает, где начался сегмент данных, поэтому всегда использует все
+``k`` позиций. Офлайн-строки с ``complete=True`` дают в точности онлайн-результат.
 
-The head reads nothing but features and the artifact documents; it knows no labels and no split.
+Голова читает только фичи и документы артефакта; она не знает ни меток, ни разбиения.
 """
 
 from __future__ import annotations
@@ -53,14 +53,14 @@ Array = np.ndarray[Any, Any]
 
 
 def max_positions(config: FeatureSetConfig) -> int:
-    """Most window positions ``k`` whose features fit in the 64-bar window."""
+    """Максимум позиций окна ``k``, чьи фичи помещаются в 64-барное окно."""
     return LOOKBACK_STEPS - min_rows(config) + 1
 
 
 def position_features(
     windows: Array, end_ts_ms: Array, k: int, config: FeatureSetConfig
 ) -> npt.NDArray[np.float32]:
-    """Features ``(N, k, F)`` of the ``k`` last positions of each window (0 = oldest)."""
+    """Фичи ``(N, k, F)`` последних ``k`` позиций каждого окна (0 — самая ранняя)."""
     if not 1 <= k <= max_positions(config):
         msg = f"k must be in [1, {max_positions(config)}] for this feature set, got {k}"
         raise ConfigError(msg)
@@ -79,7 +79,7 @@ def position_features(
 
 @dataclass(frozen=True, eq=False)
 class MatrixPrediction:
-    """Result of ``predict_matrix``: ``output`` covers the rows ``rows`` (the complete ones)."""
+    """Результат ``predict_matrix``: ``output`` соответствует строкам ``rows`` (полным)."""
 
     rows: npt.NDArray[np.intp]
     complete: npt.NDArray[np.bool_]
@@ -88,7 +88,7 @@ class MatrixPrediction:
 
 @dataclass(frozen=True, eq=False)
 class DirectionHead:
-    """A direction model with its calibrator and post-processor."""
+    """Модель направления вместе с калибратором и постпроцессором."""
 
     model: Model
     calibrator: Calibrator
@@ -108,7 +108,7 @@ class DirectionHead:
 
     @classmethod
     def from_artifact(cls, loaded: LoadedArtifact, config: FeatureSetConfig) -> DirectionHead:
-        """The head of a loaded artifact (calibrator and post-processor from its manifest)."""
+        """Собрать голову из загруженного артефакта (калибратор и постпроцессор из манифеста)."""
         names = getattr(loaded.model, "feature_names_", None)
         if names is not None and tuple(names) != feature_names(config):
             msg = "the feature set differs from the feature names of the model"
@@ -132,21 +132,21 @@ class DirectionHead:
     def scores(
         self, x: npt.NDArray[np.float32]
     ) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
-        """``(model, calibrated)`` probabilities ``(n, 3)`` for the feature rows ``x``."""
+        """Вернуть пару ``(модельные, откалиброванные)`` вероятностей ``(n, 3)`` для строк ``x``."""
         raw = np.asarray(self.model.predict_proba(x), dtype=np.float64)
         return raw, self.calibrator.apply(raw)
 
     def calibrated(self, x: npt.NDArray[np.float32]) -> npt.NDArray[np.float64]:
-        """Calibrated probabilities ``(n, 3)`` of feature rows ``x`` (one position each)."""
+        """Откалиброванные вероятности ``(n, 3)`` для строк фич ``x`` (по одной позиции)."""
         return self.scores(x)[1]
 
     def predict_windows(
         self, windows: Array, end_ts_ms: Array, *, timings: dict[str, float] | None = None
     ) -> PostprocessOutput:
-        """Decision for ``(N, 64, 6)`` windows ending at ``end_ts_ms``; the online path.
+        """Решение для окон ``(N, 64, 6)`` с концом ``end_ts_ms``; онлайн-путь.
 
-        When ``timings`` is given it receives the wall time in milliseconds of the stages
-        ``features``, ``predict`` (model and calibration) and ``postprocess``.
+        Если передан ``timings``, в него записывается wall-time в миллисекундах для стадий
+        ``features``, ``predict`` (модель и калибровка) и ``postprocess``.
         """
         k = self.postprocessor.k
         t0 = time.perf_counter()
@@ -172,7 +172,7 @@ class DirectionHead:
         symbols: pd.Series | npt.NDArray[np.object_],
         timestamps_ms: npt.NDArray[np.int64],
     ) -> MatrixPrediction:
-        """Decision for the ``complete`` rows of a feature matrix; the offline path."""
+        """Решение для полных (``complete``) строк матрицы фич; офлайн-путь."""
         index, complete = position_index(symbols, timestamps_ms, self.postprocessor.k)
         rows = np.flatnonzero(complete)
         raw, calibrated = self.scores(np.ascontiguousarray(x))
@@ -180,7 +180,7 @@ class DirectionHead:
         return MatrixPrediction(rows=rows, complete=complete, output=output)
 
     def _finish(self, output: PostprocessOutput, raw_end: Array) -> PostprocessOutput:
-        """Attach the model output at the window end and the reported probabilities."""
+        """Прикрепить выход модели на конце окна и отдаваемые наружу вероятности."""
         served = self.calibrator.output(output.proba)
         chosen = np.searchsorted(np.asarray(CLASS_CODES), output.labels)
         return dataclasses.replace(

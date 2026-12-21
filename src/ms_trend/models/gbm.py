@@ -1,28 +1,28 @@
-"""LightGBM direction model: multiclass over ``-1/0/1``, deterministic.
+"""Модель LightGBM для определения направления: мультикласс по ``-1/0/1``, детерминированная.
 
-* **Parameters** come from ``ModelSpec.params``. ``objective=multiclass``, ``num_class=3``,
-  ``metric=multi_logloss``, ``deterministic=True`` and ``force_col_wise=True`` are fixed (a config
-  asking for something else is a ``ConfigError``, never silently replaced); ``seed`` and
-  ``num_threads`` are required; the other seeds LightGBM would draw defaults for are derived from
-  ``seed``. A key outside the supported set is a ``ConfigError`` too: LightGBM itself would ignore
-  it without a word. ``early_stopping_rounds`` and ``n_estimators`` steer the loop here and are
-  not LightGBM parameters.
-* **Class weights** ``n / (K * n_c)`` are computed from the labels given to ``fit`` (the train part
-  after the stride) and weigh the train rows AND the eval rows, so the early-stopping metric
-  ``multi_logloss`` is the one the model is trained for.
-* **Early stopping** uses the one ``eval_set`` (val) and nothing else. Without it the model keeps
-  ``n_estimators`` trees. Only the best iteration is kept, and the in-memory booster is rebuilt
-  from the saved text, so a trained model and a loaded one are the same object by construction.
-* **Persistence** is LightGBM's native text (``model.lgb.txt``): ``to_bytes`` / ``from_bytes``
-  round-trip byte for byte. ``from_bytes`` runs ``check_lgbm_text`` (it accepts only the
-  canonical text ``model_to_string`` writes) before LightGBM sees the text, because LightGBM
-  aborts or crashes the process on a malformed one. The text ends with LightGBM's ``parameters:``
-  block, so ``model_sha256`` depends on the parameters (``num_threads`` among them), not on the
-  trees alone; ``trees_sha256`` covers the header and the trees only. Both hashes are comparable
-  only on the same platform and LightGBM build: another CPU, OpenMP runtime or compiler may round
-  a tree differently.
-* ``predict_proba`` refuses non-finite input (LightGBM would read NaN as "missing") and is
-  independent of the batch size and of the number of threads.
+* **Параметры** приходят из ``ModelSpec.params``. ``objective=multiclass``, ``num_class=3``,
+  ``metric=multi_logloss``, ``deterministic=True`` и ``force_col_wise=True`` зафиксированы (попытка
+  задать другое значение — ``ConfigError``, без тихой подмены); ``seed`` и ``num_threads``
+  обязательны; остальные seed, для которых LightGBM подставил бы значения по умолчанию, выводятся
+  из ``seed``. Неподдерживаемый ключ тоже даёт ``ConfigError``, иначе LightGBM проигнорировал бы
+  его молча. ``early_stopping_rounds`` и ``n_estimators`` управляют циклом обучения здесь и не
+  являются параметрами LightGBM.
+* **Веса классов** ``n / (K * n_c)`` вычисляются по меткам, переданным в ``fit`` (train после
+  прореживания), и взвешивают строки И train, И eval, чтобы метрика ранней остановки
+  ``multi_logloss`` совпадала с оптимизируемой при обучении.
+* **Ранняя остановка** использует только один ``eval_set`` (val) и больше ничего. Без него
+  остаются все ``n_estimators`` деревьев. Сохраняется только лучшая итерация, а бустер в памяти
+  пересобирается из сохранённого текста, так что обученная и загруженная модели идентичны по
+  построению.
+* **Сохранение** — нативный текстовый формат LightGBM (``model.lgb.txt``): ``to_bytes`` и
+  ``from_bytes`` обратимы побайтово. Перед передачей текста в LightGBM ``from_bytes`` прогоняет
+  ``check_lgbm_text`` (принимает только канонический вывод ``model_to_string``), потому что на
+  битом тексте LightGBM роняет процесс. Текст завершается блоком ``parameters:``, поэтому
+  ``model_sha256`` зависит от параметров (включая ``num_threads``), а не только от деревьев;
+  ``trees_sha256`` покрывает только заголовок и деревья. Оба хеша сопоставимы только на одной
+  платформе и сборке LightGBM: другой CPU, OpenMP или компилятор может иначе округлить дерево.
+* ``predict_proba`` отклоняет нечисловые входы (LightGBM трактовал бы NaN как пропуск) и не
+  зависит от размера батча и числа потоков.
 """
 
 from __future__ import annotations
@@ -108,7 +108,7 @@ _ALLOWED: Final = frozenset(
 
 @dataclass(frozen=True)
 class _Params:
-    """Validated training parameters: what LightGBM gets, and the two loop controls."""
+    """Провалидированные параметры обучения: словарь для LightGBM и параметры цикла."""
 
     lgb: dict[str, JsonValue]
     n_estimators: int
@@ -153,7 +153,7 @@ def _resolve_params(params: Mapping[str, JsonValue]) -> _Params:
 
 
 def _booster_of(data: bytes, names: tuple[str, ...]) -> lgb.Booster:
-    """The booster LightGBM parses from ``data`` (already checked by ``check_lgbm_text``)."""
+    """Бустер, разобранный LightGBM из ``data`` (после проверки ``check_lgbm_text``)."""
     try:
         booster = lgb.Booster(model_str=data.decode("utf-8"))
     except (LightGBMError, ValueError, RecursionError) as exc:
@@ -170,7 +170,7 @@ def _booster_of(data: bytes, names: tuple[str, ...]) -> lgb.Booster:
 
 
 class LgbmDirection:
-    """LightGBM multiclass over the direction classes ``(-1, 0, 1)``; satisfies ``Model``."""
+    """Мультиклассовый LightGBM для классов направления ``(-1, 0, 1)``; реализует ``Model``."""
 
     def __init__(self, params: Mapping[str, JsonValue], feature_names: Sequence[str]) -> None:
         self._params: _Params | None = _resolve_params(params)
@@ -183,28 +183,28 @@ class LgbmDirection:
 
     @property
     def task(self) -> Task:
-        """Task this model serves."""
+        """Задача, которую решает модель."""
         return Task.DIRECTION_STATE
 
     @property
     def classes_(self) -> tuple[int, ...]:
-        """Class codes, in the column order of ``predict_proba``."""
+        """Коды классов в порядке столбцов ``predict_proba``."""
         return CLASSES
 
     @property
     def feature_names_(self) -> tuple[str, ...]:
-        """Feature names, in the column order of ``X``."""
+        """Имена фич в порядке столбцов ``X``."""
         return self._names
 
     def fit(
         self,
-        X: npt.NDArray[np.float32],  # noqa: N803  # sklearn convention
+        X: npt.NDArray[np.float32],  # noqa: N803  # соглашение sklearn
         y: npt.NDArray[np.int8],
         *,
         eval_set: tuple[npt.NDArray[np.float32], npt.NDArray[np.int8]] | None = None,
         sample_weight: npt.NDArray[np.float64] | None = None,
     ) -> Self:
-        """Train on ``(X, y)``; ``eval_set`` is the only data early stopping may look at."""
+        """Обучить на ``(X, y)``; ``eval_set`` — единственные данные для ранней остановки."""
         if self._params is None:
             msg = "a model restored from bytes has no training parameters and cannot be refitted"
             raise ConfigError(msg)
@@ -259,7 +259,7 @@ class LgbmDirection:
         )
 
     def _adopt(self, data: bytes) -> None:
-        """Make ``data`` the model: it is checked, and the booster is rebuilt from it."""
+        """Принять ``data`` как модель: проверить текст и пересобрать из него бустер."""
         names = check_lgbm_text(data)
         if names != self._names:
             msg = f"{LGBM_MODEL_FILE}: feature names differ from the expected ones"
@@ -277,8 +277,8 @@ class LgbmDirection:
             raise RuntimeError(msg)
         return self._booster, self._data
 
-    def predict_proba(self, X: npt.NDArray[np.float32]) -> npt.NDArray[np.float32]:  # noqa: N803  # sklearn convention
-        """Class probabilities ``(n, 3)`` float32; ``X`` must be finite float32 ``(n, F)``."""
+    def predict_proba(self, X: npt.NDArray[np.float32]) -> npt.NDArray[np.float32]:  # noqa: N803  # соглашение sklearn
+        """Вероятности классов ``(n, 3)`` float32; ``X`` — конечный float32 ``(n, F)``."""
         booster, _ = self._fitted()
         x = check_features(X, len(self._names), name="X", error=ValueError)
         if x.shape[0] == 0:
@@ -287,24 +287,24 @@ class LgbmDirection:
         return np.ascontiguousarray(raw.reshape(-1, _N_CLASSES), dtype=np.float32)
 
     def to_bytes(self) -> bytes:
-        """The LightGBM text model of the best iteration, UTF-8."""
+        """Текстовая модель LightGBM лучшей итерации в UTF-8."""
         return self._fitted()[1]
 
     def model_sha256(self) -> str:
-        """sha256 of ``to_bytes()``: the model hash."""
+        """SHA-256 от ``to_bytes()``: полный хеш модели."""
         return hashlib.sha256(self.to_bytes()).hexdigest()
 
     def trees_sha256(self) -> str:
-        """sha256 of the header and the trees, the text up to ``end of trees`` included.
+        """SHA-256 заголовка и деревьев — текста вплоть до ``end of trees`` включительно.
 
-        Unlike ``model_sha256`` it leaves out the parameters block, so it does not change with
-        ``num_threads`` or with parameters that do not change a tree. Comparable only on the same
-        platform and LightGBM build.
+        В отличие от ``model_sha256`` не включает блок параметров, поэтому не меняется при смене
+        ``num_threads`` или параметров, не влияющих на деревья. Сопоставим только на одной
+        платформе и сборке LightGBM.
         """
         return hashlib.sha256(trees_part(self.to_bytes())).hexdigest()
 
     def params_summary(self) -> dict[str, JsonValue]:
-        """JSON-compatible description of the model for the manifest."""
+        """JSON-совместимое описание модели для манифеста."""
         summary: dict[str, JsonValue] = {
             "kind": "lightgbm",
             "n_features": len(self._names),
@@ -322,7 +322,7 @@ class LgbmDirection:
         return summary
 
     def save(self, path: Path) -> None:
-        """Write ``model.lgb.txt`` into the directory ``path`` (created if missing)."""
+        """Записать ``model.lgb.txt`` в каталог ``path`` (создаётся при отсутствии)."""
         data = self.to_bytes()
         path.mkdir(parents=True, exist_ok=True)
         (path / LGBM_MODEL_FILE).write_bytes(data)
@@ -335,7 +335,7 @@ class LgbmDirection:
         *,
         num_threads: int = 1,
     ) -> Self:
-        """Parse a LightGBM text model; ``feature_names`` (if given) must equal the model's."""
+        """Разобрать текстовую модель LightGBM; ``feature_names`` (если заданы) должны совпасть."""
         names = check_lgbm_text(data)
         if feature_names is not None and tuple(feature_names) != names:
             msg = f"{LGBM_MODEL_FILE}: feature names differ from the expected ones"
@@ -354,7 +354,7 @@ class LgbmDirection:
 
     @classmethod
     def load(cls, path: Path) -> Self:
-        """Read ``model.lgb.txt`` from the directory ``path``."""
+        """Прочитать ``model.lgb.txt`` из каталога ``path``."""
         try:
             data = (path / LGBM_MODEL_FILE).read_bytes()
         except OSError as exc:

@@ -1,1 +1,1 @@
-"""Loading, validation, resampling, splits, and synthetic data."""
+"""Загрузка, валидация, ресемплинг, сплиты и синтетические данные."""

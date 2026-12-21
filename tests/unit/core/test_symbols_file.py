@@ -1,4 +1,4 @@
-"""``MS_ALLOWED_SYMBOLS_FILE``: universe file (JSON or text) fills ``allowed_symbols``."""
+"""``MS_ALLOWED_SYMBOLS_FILE``: файл юниверса (JSON или текст) заполняет ``allowed_symbols``."""
 
 from __future__ import annotations
 

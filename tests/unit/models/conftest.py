@@ -1,8 +1,9 @@
-"""Fixtures of the direction-model tests: one cached fixture chain and small synthetic data.
+"""Фикстуры тестов моделей направления: кешированная цепочка фикстур и синтетика.
 
-The chain runs ``fixtures/raw/sample_minutes.csv`` through clean -> sampler -> labels -> examples
--> feature matrix -> split once per session (``build_chain`` runs it for other raw minutes). Tests
-must not change what these fixtures return; they copy before they poison or edit.
+Цепочка один раз за сессию прогоняет ``fixtures/raw/sample_minutes.csv`` через clean ->
+sampler -> labels -> examples -> матрицу фичей -> split (``build_chain`` делает то же
+для других сырых минуток). Тесты не должны менять возвращаемые фикстурами объекты: перед
+порчей или правкой нужно делать копию.
 """
 
 from __future__ import annotations
@@ -59,7 +60,7 @@ class _Chain:
 
 
 def _build_chain(csv: Path, root: Path) -> _Chain:
-    """Raw minutes ``csv`` -> clean -> labels -> examples -> features -> matrix and split."""
+    """Сырые минутки ``csv`` -> clean -> метки -> примеры -> фичи -> матрица и сплит."""
     raw = root / "raw"
     raw.mkdir(parents=True)
     shutil.copyfile(csv, raw / "sample_minutes.csv")
@@ -108,7 +109,7 @@ def _chain(tmp_path_factory: pytest.TempPathFactory) -> _Chain:
 
 @pytest.fixture(scope="session")
 def build_chain() -> Callable[[Path, Path], tuple[DirectionMatrix, SplitResult]]:
-    """``build_chain(csv, root)``: the whole chain for other raw minutes, as (matrix, split)."""
+    """``build_chain(csv, root)``: полная цепочка для других сырых минуток, как (matrix, split)."""
 
     def build(csv: Path, root: Path) -> tuple[DirectionMatrix, SplitResult]:
         chain = _build_chain(csv, root)
@@ -119,7 +120,7 @@ def build_chain() -> Callable[[Path, Path], tuple[DirectionMatrix, SplitResult]]
 
 @pytest.fixture(scope="session")
 def clean_frames(_chain: _Chain) -> dict[str, pd.DataFrame]:
-    """``read_clean`` of the fixture minutes (timestamps are datetimes)."""
+    """Результат ``read_clean`` по фикстурным минуткам (timestamps как datetime)."""
     return _chain.clean
 
 
@@ -131,7 +132,7 @@ def example_frame(_chain: _Chain) -> pd.DataFrame:
 
 @pytest.fixture(scope="session")
 def features_root(_chain: _Chain) -> Path:
-    """Root of the feature store (``<root>/1m/v1/<SYMBOL>.parquet``)."""
+    """Корень хранилища фичей (``<root>/1m/v1/<SYMBOL>.parquet``)."""
     return _chain.features_root
 
 
@@ -142,19 +143,19 @@ def feature_config(_chain: _Chain) -> FeatureSetConfig:
 
 @pytest.fixture(scope="session")
 def direction_matrix(_chain: _Chain) -> DirectionMatrix:
-    """The joined matrix of every example."""
+    """Объединённая матрица по всем примерам."""
     return _chain.matrix
 
 
 @pytest.fixture(scope="session")
 def direction_split(_chain: _Chain) -> SplitResult:
-    """Fraction split of the examples (60/15/25), every class in train and val."""
+    """Долевой сплит примеров (60/15/25), все классы есть в train и val."""
     return _chain.split
 
 
 @pytest.fixture(scope="session")
 def feature_schema(_chain: _Chain) -> dict[str, Any]:
-    """``build_feature_schema`` of the default feature set."""
+    """``build_feature_schema`` для набора фичей по умолчанию."""
     return _chain.schema
 
 
@@ -165,7 +166,7 @@ def label_definition(_chain: _Chain) -> dict[str, Any]:
 
 @pytest.fixture(scope="session")
 def make_xy() -> Callable[..., tuple[np.ndarray[Any, Any], np.ndarray[Any, Any]]]:
-    """``make_xy(n=3000, seed=0)``: float32 ``X (n, 6)`` and int8 ``y`` with a learnable signal."""
+    """``make_xy(n=3000, seed=0)``: float32 ``X (n, 6)`` и int8 ``y`` с обучаемым сигналом."""
 
     def factory(n: int = 3000, seed: int = 0) -> tuple[np.ndarray[Any, Any], np.ndarray[Any, Any]]:
         rng = np.random.default_rng(seed)
@@ -179,10 +180,10 @@ def make_xy() -> Callable[..., tuple[np.ndarray[Any, Any], np.ndarray[Any, Any]]
 
 @pytest.fixture(scope="session")
 def validated_window() -> Callable[..., tuple[np.ndarray[Any, Any], np.ndarray[Any, Any]]]:
-    """``validated_window(frame, end_row)``: JSON envelope -> ``WindowValidator`` -> batch, end ts.
+    """``validated_window(frame, end_row)``: JSON-конверт -> ``WindowValidator`` -> батч и end_ts.
 
-    ``frame`` is one symbol of the clean minutes with ``timestamp`` as int64 ms; the window is the
-    64 rows ending at ``end_row``. This is the online route of a window to the feature builder.
+    ``frame`` — один символ из очищенных минуток с ``timestamp`` в int64 мс; окно берётся из
+    64 строк, заканчивающихся в ``end_row``. Это онлайн-путь окна к построителю фичей.
     """
     import json  # noqa: PLC0415
 

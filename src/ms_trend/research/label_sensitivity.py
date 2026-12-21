@@ -1,12 +1,12 @@
-"""Sensitivity of direction-state labels to H, k, rho, m on the training period only (Arch. 5.4).
+"""Чувствительность разметки direction-state к H, k, rho, m только на обучающем периоде.
 
-Only rows with ``start <= timestamp < train_end`` of the universe symbols enter the analysis; the
-cut is applied BEFORE sigma / horizon / segments are computed, so later data cannot influence any
-number. A label is counted only if ``label_available_ts <= train_end`` (the same purge as the
-split). Metrics are internal to the labels: class balance, state durations, switches, stability
-by UTC day (``ts // 86_400_000``; days without labelled bars are skipped, not zero) and by
-liquidity tercile (median ``close * volume`` per symbol over the same period). No model, no val,
-no test. Deterministic: fixed grid order, no randomness.
+В анализ попадают только строки ``start <= timestamp < train_end`` по символам universe; срез
+делается ДО расчёта sigma, горизонта и сегментов, чтобы более поздние данные никак не влияли на
+результат. Метка учитывается только при ``label_available_ts <= train_end`` (тот же purge, что у
+сплита). Метрики внутренние для разметки: баланс классов, длительности состояний, переключения,
+стабильность по суткам UTC (``ts // 86_400_000``; сутки без размеченных баров пропускаются, а не
+даются нулём) и по терцилям ликвидности (медиана ``close * volume`` по символу за тот же период).
+Без моделей, без val и без test. Детерминированно: фиксированный порядок сетки, без случайности.
 """
 # ruff: noqa: RUF001
 
@@ -43,7 +43,7 @@ _V1: Final = {"horizon": 10, "k": 0.5, "rho": 0.7, "min_duration": 3}
 
 @dataclass(frozen=True)
 class SensitivityGrid:
-    """Parameter grid (product order is the table order)."""
+    """Сетка параметров (порядок декартова произведения задаёт порядок строк таблицы)."""
 
     horizons: tuple[int, ...] = (5, 10, 15)
     ks: tuple[float, ...] = (0.3, 0.5, 0.8)
@@ -56,7 +56,7 @@ class SensitivityGrid:
 
 @dataclass(frozen=True)
 class Guidelines:
-    """Reference thresholds used to shortlist candidates (guidelines, not hard rules)."""
+    """Пороги-ориентиры для отбора кандидатов (не жёсткие правила)."""
 
     min_side_share: float = 0.15
     min_day_side_share: float = 0.10
@@ -73,7 +73,7 @@ def _ms(column: pd.Series) -> Array:
 def cut_train(
     clean: Mapping[str, pd.DataFrame], *, start_ms: int | None, end_ms: int
 ) -> dict[str, pd.DataFrame]:
-    """Rows with ``start <= timestamp < end`` (cut before labels); empty symbols are dropped."""
+    """Строки с ``start <= timestamp < end`` (срез до разметки); пустые символы отбрасываются."""
     result: dict[str, pd.DataFrame] = {}
     for symbol in sorted(clean):
         frame = clean[symbol]
@@ -87,7 +87,7 @@ def cut_train(
 
 
 def liquidity_terciles(frames: Mapping[str, pd.DataFrame]) -> dict[str, int]:
-    """0 = least liquid .. 2 = most liquid by median ``close * volume`` (ties: symbol order)."""
+    """0 = наименее ликвидные .. 2 = наиболее ликвидные по медиане ``close * volume``."""
     symbols = sorted(frames)
     score = np.array(
         [
@@ -118,7 +118,7 @@ def evaluate_point(  # noqa: PLR0913
     day0: int,
     n_days: int,
 ) -> dict[str, float | int]:
-    """All metrics of one grid point."""
+    """Все метрики для одной точки сетки."""
     labels: dict[str, pd.DataFrame] = {}
     by_day = np.zeros((n_days, 3), dtype=np.int64)
     by_tercile = np.zeros((N_TERCILES, 3), dtype=np.int64)
@@ -178,7 +178,7 @@ def run_grid(
     train_end_ms: int,
     train_start_ms: int | None = None,
 ) -> pd.DataFrame:
-    """One row per grid point on train; rows at or after ``train_end`` are dropped first."""
+    """По строке на каждую точку сетки на train; бары с ``timestamp >= train_end`` отсекаются."""
     frames = cut_train(clean, start_ms=train_start_ms, end_ms=train_end_ms)
     first = min(int(_ms(f["timestamp"]).min()) for f in frames.values())
     day0 = first // DAY_MS
@@ -199,11 +199,11 @@ def run_grid(
 
 
 def select_candidates(table: pd.DataFrame, guide: Guidelines | None = None) -> pd.DataFrame:
-    """2-3 candidates: feasible points, calmest first, one per horizon before repeating a horizon.
+    """Отобрать 2–3 кандидата: сначала допустимые, самые спокойные, по одному на горизонт.
 
-    Feasible = BUY and SELL shares, their worst UTC day and their worst liquidity tercile are all
-    above the guideline thresholds. If nothing is feasible, the points with the largest
-    ``min_side`` are returned (flagged by ``feasible=False``).
+    Допустимая точка — доли BUY и SELL в целом, в худшие сутки UTC и в худшем терциле ликвидности
+    выше порогов-ориентиров. Если таких нет, возвращаются точки с наибольшим ``min_side``
+    (с флагом ``feasible=False``).
     """
     g = guide or Guidelines()
     ok = (
@@ -236,7 +236,7 @@ def select_candidates(table: pd.DataFrame, guide: Guidelines | None = None) -> p
 
 
 def marginal_effects(table: pd.DataFrame) -> pd.DataFrame:
-    """Mean of key metrics for every value of every parameter (the other three are averaged)."""
+    """Средние ключевых метрик по каждому значению каждого параметра (по остальным усреднено)."""
     metrics = ["min_side", "neutral", "switches_per_1000", "day_min_side", "tercile_min_side"]
     parts = []
     for column in KEY_COLUMNS:
@@ -286,7 +286,7 @@ def render_report(
     meta: Mapping[str, Any],
     guide: Guidelines | None = None,
 ) -> str:
-    """Markdown with the grid, candidates and the "why these parameters" section."""
+    """Markdown с сеткой, кандидатами и обоснованием выбора параметров."""
     g = guide or Guidelines()
     ok = (
         (table["min_side"] >= g.min_side_share)
@@ -370,7 +370,7 @@ def run_label_sensitivity(  # noqa: PLR0913
     access_log_entries: int,
     guide: Guidelines | None = None,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Grid + candidates; writes ``grid.csv``/``candidates.csv`` (interim) and the md report."""
+    """Сетка и кандидаты; пишет ``grid.csv``/``candidates.csv`` в interim и Markdown-отчёт."""
     table = run_grid(clean, base, grid, train_end_ms=train_end_ms)
     candidates = select_candidates(table, guide)
     frames = cut_train(clean, start_ms=None, end_ms=train_end_ms)

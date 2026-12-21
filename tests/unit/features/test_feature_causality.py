@@ -1,4 +1,4 @@
-"""Causality of the features (hypothesis): they read the window up to t and nothing else."""
+"""Каузальность признаков (hypothesis): чтение только окна до t и ничего лишнего."""
 
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ COLUMN = {name: i for i, name in enumerate(DS_COLUMNS)}
 SETTINGS = settings(max_examples=80, deadline=None)
 
 seeds = st.integers(0, 5_000)
-offsets = st.integers(0, 1439)  # start minute of the UTC day: midnight lands anywhere
+offsets = st.integers(0, 1439)  # стартовая минута суток UTC: полночь может быть где угодно
 ends = st.integers(L - 1, ROWS - 1)
 lags = st.sampled_from([0, 1, 2, 5, 16])
 
@@ -39,7 +39,7 @@ def _config(lag: int) -> FeatureSetConfig:
 
 
 def _features_at(frame: pd.DataFrame, end_row: int, lag: int = 0) -> Array:
-    """Features of the window ending at ``end_row`` through the sampler (as offline)."""
+    """Признаки окна с концом в ``end_row`` через сэмплер (как в офлайне)."""
     sw = sample_symbol("AAA", frame)
     which = np.array([end_row - (L - 1)])
     matrix: Array = build_window_features(sw.gather(which), sw.timestamps[which], _config(lag))
@@ -62,13 +62,13 @@ def test_future_rows_and_rows_outside_the_window_do_not_change_features(
 ) -> None:
     start = START_TS + offset * MINUTE
     frame = make_series(seed, ROWS, start_ts=start)
-    other = make_series(seed + 1, ROWS, start_ts=start)  # a different, valid market
+    other = make_series(seed + 1, ROWS, start_ts=start)  # другой валидный ряд
     base = _features_at(frame, end)
     future = _rewrite(frame, other, slice(end + 1, None))
     assert np.array_equal(_features_at(future, end), base)
     past = _rewrite(frame, other, slice(0, end - (L - 1)))
     assert np.array_equal(_features_at(past, end), base)
-    unread = _rewrite(frame, other, slice(end - (L - 1), end - LF + 1))  # window rows 0..15
+    unread = _rewrite(frame, other, slice(end - (L - 1), end - LF + 1))  # строки 0..15 окна
     assert np.array_equal(_features_at(unread, end), base)
     everything_else = _rewrite(
         _rewrite(_rewrite(frame, other, slice(0, end - (L - 1))), other, slice(end + 1, None)),
@@ -95,17 +95,17 @@ def _perturb(frame: pd.DataFrame, row: int, column: str, size: float) -> pd.Data
 
 
 def _must_change(position: int, column: str, lag: int, timestamps: Array) -> bool:
-    """Whether the row at window position ``position`` is read by some feature (by design)."""
+    """Читает ли хоть один признак строку на позиции ``position`` в окне (по дизайну)."""
     if column == "rd_value":
-        first, last = L - LF - lag, L - 1 - lag  # rd block window
+        first, last = L - LF - lag, L - 1 - lag  # блок окна для rd
         if not first <= position <= last:
             return False
-        # rd of the row just before a 00:00 UTC row only enters the masked step
+        # rd строки прямо перед 00:00 UTC входит только в замаскированный шаг
         return not (position == first and timestamps[position + 1] % DAY == 0)
     if column == "open":
-        return position >= L - 5  # candle features: last 5 bars
+        return position >= L - 5  # свечные признаки: последние 5 баров
     if column == "close":
-        return position >= L - LF - lag  # price block, plus the close of the rd block
+        return position >= L - LF - lag  # ценовой блок + close из блока rd
     return position >= L - LF
 
 
@@ -133,7 +133,7 @@ def test_a_changed_row_changes_features_exactly_when_the_design_reads_it(  # noq
     row = end - (L - 1) + position
     window_ts = frame["timestamp"].to_numpy()[end - (L - 1) : end + 1]
     if column == "open" and frame["high"].iloc[row] == frame["low"].iloc[row]:
-        return  # a bar without range has zero candle ratios whatever its open is
+        return  # у бара без диапазона свечные доли нулевые при любом open
     base = _features_at(frame, end, lag)
     changed = _features_at(_perturb(frame, row, column, size), end, lag)
     if _must_change(position, column, lag, window_ts):
@@ -154,10 +154,10 @@ def test_rd_lag_hides_the_last_k_rd_rows(  # noqa: PLR0913, PLR0917
 ) -> None:
     frame = make_series(seed, ROWS, start_ts=START_TS + offset * MINUTE)
     base = _features_at(frame, end, lag)
-    for age in range(lag):  # rows t, t-1, ..., t-k+1
+    for age in range(lag):  # строки t, t-1, ..., t-k+1
         changed = _perturb(frame, end - age, "rd_value", size)
         assert np.array_equal(_features_at(changed, end, lag), base), age
-    visible = _perturb(frame, end - lag, "rd_value", size)  # row t-k is the newest rd row
+    visible = _perturb(frame, end - lag, "rd_value", size)  # t-k — самая свежая строка rd
     assert not np.array_equal(_features_at(visible, end, lag), base)
 
 

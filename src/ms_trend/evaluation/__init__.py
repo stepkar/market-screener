@@ -1,1 +1,1 @@
-"""Metrics, backtests, significance tests, and reports."""
+"""Метрики, бэктесты, проверка значимости и отчёты."""

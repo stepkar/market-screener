@@ -1,33 +1,32 @@
-"""Stateless post-processing of calibrated direction probabilities.
+"""Stateless-постпроцессинг откалиброванных вероятностей направления.
 
-The input of ``Postprocessor.apply`` is ONE array ``(n, k, 3)``: for each of ``n`` windows the
-calibrated probabilities of the ``k`` last positions of the window (index 0 the oldest, ``k-1``
-the window end). The output is a pure function of that array and of four numbers
-(``smoothing``, ``k``, ``tau_conf``, ``n_confirm``); there is no history, no object state, and no
-dependence on the batch: row ``i`` of the output equals the output for the row ``i`` alone.
+На вход ``Postprocessor.apply`` подаётся ОДИН массив ``(n, k, 3)``: для каждого из ``n`` окон
+откалиброванные вероятности ``k`` последних позиций окна (индекс 0 — самая ранняя, ``k-1`` —
+конец окна). Выход — чистая функция этого массива и четырёх параметров (``smoothing``, ``k``,
+``tau_conf``, ``n_confirm``); здесь нет истории, внутреннего состояния и зависимости от батча:
+строка ``i`` выхода равна выходу для одной строки ``i``.
 
-Steps (Arch. §8.1), all causal inside the ``k`` positions:
+Шаги, все каузальные внутри ``k`` позиций:
 
-1. **Smoothing** of the series ``s_t`` from the positions ``0..t``: ``none`` (``s_t = p_t``),
-   ``mean`` (the running mean of ``p_0..p_t``) or ``ema`` (``s_0 = p_0``, then
-   ``s_t = a*p_t + (1-a)*s_(t-1)`` with ``a = 2/(k+1)``). The decision uses ``s_(k-1)``, the
-   smoothed probabilities of the window end; its rows are renormalised to sum to 1.
-2. **Confidence threshold**: ``max s_(k-1) < tau_conf`` gives ``NEUTRAL`` with ``abstained=True``
-   (reason ``low_confidence``); ``tau_conf = 0`` never abstains.
-3. **Hysteresis**: ``BUY_HOLD`` / ``SELL_HOLD`` is output only if the smoothed argmax is that class
-   at each of the last ``n_confirm`` positions; otherwise ``NEUTRAL`` (not abstained, reason
-   ``unconfirmed``). A stateless function cannot "hold the previous state", so an unconfirmed
-   switch falls back to ``NEUTRAL``.
+1. **Сглаживание** ряда ``s_t`` по позициям ``0..t``: ``none`` (``s_t = p_t``), ``mean`` (текущее
+   среднее по ``p_0..p_t``) или ``ema`` (``s_0 = p_0``, далее ``s_t = a*p_t + (1-a)*s_(t-1)`` при
+   ``a = 2/(k+1)``). Решение принимается по ``s_(k-1)`` — сглаженным вероятностям на конце окна;
+   строки перенормируются так, чтобы сумма равнялась 1.
+2. **Порог уверенности**: при ``max s_(k-1) < tau_conf`` выдаётся ``NEUTRAL`` с ``abstained=True``
+   (причина ``low_confidence``); при ``tau_conf = 0`` воздержания нет.
+3. **Гистерезис**: ``BUY_HOLD`` / ``SELL_HOLD`` выдаётся только если сглаженный argmax равен этому
+   классу на каждой из последних ``n_confirm`` позиций; иначе ``NEUTRAL`` (без воздержания,
+   причина ``unconfirmed``). Stateless-функция не может «удерживать предыдущее состояние», поэтому
+   неподтверждённое переключение откатывается в ``NEUTRAL``.
 
-``confidence`` is the smoothed probability of the OUTPUT class. ``raw_labels`` is the argmax before
-steps 2 and 3. Ties between classes resolve to the lowest class code (``np.argmax``).
+``confidence`` — сглаженная вероятность ВЫДАННОГО класса. ``raw_labels`` — argmax до шагов 2 и 3.
+Равенство вероятностей классов разрешается в пользу меньшего кода (``np.argmax``).
 
-The offline matrix has one row per window end, so the ``k`` positions of a row are the matrix rows
-of the same symbol at the ``k-1`` previous minutes (``position_index``). Where such a row is missing
-(the first ``k-1`` sample rows after a data gap or a segment start, or a row without a label) the
-row is ``complete=False`` and has no post-processed output offline; the online path, which
-computes the features of every position from the 64-bar window itself (``direction_head.py``),
-always has all ``k``.
+В офлайн-матрице на каждый конец окна приходится одна строка, поэтому ``k`` позиций строки — это
+строки того же символа за ``k-1`` предыдущих минут (``position_index``). Если какой-то из них нет
+(первые ``k-1`` строк после пропуска или начала сегмента, либо строка без метки), строка получает
+``complete=False`` и не имеет офлайн-выхода постпроцессинга; в онлайне фичи всех позиций считаются
+напрямую из 64-барного окна (``direction_head.py``), поэтому там всегда доступны все ``k`` позиций.
 """
 
 from __future__ import annotations
@@ -59,14 +58,14 @@ REASON_UNCONFIRMED: Final = "unconfirmed"
 
 @dataclass(frozen=True, eq=False)
 class PostprocessOutput:
-    """Per-window result of the post-processing (arrays of length ``n``).
+    """Пооконный результат постпроцессинга (массивы длины ``n``).
 
-    ``proba`` is the smoothed end-of-window distribution the decision is made on; ``last_proba``
-    the calibrated, unsmoothed one of the window end; ``model_proba`` the uncalibrated model output
-    at the window end. ``served_proba`` / ``served_confidence`` are what the service reports: the
-    calibrator's ``output`` of ``proba`` and its value at the chosen label (equal to ``proba`` /
-    ``confidence`` unless the calibrator is ``prior_shift``). The three are filled by
-    ``DirectionHead`` (``None`` from ``Postprocessor.apply``).
+    ``proba`` — сглаженное распределение на конце окна, по которому принято решение; ``last_proba``
+    — откалиброванное, но не сглаженное распределение на конце окна; ``model_proba`` —
+    неоткалиброванный выход модели на конце окна. ``served_proba`` / ``served_confidence`` — то,
+    что отдаёт сервис: результат ``calibrator.output(proba)`` и его значение на выбранном классе
+    (совпадают с ``proba`` / ``confidence``, если калибратор не ``prior_shift``). Последние три
+    поля заполняет ``DirectionHead`` (из ``Postprocessor.apply`` они равны ``None``).
     """
 
     labels: npt.NDArray[np.int8]
@@ -81,7 +80,7 @@ class PostprocessOutput:
     served_confidence: npt.NDArray[np.float64] | None = None
 
     def reported(self) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
-        """``(probabilities, confidence)`` to report: the served ones when present."""
+        """Отдаваемые наружу ``(вероятности, уверенность)``: ``served_*``, если заполнены."""
         if self.served_proba is None or self.served_confidence is None:
             return self.proba, self.confidence
         return self.served_proba, self.served_confidence
@@ -90,7 +89,7 @@ class PostprocessOutput:
         return int(self.labels.shape[0])
 
     def reasons(self) -> list[str | None]:
-        """``low_confidence`` / ``unconfirmed`` / ``None`` per window."""
+        """Причина для каждого окна: ``low_confidence`` / ``unconfirmed`` / ``None``."""
         return [
             REASON_LOW_CONFIDENCE if a else REASON_UNCONFIRMED if u else None
             for a, u in zip(self.abstained.tolist(), self.unconfirmed.tolist(), strict=True)
@@ -99,7 +98,7 @@ class PostprocessOutput:
 
 @dataclass(frozen=True)
 class Postprocessor:
-    """The four post-processing numbers and the pure function they define."""
+    """Четыре параметра постпроцессинга и чистая функция, которую они задают."""
 
     smoothing: str
     k: int
@@ -127,7 +126,7 @@ class Postprocessor:
 
     @classmethod
     def from_json(cls, document: Mapping[str, Any]) -> Postprocessor:
-        """Strict read of ``postprocess.json``: exactly the four keys, right types and ranges."""
+        """Строгое чтение ``postprocess.json``: ровно четыре ключа, точные типы и диапазоны."""
         keys = {"smoothing", "k", "tau_conf", "n_confirm"}
         if not isinstance(document, dict) or set(document) != keys:
             msg = f"postprocess.json must be an object with exactly the keys {sorted(keys)}"
@@ -173,7 +172,7 @@ class Postprocessor:
         return out
 
     def apply(self, proba: object) -> PostprocessOutput:
-        """Post-process ``(n, k, 3)`` calibrated probabilities; see the module docstring."""
+        """Выполнить постпроцессинг откалиброванных вероятностей ``(n, k, 3)``; см. докстринг."""
         p = np.asarray(proba, dtype=np.float64)
         if p.ndim != _PROBA_NDIM or p.shape[1] != self.k or p.shape[2] != _N_CLASSES:
             msg = f"expected probabilities of shape (n, {self.k}, {_N_CLASSES}), got {p.shape}"
@@ -212,13 +211,13 @@ def position_index(
     timestamps_ms: npt.NDArray[np.int64],
     k: int,
 ) -> tuple[npt.NDArray[np.intp], npt.NDArray[np.bool_]]:
-    """For each row, the rows of its ``k`` window positions: ``(index (n, k), complete (n,))``.
+    """Для каждой строки найти индексы её ``k`` позиций окна: ``(index (n, k), complete (n,))``.
 
-    Column ``j`` (0 = oldest, ``k-1`` = the row itself) is the row of the same symbol whose
-    timestamp is ``k-1-j`` minutes earlier, or ``-1`` if the table has none. Consecutive minutes of
-    a symbol are one data segment (a gap is a segment break), so a complete row has all its
-    positions inside its own segment. ``complete`` is ``True`` where no column is ``-1``. The rows
-    may be in any order; a duplicated (symbol, minute) key is a ``DataValidationError``.
+    Столбец ``j`` (0 — самая ранняя, ``k-1`` — сама строка) содержит индекс строки того же символа
+    на ``k-1-j`` минут раньше, либо ``-1``, если такой строки нет. Последовательные минуты одного
+    символа образуют один сегмент (разрыв — граница сегмента), поэтому у полной строки все позиции
+    лежат внутри её сегмента. ``complete`` равно ``True``, если в строке нет ``-1``. Порядок строк
+    произвольный; дублирующийся ключ ``(symbol, minute)`` вызывает ``DataValidationError``.
     """
     if k < 1:
         msg = "k must be >= 1"
@@ -253,9 +252,9 @@ def contiguous_groups(
     symbols: Sequence[object] | npt.NDArray[np.object_] | pd.Series,
     timestamps_ms: npt.NDArray[np.int64],
 ) -> npt.NDArray[np.int64]:
-    """Run ids for rows in the given order: a new id where the symbol changes or the step is not
-    exactly one minute. Use them as ``groups`` of ``evaluation.direction_metrics`` (switches and
-    delays never cross a run)."""
+    """Идентификаторы непрерывных серий для строк в переданном порядке: новый id при смене символа
+    или шаге, отличном от ровно одной минуты. Передавать как ``groups`` в
+    ``evaluation.direction_metrics`` (переключения и задержки не пересекают границы серий)."""
     stamps = np.asarray(timestamps_ms, dtype=np.int64)
     names = np.asarray(pd.Series(symbols).astype(str).to_numpy())
     if names.shape != stamps.shape:

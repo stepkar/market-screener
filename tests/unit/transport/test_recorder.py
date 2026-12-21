@@ -1,4 +1,4 @@
-"""Poll recorder: JSONL lines in per-UTC-day gzip files, readable by ``gzip.open``."""
+"""Рекордер опросов: строки JSONL в дневных gzip-файлах по UTC, читаемых ``gzip.open``."""
 
 from __future__ import annotations
 
@@ -94,7 +94,7 @@ def test_iter_records_single_file_and_blank_lines(tmp_path: Path) -> None:
     file = tmp_path / "api-2026-01-01.jsonl.gz"
     with gzip.open(file, "wt", encoding="utf-8") as handle:
         handle.write(record(T0).as_json() + "\n\n[1]\n")
-    assert len(list(iter_records(file))) == 1  # blank line and non-object line skipped
+    assert len(list(iter_records(file))) == 1  # пустая строка и не-объект пропускаются
 
 
 def test_write_error_is_logged_not_raised(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
@@ -115,7 +115,7 @@ def test_truncated_trailing_member_is_dropped_with_a_warning(
     file = recorder.path_for(T0)
     third = gzip.compress((record(T0 + 2).as_json() + "\n").encode())
     with file.open("ab") as handle:
-        handle.write(third[: len(third) // 2])  # crash in the middle of the last member
+        handle.write(third[: len(third) // 2])  # обрыв посередине последнего gzip-блока
     with caplog.at_level(logging.WARNING):
         loaded = list(iter_records(tmp_path))
     assert [r["receive_ts_ms"] for r in loaded] == [T0, T0 + 1]

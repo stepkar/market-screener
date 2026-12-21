@@ -1,38 +1,38 @@
-"""Wire-contract models of the inference service (pydantic v2 boundary models).
+"""Сетевые контракты сервиса инференса (граничные модели Pydantic v2).
 
-Two versioned contracts live here:
+Здесь описаны два версионированных контракта:
 
-* ``model-window-64x6-v1`` — input window envelope published by the customer (camelCase wire
-  names; the file name keeps the historical ``ds-window-envelope.v1``).
-* ``ms-result.v1`` — output message, one per task (snake_case wire names, architecture 11.5).
+* ``model-window-64x6-v1`` — входной конверт окон от заказчика (camelCase в JSON; имя файла
+  исторически сохраняет ``ds-window-envelope.v1``).
+* ``ms-result.v1`` — выходное сообщение, по одному на задачу (snake_case в JSON).
 
-Models are structural only for the DS envelope: semantic window checks (shape, column order,
-timestamp spacing) belong to the window validator, not here.
+Для конверта DS модели проверяют только структуру: семантические проверки окна (форма,
+порядок колонок, шаг меток времени) выполняет валидатор окон, а не этот модуль.
 
-Invariants of ``ms-result.v1`` that JSON Schema cannot express and that are enforced only by
-the validators in this module (the reference implementation):
+Инварианты ``ms-result.v1``, которые нельзя выразить в JSON Schema и которые проверяются
+только валидаторами этого модуля (эталонная реализация):
 
-* ``status == OK`` requires a prediction, no reason and ``model.version``; ``NO_SIGNAL`` requires
-  a reason and no prediction;
+* ``status == OK`` требует наличие ``prediction``, отсутствие ``reason`` и заданную
+  ``model.version``; ``NO_SIGNAL`` требует ``reason`` и отсутствие ``prediction``;
 * ``model.name == task``;
-* ``prediction.label`` / ``raw_label`` are class names of ``task``; ``prediction.code`` equals
-  the class code of ``label``;
-* ``prediction.probabilities`` has exactly the class names of ``task`` as keys and sums to 1
-  (tolerance 1e-6);
-* ``ResultInput`` with a ``task``: ``label`` is a class name of that task, ``missing`` is true
-  exactly when ``label`` is null, ``label`` and ``probabilities`` are both set or both null,
-  and the probabilities follow the same key / sum rules;
-* timestamps are timezone-aware.
+* ``prediction.label`` и ``raw_label`` — имена классов задачи ``task``; ``prediction.code``
+  совпадает с кодом класса для ``label``;
+* ``prediction.probabilities`` содержит в ключах ровно имена классов ``task`` и в сумме даёт 1
+  (допуск 1e-6);
+* для ``ResultInput`` с заданной ``task``: ``label`` — имя класса этой задачи, ``missing`` равно
+  true ровно тогда, когда ``label`` равен null, ``label`` и ``probabilities`` заданы либо оба
+  null, а вероятности подчиняются тем же правилам ключей и суммы;
+* все метки времени содержат часовой пояс (timezone-aware).
 
-Deliberate choices:
+Осознанные проектные решения:
 
-* Non-UTC offsets (e.g. ``+03:00``) are accepted and normalized to the same instant in UTC on
-  output (``...Z``); inputs are not rejected for their offset.
-* Output datetimes keep microseconds when present (``05.120000Z``, not the spec example's
-  ``05.120Z``); both parse to the same instant.
-* Numeric, integer and boolean fields are strict (no string -> number, float -> int or
-  bool -> int coercion); float fields still accept JSON integers.
-* DS models validate by alias only (``pointsCollected``, not ``points_collected``).
+* Смещения, отличные от UTC (например ``+03:00``), принимаются и на выходе нормализуются к тому
+  же моменту в UTC (``...Z``); входные данные не отклоняются из-за смещения.
+* Выходные ``datetime`` сохраняют микросекунды, если они есть (``05.120000Z``, а не
+  ``05.120Z``); обе записи соответствуют одному моменту времени.
+* Числовые, целочисленные и булевы поля строгие (без приведения строка -> число, float -> int
+  или bool -> int); при этом float-поля принимают целые числа JSON.
+* Модели DS валидируются строго по alias (``pointsCollected``, а не ``points_collected``).
 """
 
 from __future__ import annotations
@@ -95,7 +95,7 @@ _MIFI_DESCRIPTION: Final = (
 
 
 class _ContractModel(BaseModel):
-    """Common base: immutable, no unknown fields, no NaN/inf."""
+    """Общая база: иммутабельность, запрет лишних полей и NaN/inf."""
 
     model_config = ConfigDict(
         extra="forbid",
@@ -111,7 +111,7 @@ class _ContractModel(BaseModel):
 
 
 class DsWindowItem(_ContractModel):
-    """One symbol window of the DS envelope."""
+    """Окно одного инструмента из конверта DS."""
 
     symbol: str = Field(min_length=1)
     state: WindowState
@@ -124,7 +124,7 @@ class DsWindowItem(_ContractModel):
 
 
 class DsWindowEnvelope(_ContractModel):
-    """Input envelope ``model-window-64x6-v1``."""
+    """Входной конверт ``model-window-64x6-v1``."""
 
     contract_version: Literal["model-window-64x6-v1"] = Field(alias="contractVersion")
     timeframe: Timeframe
@@ -147,7 +147,7 @@ def _check_probabilities(names: tuple[str, ...], probabilities: dict[str, float]
 
 
 class ResultModelInfo(_ContractModel):
-    """Model that produced the result."""
+    """Модель, сформировавшая результат."""
 
     name: str
     version: str | None
@@ -155,7 +155,7 @@ class ResultModelInfo(_ContractModel):
 
 
 class ResultPrediction(_ContractModel):
-    """Class prediction; labels are enum member names."""
+    """Предсказание класса; метки — имена членов перечисления."""
 
     code: StrictInt
     label: str
@@ -173,7 +173,7 @@ class ResultPrediction(_ContractModel):
 
 
 class ResultInput(_ContractModel):
-    """One input of a result; decision inputs carry the full model-output snapshot."""
+    """Один вход результата; входы решения несут полный снимок выхода модели."""
 
     timeframe: Timeframe
     window_end_ts: UtcDatetime
@@ -205,7 +205,7 @@ class ResultInput(_ContractModel):
 
 
 class MsResult(_ContractModel):
-    """Output message ``ms-result.v1``."""
+    """Выходное сообщение ``ms-result.v1``."""
 
     schema_version: Literal["ms-result.v1"]
     processing_id: str
@@ -260,15 +260,15 @@ class MsResult(_ContractModel):
         return self
 
 
-# --- mifi-signal.v0 (draft compatibility view of ms-result.v1) ---------------------------------
+# --- mifi-signal.v0 (черновое представление совместимости для ms-result.v1) ------------------
 
 
 class MifiSignal(_ContractModel):
-    """Draft output view ``mifi-signal.v0`` (customer field names; only ``OK`` results exist).
+    """Черновое представление ``mifi-signal.v0`` (имена полей заказчика; только ``OK``-результаты).
 
-    ``predicted_turn_event`` / ``event_probabilities`` are always null: turn detection is not
-    delivered. ``predicted_turn_state`` carries the direction-state class name (the customer's
-    naming, not ours).
+    ``predicted_turn_event`` и ``event_probabilities`` всегда null: детекция разворотов не
+    поставляется. ``predicted_turn_state`` несёт имя класса direction_state (терминология
+    заказчика).
     """
 
     contract_version: Literal["mifi-signal.v0"]
@@ -291,7 +291,7 @@ class MifiSignal(_ContractModel):
 
 
 def build_ms_result(result: ModelResult | DecisionResult, *, processing_id: str) -> MsResult:
-    """Convert an internal result to its ``ms-result.v1`` wire model."""
+    """Преобразовать внутренний результат в сетевую модель ``ms-result.v1``."""
     payload = to_json_dict(result)
     payload["schema_version"] = MS_RESULT_VERSION
     payload["processing_id"] = processing_id
@@ -310,7 +310,7 @@ def _schema_text(
 
 
 def export_json_schemas() -> dict[str, str]:
-    """Deterministic JSON Schema text per contract file name."""
+    """Детерминированный текст JSON Schema по имени файла контракта."""
     return {
         f"{DS_ENVELOPE_VERSION}.schema.json": _schema_text(DsWindowEnvelope, DS_ENVELOPE_VERSION),
         f"{MS_RESULT_VERSION}.schema.json": _schema_text(MsResult, MS_RESULT_VERSION),

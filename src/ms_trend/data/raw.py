@@ -1,7 +1,7 @@
-"""Read-only loader for raw minute CSV files and schema diagnostics.
+"""Read-only загрузчик сырых минутных CSV-файлов и диагностика схемы.
 
-The loader never sorts, deduplicates, strips, repairs or writes anything: raw data stays
-exactly as delivered, and every deviation from the expected schema is reported in a
+Загрузчик ничего не сортирует, не дедуплицирует, не чистит и не записывает: сырые данные
+остаются ровно в том виде, как пришли, а все расхождения с ожидаемой схемой фиксируются в
 :class:`SchemaDiff`.
 """
 
@@ -47,14 +47,14 @@ if tuple(EXPECTED_RAW_SCHEMA) != tuple(RAW_COLUMNS):  # pragma: no cover - impor
 CRITICAL_COLUMNS: Final = frozenset(RAW_COLUMNS) - {"signal_barrier"}
 TIMESTAMP_COLUMN: Final = "timestamp"
 EPOCH_MS_MIN: Final = 10**12
-EPOCH_MS_MAX: Final = 10**13  # exclusive
+EPOCH_MS_MAX: Final = 10**13  # не включительно
 
 _INT_RE: Final = re.compile(r"^[+-]?\d+$", re.ASCII)
 _FLOAT_RE: Final = re.compile(
     r"^(?:[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?|[+-]?(?:nan|inf|infinity))$",
     re.IGNORECASE | re.ASCII,
 )
-# int64 min is reserved: it is the NaT sentinel of numpy datetimes.
+# Минимум int64 зарезервирован: в numpy это маркер NaT для datetime.
 _INT64_MIN: Final = -(2**63) + 1
 _INT64_MAX: Final = 2**63 - 1
 _READ_ONLY_FILE: Final = 0o444
@@ -62,7 +62,7 @@ _READ_ONLY_DIR: Final = 0o555
 
 
 class SchemaDiff(BaseModel):
-    """Deviations of a raw file (or dataset) from the expected schema."""
+    """Отклонения сырого файла (или датасета) от ожидаемой схемы."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -79,13 +79,13 @@ class SchemaDiff(BaseModel):
 
     @property
     def is_clean(self) -> bool:
-        """True when there is nothing to report."""
+        """True, если расхождений нет."""
         return not self.messages
 
 
 @dataclass(frozen=True, eq=False)
 class RawFile:
-    """One loaded raw CSV: metadata, schema diff and the typed frame (file row order)."""
+    """Один загруженный сырой CSV: метаданные, diff схемы и типизированный фрейм (порядок файла)."""
 
     name: str
     columns: tuple[str, ...]
@@ -97,7 +97,7 @@ class RawFile:
 
 @dataclass(frozen=True, eq=False)
 class RawDataset:
-    """All raw files concatenated in name order plus the aggregated schema diff."""
+    """Все сырые файлы, склеенные в порядке имён, и агрегированный diff схемы."""
 
     frame: pd.DataFrame
     files: tuple[RawFile, ...]
@@ -112,11 +112,11 @@ def _parse_int(token: str) -> int | None:
 
 
 def infer_dtype(values: Sequence[str]) -> str:
-    """Infer ``int64`` / ``float64`` / ``string`` from raw cell texts, ignoring empty cells.
+    """Определить ``int64`` / ``float64`` / ``string`` по строковым ячейкам без учёта пустых.
 
-    Independent of the pandas version. ``nan`` / ``inf`` tokens count as ``float64``.
-    No non-empty values -> ``string``. For the ``symbol`` column the expected dtype
-    ``string`` accepts any inferred dtype (symbols may look numeric).
+    Не зависит от версии pandas. Токены ``nan`` / ``inf`` считаются ``float64``.
+    Если непустых значений нет — ``string``. Для колонки ``symbol`` ожидаемый тип ``string``
+    принимает любой выведенный тип (символы могут выглядеть как числа).
     """
     present = [v for v in values if v != ""]
     if not present:
@@ -135,7 +135,7 @@ def _reject_symlink(path: Path) -> None:
 
 
 def relative_name(path: Path, root: Path) -> str:
-    """Posix path of ``path`` relative to ``root`` (the ``FileEntry.name`` of nested layouts)."""
+    """POSIX-путь ``path`` относительно ``root`` (``FileEntry.name`` для вложенных папок)."""
     return path.relative_to(root).as_posix()
 
 
@@ -144,10 +144,10 @@ def _name_key(name: str) -> bytes:
 
 
 def list_raw_files(raw_dir: Path, *, allow_empty: bool = False) -> list[Path]:
-    """Recursive ``*.csv`` files of ``raw_dir`` sorted by relative posix path (utf-8 bytes).
+    """Рекурсивный список ``*.csv`` в ``raw_dir``, отсортированный по POSIX-пути (UTF-8 байты).
 
-    ``raw_dir`` itself may be a symlink to a directory; symlinks inside it (files or
-    directories) are errors. No files is an error unless ``allow_empty``.
+    Сам ``raw_dir`` может быть симлинком на каталог; симлинки внутри него (файлы или каталоги)
+    считаются ошибкой. Пустой результат — ошибка, если не задано ``allow_empty``.
     """
     if not raw_dir.is_dir():
         msg = f"raw directory not found: {raw_dir}"
@@ -173,7 +173,7 @@ def list_raw_files(raw_dir: Path, *, allow_empty: bool = False) -> list[Path]:
 
 
 def _count_bad(values: Sequence[str], *, int_only: bool) -> int:
-    if int_only:  # tokens that do not parse to a usable int64 (incl. overflow / NaT sentinel)
+    if int_only:  # токены, не парсящиеся в валидный int64 (вкл. переполнение и маркер NaT)
         return sum(1 for v in values if v != "" and _parse_int(v) is None)
     return sum(1 for v in values if v != "" and not _FLOAT_RE.fullmatch(v))
 
@@ -185,7 +185,7 @@ def _dtype_compatible(expected: str, actual: str) -> bool:
 def _column_checks(
     cells: Mapping[str, Sequence[str]],
 ) -> tuple[dict[str, dict[str, str]], dict[str, int], dict[str, int]]:
-    """Per expected column: dtype mismatches, non-numeric counts and empty-cell counts."""
+    """По ожидаемым колонкам: расхождения типов, нечисловые и пустые ячейки."""
     dtype_mismatch: dict[str, dict[str, str]] = {}
     non_numeric: dict[str, int] = {}
     empty: dict[str, int] = {}
@@ -304,14 +304,14 @@ def _typed_column(name: str, values: Sequence[str]) -> pd.Series:
     return pd.Series(list(values), dtype="string")
 
 
-# Bytes the fast parser accepts: printable ASCII except space and the quote, plus LF.
+# Байты, допустимые в быстром парсере: печатный ASCII без пробела и кавычки, плюс LF.
 _FAST_ALLOWED: Final = bytes([c for c in range(0x21, 0x7F) if c != ord('"')]) + b"\n"
 _FAST_COMMAS: Final = len(RAW_COLUMNS) - 1
 _FAST_HEADER: Final = ",".join(RAW_COLUMNS).encode("ascii")
 
 
 def _fast_frame(df: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, str]] | None:
-    """Typed frame and inferred dtypes of a pandas-parsed clean file, else ``None``."""
+    """Типизированный фрейм и типы для чистого файла из pandas, иначе ``None``."""
     columns: dict[str, pd.Series] = {}
     dtypes: dict[str, str] = {}
     for col in RAW_COLUMNS:
@@ -328,7 +328,7 @@ def _fast_frame(df: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, str]] | None:
             return None
         array = series.to_numpy()
         is_int = kind == np.dtype("int64")
-        if is_int and int(array.min()) < _INT64_MIN:  # NaT sentinel: the slow path rejects it
+        if is_int and int(array.min()) < _INT64_MIN:  # маркер NaT: медленный путь его отсеет
             return None
         if col == TIMESTAMP_COLUMN:
             if not is_int or int(array.min()) < EPOCH_MS_MIN or int(array.max()) >= EPOCH_MS_MAX:
@@ -345,7 +345,7 @@ def _fast_frame(df: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, str]] | None:
 
 
 def _fast_row_count(data: bytes) -> int | None:
-    """Number of data rows when ``data`` passes the byte-level guards of the fast parser."""
+    """Число строк данных, если ``data`` проходит байтовые проверки быстрого парсера."""
     if not data or data.translate(None, _FAST_ALLOWED):
         return None
     lines = data.count(b"\n") + (0 if data.endswith(b"\n") else 1)
@@ -356,11 +356,11 @@ def _fast_row_count(data: bytes) -> int | None:
 
 
 def _read_raw_csv_fast(path: Path) -> RawFile | None:
-    """pandas parser for files that are fully clean; ``None`` means "use the slow parser".
+    """Парсер на базе pandas для полностью чистых файлов; ``None`` — откат на медленный парсер.
 
-    Accepts only a file whose every byte is plain ASCII without spaces, quotes or CR, with the
-    exact expected header, a consistent number of lines and commas, and cells that pandas parses
-    into int64 / float64 without any NaN-filtering. Anything else (and any exception) falls back.
+    Принимает только файлы из чистого ASCII без пробелов, кавычек и CR, с точным ожидаемым
+    заголовком, согласованным числом строк и запятых и ячейками, которые pandas разбирает в
+    int64 / float64 без фильтрации NaN. В любом другом случае (и при ошибке) идёт откат.
     """
     try:
         data = path.read_bytes()
@@ -394,10 +394,10 @@ def _read_raw_csv_fast(path: Path) -> RawFile | None:
 
 
 def read_raw_csv(path: Path, *, fast: bool = True) -> RawFile:
-    """Read one raw CSV without sorting, deduplication, stripping or repair.
+    """Прочитать один сырой CSV без сортировки, дедупликации, обрезки пробелов и починки.
 
-    ``fast`` tries the pandas parser first; it only accepts clean files and produces exactly
-    what the row-by-row parser would, every other file is parsed by the latter.
+    При ``fast=True`` сначала пробует парсер на базе pandas; он принимает только чистые файлы и
+    даёт ровно тот же результат, что и построчный парсер, которым разбираются все остальные файлы.
     """
     _reject_symlink(path)
     if fast and (raw := _read_raw_csv_fast(path)) is not None:
@@ -406,7 +406,7 @@ def read_raw_csv(path: Path, *, fast: bool = True) -> RawFile:
 
 
 def _read_raw_csv_slow(path: Path) -> RawFile:
-    """Row-by-row parser: the reference behaviour (and fallback) for every file."""
+    """Построчный парсер: эталонное поведение (и fallback) для любых файлов."""
     try:
         with path.open("r", encoding="utf-8", newline="") as handle:
             reader = csv.reader(handle)
@@ -428,7 +428,7 @@ def _read_raw_csv_slow(path: Path) -> RawFile:
     for row in rows:
         if len(row) != width:
             ragged += 1
-            row = [*row, *([""] * width)][:width]  # noqa: PLW2901  # pad / truncate, counted
+            row = [*row, *([""] * width)][:width]  # noqa: PLW2901  # дополняем/обрезаем, считаем
         for col, value in zip(columns, row, strict=True):
             cells[col].append(value)
 
@@ -465,7 +465,7 @@ def _sum_counts(counts: Sequence[Mapping[str, int]]) -> dict[str, int]:
 
 
 def merge_diffs(items: Sequence[tuple[str, SchemaDiff]]) -> SchemaDiff:
-    """Aggregate per-file diffs (given in file-name order); messages are prefixed by file name."""
+    """Агрегировать diff по файлам (в порядке имён); сообщения предваряются именем файла."""
     diffs = [d for _, d in items]
     missing_all = {c for d in diffs for c in d.missing_columns}
     unexpected: list[str] = []
@@ -486,11 +486,11 @@ def merge_diffs(items: Sequence[tuple[str, SchemaDiff]]) -> SchemaDiff:
 
 
 def load_raw(source: Path | Sequence[Path], *, fast: bool = True) -> RawDataset:
-    """Load a raw directory (or explicit files); files are concatenated in name order.
+    """Загрузить каталог с сырыми данными (или список файлов), склеив их в порядке имён.
 
-    For a directory, file names are posix paths relative to it (recursive search). For an
-    explicit list of files the name is the bare file name (so equal names are an error). The
-    frame keeps the order of that sort: nothing inside it is sorted or repaired.
+    Для каталога имена файлов — POSIX-пути относительно него (рекурсивный обход). Для явного
+    списка файлов используется basename (совпадающие имена дают ошибку). Итоговый фрейм сохраняет
+    порядок этой сортировки: внутри файлов ничего не сортируется и не правится.
     """
     if isinstance(source, Path):
         paths = list_raw_files(source)
@@ -519,7 +519,7 @@ def load_raw(source: Path | Sequence[Path], *, fast: bool = True) -> RawDataset:
 
 
 def lock_raw_dir(raw_dir: Path) -> None:
-    """Make the raw tree read-only recursively (files 0o444, directories 0o555)."""
+    """Рекурсивно перевести каталог сырых данных в read-only (файлы 0o444, каталоги 0o555)."""
     if not raw_dir.is_dir():
         msg = f"raw directory not found: {raw_dir}"
         raise DataValidationError(msg)
@@ -544,11 +544,11 @@ def lock_raw_dir(raw_dir: Path) -> None:
 
 
 def ensure_not_in_raw(path: Path, raw_dir: Path) -> None:
-    """Raise when ``path`` (after resolving ``..``, symlinks, filesystem case) is in ``raw_dir``."""
+    """Ошибка, если ``path`` (с учётом ``..``, симлинков и регистра ФС) внутри ``raw_dir``."""
     resolved = path.resolve()
     inside = resolved.is_relative_to(raw_dir.resolve())
     if not inside and raw_dir.exists():
-        # case-insensitive filesystems: compare the nearest existing ancestors by identity
+        # Регистронезависимые ФС: сравниваем ближайших существующих предков по inode
         inside = any(
             candidate.exists() and candidate.samefile(raw_dir)
             for candidate in (resolved, *resolved.parents)

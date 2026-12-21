@@ -1,4 +1,4 @@
-"""Tests for core.domain."""
+"""Тесты для core.domain."""
 
 from __future__ import annotations
 
@@ -37,7 +37,7 @@ TURN_PROBA = {"TURN_DOWN": 0.1, "NO_TURN": 0.2, "TURN_UP": 0.7}
 DEC_PROBA = {"SELL": 0.1, "NO_SIGNAL": 0.2, "BUY": 0.7}
 
 
-def pred(**overrides: Any) -> Prediction:  # test helper forwarding kwargs
+def pred(**overrides: Any) -> Prediction:  # хелпер для проброса kwargs в тестах
     kwargs: dict[str, Any] = {
         "task": Task.DIRECTION_STATE,
         "label": DirectionState.BUY_HOLD,
@@ -178,9 +178,9 @@ def test_prediction_mapping_immutable_copy_and_ordered() -> None:
     src["BUY_HOLD"] = 0.0
     assert p.probabilities["BUY_HOLD"] == 0.71
     with pytest.raises(TypeError):
-        p.probabilities["BUY_HOLD"] = 0.5  # type: ignore[index]  # read-only mapping
+        p.probabilities["BUY_HOLD"] = 0.5  # type: ignore[index]  # отображение только для чтения
     with pytest.raises(dataclasses.FrozenInstanceError):
-        p.confidence = 0.0  # type: ignore[misc]  # frozen
+        p.confidence = 0.0  # type: ignore[misc]  # замороженная модель
 
 
 # --- ModelResult -----------------------------------------------------------------------------
@@ -217,7 +217,7 @@ def test_non_numeric_probability_or_confidence_is_value_error() -> None:
 
 
 def test_model_result_requires_utc() -> None:
-    naive = dt.datetime(2026, 12, 10, 12, 0)  # naive on purpose
+    naive = dt.datetime(2026, 12, 10, 12, 0)  # намеренно без tzinfo
     with pytest.raises(ValueError, match="window_end_ts must be timezone-aware"):
         model_result(window_end_ts=naive)
     with pytest.raises(ValueError, match="generated_at must be timezone-aware"):
@@ -264,7 +264,7 @@ def test_model_result_latency(latency: float) -> None:
 
 
 def test_decision_input_utc_and_mapping() -> None:
-    naive = dt.datetime(2026, 12, 10, 12, 0)  # naive on purpose
+    naive = dt.datetime(2026, 12, 10, 12, 0)  # намеренно без tzinfo
     with pytest.raises(ValueError, match="window_end_ts"):
         decision_input(window_end_ts=naive)
     with pytest.raises(ValueError, match="available_at"):
@@ -274,7 +274,7 @@ def test_decision_input_utc_and_mapping() -> None:
         decision_input(available_at=TS.astimezone(plus3))
     item = decision_input()
     with pytest.raises(TypeError):
-        item.probabilities["NEUTRAL"] = 0.0  # type: ignore[index]  # read-only mapping
+        item.probabilities["NEUTRAL"] = 0.0  # type: ignore[index]  # отображение только для чтения
     missing = decision_input(label=None, probabilities=None, missing=True)
     assert missing.probabilities is None
 
@@ -488,7 +488,7 @@ def test_to_json_dict_decision() -> None:
     assert missing_inputs[0]["probabilities"] is None
 
 
-# --- numpy scalar coercion -------------------------------------------------------------------
+# --- Приведение скаляров numpy ---------------------------------------------------------------
 
 
 @pytest.mark.parametrize("dtype", [np.float32, np.float64])

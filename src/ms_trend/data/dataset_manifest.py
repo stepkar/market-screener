@@ -1,4 +1,4 @@
-"""Dataset manifest: fingerprint of the raw CSV files, written once and verified later."""
+"""Манифест датасета: отпечаток сырых CSV-файлов, записывается один раз и проверяется позже."""
 
 from __future__ import annotations
 
@@ -41,7 +41,7 @@ _EPOCH: Final = dt.datetime(1970, 1, 1, tzinfo=dt.UTC)
 
 
 class RawDataChangedError(DataValidationError):
-    """Raw files differ from the recorded dataset manifest."""
+    """Сырые файлы отличаются от зафиксированного манифеста датасета."""
 
 
 class _Frozen(BaseModel):
@@ -49,7 +49,7 @@ class _Frozen(BaseModel):
 
 
 class FileEntry(_Frozen):
-    """One raw file."""
+    """Один сырой файл."""
 
     name: str
     size_bytes: int
@@ -60,7 +60,7 @@ class FileEntry(_Frozen):
 
 
 class SymbolEntry(_Frozen):
-    """Row count and time span of one symbol across all files."""
+    """Число строк и временной диапазон одного инструмента по всем файлам."""
 
     symbol: str
     rows: int
@@ -69,21 +69,21 @@ class SymbolEntry(_Frozen):
 
 
 class Period(_Frozen):
-    """Global time span (ISO-8601 UTC, ms, ``Z``)."""
+    """Общий временной диапазон (ISO-8601 UTC, мс, ``Z``)."""
 
     start: str
     end: str
 
 
 class SchemaActual(_Frozen):
-    """Columns and dtypes observed over all files (``mixed`` where files disagree)."""
+    """Колонки и типы, наблюдаемые во всех файлах (``mixed`` при расхождении между файлами)."""
 
     columns: list[str]
     dtypes: dict[str, str]
 
 
 class DatasetManifest(_Frozen):
-    """Dataset manifest, version 1."""
+    """Манифест датасета, версия 1."""
 
     manifest_version: Literal[1]
     files: list[FileEntry]
@@ -98,13 +98,13 @@ class DatasetManifest(_Frozen):
 
 
 def iso_utc_ms(epoch_ms: int) -> str:
-    """Format epoch milliseconds as ``YYYY-MM-DDTHH:MM:SS.mmmZ`` without float rounding."""
+    """Отформатировать epoch ms в ``YYYY-MM-DDTHH:MM:SS.mmmZ`` без float-округления."""
     moment = _EPOCH + dt.timedelta(milliseconds=epoch_ms)
     return f"{moment:%Y-%m-%dT%H:%M:%S}.{moment.microsecond // 1000:03d}Z"
 
 
 def file_digest(path: Path) -> tuple[int, str]:
-    """Return ``(size_bytes, sha256_hex)`` reading the file in 1 MiB chunks."""
+    """Вернуть ``(size_bytes, sha256_hex)``, читая файл чанками по 1 МиБ."""
     digest = hashlib.sha256()
     size = 0
     with path.open("rb") as handle:
@@ -115,7 +115,7 @@ def file_digest(path: Path) -> tuple[int, str]:
 
 
 def compute_file_entry(path: Path, raw: RawFile) -> FileEntry:
-    """Combine the byte fingerprint of ``path`` with the parsed metadata ``raw``."""
+    """Объединить байтовый отпечаток ``path`` с распарсенными метаданными ``raw``."""
     size, sha = file_digest(path)
     return FileEntry(
         name=raw.name,
@@ -128,7 +128,7 @@ def compute_file_entry(path: Path, raw: RawFile) -> FileEntry:
 
 
 def _symbol_entries(frame: pd.DataFrame) -> list[SymbolEntry]:
-    """Per-symbol stats; empty symbols are skipped, timestamps outside epoch-ms are ignored."""
+    """Статистика по символам; пустые символы и таймстемпы вне epoch-ms игнорируются."""
     if "symbol" not in frame.columns or "timestamp" not in frame.columns:
         return []
     if not pd.api.types.is_datetime64_any_dtype(frame["timestamp"]):
@@ -170,7 +170,7 @@ def _period(symbols: Sequence[SymbolEntry]) -> Period | None:
     lasts = [s.last_ts for s in symbols if s.last_ts is not None]
     if not firsts or not lasts:
         return None
-    return Period(start=min(firsts), end=max(lasts))  # fixed-width ISO sorts chronologically
+    return Period(start=min(firsts), end=max(lasts))  # ISO фикс. ширины сортируется по времени
 
 
 def _schema_actual(files: Sequence[FileEntry]) -> SchemaActual:
@@ -193,9 +193,9 @@ def build_manifest(
     created_at: dt.datetime | None = None,
     code_version: str | None = None,
 ) -> DatasetManifest:
-    """Fingerprint every ``*.csv`` of ``raw_dir``.
+    """Снять отпечаток со всех ``*.csv`` в ``raw_dir``.
 
-    Same bytes and the same ``created_at`` / ``code_version`` give an identical manifest.
+    Одинаковые байты и одинаковые ``created_at`` / ``code_version`` дают идентичный манифест.
     """
     paths = list_raw_files(raw_dir)
     before = [file_digest(p) for p in paths]
@@ -234,7 +234,7 @@ def build_manifest(
 
 
 def manifest_json(manifest: DatasetManifest) -> str:
-    """Canonical JSON text of the manifest (sorted keys, 2-space indent, trailing newline)."""
+    """Каноничный JSON манифеста (отсортированные ключи, отступ 2 пробела, перевод строки)."""
     data = manifest.model_dump(mode="json")
     return json.dumps(data, sort_keys=True, indent=2, ensure_ascii=False) + "\n"
 
@@ -244,7 +244,7 @@ def _short(sha: str) -> str:
 
 
 def _diff_files(recorded: Sequence[FileEntry], current: Mapping[str, tuple[int, str]]) -> list[str]:
-    """Human-readable differences between recorded entries and current ``(size, sha)``."""
+    """Человекочитаемые расхождения между записями манифеста и текущими ``(size, sha)``."""
     lines: list[str] = []
     known = {e.name for e in recorded}
     for entry in sorted(recorded, key=lambda e: e.name):
@@ -286,7 +286,7 @@ def _current_digests(raw_dir: Path) -> dict[str, tuple[int, str]]:
 
 
 def verify_raw_unchanged(manifest_path: Path, raw_dir: Path) -> DatasetManifest:
-    """Return the manifest if every raw file matches it; raise ``RawDataChangedError`` otherwise."""
+    """Вернуть манифест, если все сырые файлы совпадают с ним; иначе ``RawDataChangedError``."""
     manifest = _read_manifest(manifest_path)
     _raise_if_changed(manifest, _current_digests(raw_dir))
     return manifest
@@ -297,10 +297,10 @@ def _volatile_free(manifest: DatasetManifest) -> str:
 
 
 def write_manifest(manifest: DatasetManifest, out: Path, *, raw_dir: Path) -> bool:
-    """Atomically write ``manifest`` to ``out``; return False when nothing had to change.
+    """Атомарно записать ``manifest`` в ``out``; вернуть False, если изменений нет.
 
-    Refuses paths inside ``raw_dir`` and refuses to touch an existing manifest whose raw
-    files no longer match the new one.
+    Запрещает запись внутрь ``raw_dir`` и отказывается перезаписывать существующий манифест,
+    если его сырые файлы больше не совпадают с новым.
     """
     ensure_not_in_raw(out, raw_dir)
     text = manifest_json(manifest)
@@ -329,7 +329,7 @@ _SUMS_LINE: Final = re.compile(r"^(?P<sha>[0-9a-fA-F]{64}) [ *](?P<path>.+)$")
 
 @dataclass(frozen=True)
 class ShippedReport:
-    """Result of comparing raw files with the customer's ``shasum -a 256`` list."""
+    """Результат сверки сырых файлов со списком ``shasum -a 256`` от заказчика."""
 
     checked: int
     ok: int
@@ -339,12 +339,12 @@ class ShippedReport:
 
     @property
     def passed(self) -> bool:
-        """True when every listed file matches and no unlisted file exists."""
+        """True, если все перечисленные файлы совпали и лишних файлов нет."""
         return not (self.mismatched or self.missing or self.extra) and self.checked == self.ok
 
 
 def parse_sha256sums(text: str) -> dict[str, str]:
-    """Parse ``<sha256>  <path>`` lines (``shasum -a 256`` / ``sha256sum``) into ``{path: sha}``."""
+    """Разобрать ``<sha256>  <path>`` (``shasum -a 256`` / ``sha256sum``) в ``{path: sha}``."""
     sums: dict[str, str] = {}
     for number, line in enumerate(text.splitlines(), start=1):
         if not line.strip():
@@ -362,7 +362,7 @@ def parse_sha256sums(text: str) -> dict[str, str]:
 
 
 def _match_names(listed: Sequence[str], actual: set[str]) -> dict[str, str | None]:
-    """Map each listed path to a name relative to the raw dir (longest matching suffix)."""
+    """Сопоставить пути из списка с путями относительно raw_dir (по длиннейшему суффиксу)."""
     mapping: dict[str, str | None] = {}
     for path in listed:
         parts = path.split("/")
@@ -373,11 +373,11 @@ def _match_names(listed: Sequence[str], actual: set[str]) -> dict[str, str | Non
 
 
 def verify_shipped(raw_dir: Path, sums_path: Path) -> ShippedReport:
-    """Compare every raw file with the customer's SHA-256 list (read-only).
+    """Сверить все сырые файлы со списком SHA-256 заказчика (только чтение).
 
-    Paths in the list are relative to the directory that contains ``raw/`` (for example
-    ``raw/marketscreener/2026-10-01/A.csv``); they are matched to files of ``raw_dir`` by their
-    longest path suffix. Files not listed, listed files not found and changed bytes all fail.
+    Пути в списке заданы относительно каталога, содержащего ``raw/`` (например,
+    ``raw/marketscreener/2026-10-01/A.csv``); они сопоставляются с файлами в ``raw_dir`` по
+    самому длинному суффиксу пути. Лишние файлы, отсутствующие файлы и изменённые байты дают fail.
     """
     try:
         text = sums_path.read_text(encoding="utf-8")

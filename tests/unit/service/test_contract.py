@@ -1,4 +1,4 @@
-"""Tests for service.contract: models, JSON Schema export, drift."""
+"""Тесты для service.contract: модели, экспорт JSON Schema, проверка дрейфа."""
 
 from __future__ import annotations
 
@@ -45,7 +45,7 @@ GEN = dt.datetime(2026, 12, 10, 12, 0, 5, 120000, tzinfo=dt.UTC)
 PID = "5d1c0e7a-0000-5000-8000-000000000001"
 
 
-# --- fixtures from architecture 11.2 / 11.5 --------------------------------------------------
+# --- фикстуры контракта --------------------------------------------------------------------
 
 
 def ds_envelope() -> dict[str, Any]:
@@ -159,7 +159,7 @@ def js_validate(instance: object, name: str) -> None:
     jsonschema.Draft202012Validator(schema(name)).validate(instance)
 
 
-# --- positive: models AND exported JSON Schema -----------------------------------------------
+# --- позитивные проверки: модели и экспортированные JSON Schema ----------------------------
 
 
 def test_ds_envelope_valid() -> None:
@@ -169,7 +169,7 @@ def test_ds_envelope_valid() -> None:
     assert env.lookback_steps == 64
     assert len(env.items[0].features) == 64
     dumped = json.loads(env.model_dump_json())
-    assert dumped == raw  # alias casing and Z timestamps survive the round trip
+    assert dumped == raw  # регистр alias-полей и Z-метки сохраняются при round-trip
 
 
 def test_ds_envelope_validates_by_alias_only() -> None:
@@ -201,7 +201,7 @@ def test_non_utc_offset_is_normalized_to_z() -> None:
 
 
 def test_ms_result_dump_pins_null_and_default_fields() -> None:
-    raw = ms_result_ok()  # section 11.5 shape: inputs carry only three fields
+    raw = ms_result_ok()  # минимальная форма inputs: заданы только три поля
     dumped = json.loads(MsResult.model_validate(raw).model_dump_json())
     assert dumped["inputs"] == [
         {
@@ -227,7 +227,7 @@ def test_ms_result_serializes_utc_with_z() -> None:
     assert dumped["window_end_ts"] == "2026-12-10T12:00:00Z"
 
 
-# --- negative --------------------------------------------------------------------------------
+# --- негативные проверки -------------------------------------------------------------------
 
 
 def mutated(base: dict[str, Any], path: tuple[str | int, ...], value: object) -> dict[str, Any]:
@@ -469,7 +469,7 @@ def test_ds_envelope_structural_negatives() -> None:
         del raw["items"][0][key]
         with pytest.raises(ValidationError):
             DsWindowEnvelope.model_validate(raw)
-    with pytest.raises(ValidationError):  # the old name is gone
+    with pytest.raises(ValidationError):  # старое имя поля удалено
         DsWindowEnvelope.model_validate(mutated(ds_envelope(), ("items", 0, "pointCount"), 64))
 
 
@@ -501,7 +501,7 @@ def test_ds_envelope_warmup_item_with_empty_features_and_customer_reason() -> No
 
 def test_ds_envelope_does_not_check_semantics() -> None:
     raw = mutated(ds_envelope(), ("items", 0, "features"), [[1.0, 2.0]])
-    DsWindowEnvelope.model_validate(raw)  # shape/columns/spacing are the validator's job
+    DsWindowEnvelope.model_validate(raw)  # форма, колонки и шаг — задача валидатора
 
 
 def test_json_schema_rejects_what_models_reject() -> None:
@@ -621,7 +621,7 @@ def test_build_ms_result_round_trip(make: Any) -> None:
     assert wire == original
 
 
-# --- schema export + drift -------------------------------------------------------------------
+# --- экспорт схем и дрейф ------------------------------------------------------------------
 
 
 def test_export_json_schemas_deterministic_and_named() -> None:

@@ -1,16 +1,16 @@
-"""Mock of the customer API for demos and tests: ``GET /windows`` serves fresh DS envelopes.
+"""Имитатор API заказчика для демо и тестов: ``GET /windows`` отдаёт свежие конверты DS.
 
-MOCK DATA: windows are cut from the synthetic ``sample_minutes.csv`` (fixtures/raw) and their
-timestamps are shifted to "now minus a delivery delay". Every response carries ``X-Mock: 1`` and
-an honest ``generatedAt`` (the mock's own clock). It is a stand-in for the real API when that is
-unreachable; it is never customer data.
+MOCK-ДАННЫЕ: окна нарезаются из синтетического ``sample_minutes.csv`` (fixtures/raw), а их
+метки времени сдвигаются к «сейчас минус задержка доставки». Каждый ответ несёт ``X-Mock: 1`` и
+честный ``generatedAt`` (по часам самого имитатора). Это заглушка на случай недоступности
+реального API, а не данные заказчика.
 
-Settings (env): ``PORT`` (9100), ``MOCK_API_DATA`` (CSV path), ``MOCK_API_DELAY_MIN`` (minutes
-between the close of the last bar and the response, 4), ``MOCK_API_WARMUP_SHARE`` (share of
-WARMUP items, 0.1), ``MOCK_API_SYMBOLS`` (comma list, default every symbol of the CSV),
-``MOCK_API_TOKEN`` (when set, ``Authorization: Bearer <t>`` or ``X-API-Key: <t>`` is required).
-Query: ``readyOnly=true`` drops WARMUP items. The same minute always yields the same windows
-(a repeated poll is a DUPLICATE for the service).
+Настройки (env): ``PORT`` (9100), ``MOCK_API_DATA`` (путь к CSV), ``MOCK_API_DELAY_MIN`` (минут
+между закрытием последнего бара и ответом, 4), ``MOCK_API_WARMUP_SHARE`` (доля элементов
+WARMUP, 0.1), ``MOCK_API_SYMBOLS`` (список через запятую, по умолчанию все символы из CSV),
+``MOCK_API_TOKEN`` (если задан, требуется ``Authorization: Bearer <t>`` или ``X-API-Key: <t>``).
+Параметр запроса ``readyOnly=true`` отфильтровывает WARMUP. В пределах одной минуты всегда
+возвращаются одни и те же окна (повторный опрос воспринимается сервисом как DUPLICATE).
 """
 
 from __future__ import annotations
@@ -41,7 +41,7 @@ Row = list[float]
 
 @dataclass(frozen=True)
 class Settings:
-    """Mock behaviour."""
+    """Параметры поведения имитатора."""
 
     delay_min: float = 4.0
     warmup_share: float = 0.1
@@ -49,7 +49,7 @@ class Settings:
 
 
 def load_runs(path: Path, symbols: tuple[str, ...] = ()) -> dict[str, list[Row]]:
-    """Longest run of consecutive minutes per symbol: ``{symbol: rows[(rd,o,h,l,c,v)]}``."""
+    """Самая длинная непрерывная серия минут по символу: ``{symbol: rows[(rd,o,h,l,c,v)]}``."""
     series: dict[str, list[tuple[int, Row]]] = {}
     with path.open(encoding="utf-8", newline="") as handle:
         for record in csv.DictReader(handle):
@@ -77,7 +77,7 @@ def load_runs(path: Path, symbols: tuple[str, ...] = ()) -> dict[str, list[Row]]
 
 
 def window_end_ms(now_ms: int, delay_min: float) -> int:
-    """Open time of the newest bar that closed at least ``delay_min`` minutes ago."""
+    """Время открытия последнего бара, закрывшегося не менее ``delay_min`` минут назад."""
     return (now_ms - int(delay_min * BAR_MS)) // BAR_MS * BAR_MS - BAR_MS
 
 
@@ -88,7 +88,7 @@ def _is_warmup(symbol: str, end_ms: int, share: float) -> bool:
 def build_envelope(
     runs: dict[str, list[Row]], now_ms: int, settings: Settings, *, ready_only: bool
 ) -> dict[str, object]:
-    """One envelope: every symbol's window ending at the newest sufficiently old closed bar."""
+    """Один конверт: по окну на символ, до последнего закрытого бара с нужной задержкой."""
     end_ms = window_end_ms(now_ms, settings.delay_min)
     items: list[dict[str, object]] = []
     for symbol in sorted(runs):
@@ -131,7 +131,7 @@ def _item(
 
 
 def authorized(headers: dict[str, str], token: str | None) -> bool:
-    """``True`` when no token is configured or a matching credential header is present."""
+    """``True``, если токен не задан или передан совпадающий заголовок авторизации."""
     if token is None:
         return True
     lowered = {key.lower(): value for key, value in headers.items()}
@@ -139,7 +139,7 @@ def authorized(headers: dict[str, str], token: str | None) -> bool:
 
 
 def make_handler(runs: dict[str, list[Row]], settings: Settings) -> type[BaseHTTPRequestHandler]:
-    """Request handler class bound to the data and settings."""
+    """Класс обработчика запросов, привязанный к данным и настройкам."""
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, fmt: str, *args: object) -> None:
@@ -173,7 +173,7 @@ def make_handler(runs: dict[str, list[Row]], settings: Settings) -> type[BaseHTT
 
 
 def main() -> None:
-    """Bind the mock API and serve until interrupted."""
+    """Запускает имитатор API и обслуживает запросы до остановки."""
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     wanted = tuple(
         part.strip() for part in os.environ.get("MOCK_API_SYMBOLS", "").split(",") if part.strip()
@@ -185,7 +185,7 @@ def main() -> None:
         token=os.environ.get("MOCK_API_TOKEN") or None,
     )
     port = int(os.environ.get("PORT", str(DEFAULT_PORT)))
-    # Container must accept traffic from the other containers.
+    # Контейнер должен принимать трафик от остальных контейнеров.
     server = ThreadingHTTPServer(("0.0.0.0", port), make_handler(runs, settings))  # noqa: S104
     LOGGER.info("mock API (synthetic data) on port %s, symbols=%s", port, sorted(runs))
     try:

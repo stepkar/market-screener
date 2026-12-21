@@ -1,24 +1,23 @@
-"""Evaluate the direction model against its baselines: ``ms-trend evaluate`` (architecture §9).
+"""Оценка модели направления на фоне бейзлайнов: ``ms-trend evaluate``.
 
-One code path scores the model and the baselines on the SAME rows of one split part:
+Единый код оценивает модель и бейзлайны на ОДНИХ И ТЕХ ЖЕ строках выбранной части сплита:
 
-* ``val`` (development): the part the model was early-stopped, calibrated and tuned on, so the
-  numbers are optimistic and the report says so;
-* ``test`` (``--final``): read only after the frozen split manifest was checked
-  (``evaluation.access_log.final_evaluation`` calls this with the manifest it validated and
-  journals the access only when this function returns).
+* ``val`` (разработка): на этой части выполнялись ранняя остановка, калибровка и подбор порогов,
+  поэтому оценки оптимистичны, о чём прямо говорится в отчёте;
+* ``test`` (``--final``): читается только после проверки замороженного манифеста сплита
+  (``evaluation.access_log.final_evaluation`` передаёт валидированный манифест и записывает
+  факт обращения в журнал только при успешном завершении этой функции).
 
-Rows are the part's examples that have all ``k`` window positions (the first ``k - 1`` minutes of
-every contiguous run are not scored, for every candidate alike). The majority and stratified
-baselines see the feature matrix, the rule-based baseline the raw ``(64, 6)`` windows of the same
-rows. The model is reported twice: ``model_raw`` is the argmax of the uncalibrated probabilities
-(no smoothing, no thresholds), ``model`` the full head (calibration, smoothing, confidence
-threshold, confirmation).
+Оцениваются строки части, для которых доступны все ``k`` позиций окна (первые ``k - 1`` минут
+каждого непрерывного сегмента не оцениваются одинаково для всех кандидатов). Бейзлайны majority и
+stratified работают по матрице фич, а rule-based — по сырым окнам ``(64, 6)`` тех же строк. Модель
+в отчёте фигурирует дважды: ``model_raw`` — argmax некалиброванных вероятностей (без сглаживания и
+порогов), ``model`` — полная голова (калибровка, сглаживание, порог уверенности, подтверждение).
 
-Run outputs (``runs/<run_id>/``): ``evaluation.json``, ``evaluation.md``, ``model-card.md``. A
-final run also writes ``reports/evaluation.md``, ``reports/evaluation-direction_state-1m.md`` and
-``reports/model-card.md``; a development run writes the same under ``reports/dev/`` so it can
-never replace a final report. Nothing is written when the evaluation fails.
+Артефакты запуска (``runs/<run_id>/``): ``evaluation.json``, ``evaluation.md``, ``model-card.md``.
+Финальный прогон также пишет ``reports/evaluation.md``,
+``reports/evaluation-direction_state-1m.md`` и ``reports/model-card.md``; рабочий прогон пишет их в
+``reports/dev/``, чтобы не перезаписать финальный отчёт. При ошибке ничего на диск не записывается.
 """
 
 from __future__ import annotations
@@ -83,21 +82,21 @@ _MIN_SYMBOL_ROWS: Final = 500
 _BASELINES: Final = ("majority", "stratified", "rule_based")
 _N_ABLATION_KEYS: Final = 1
 _ECE_NOTE: Final = 0.05
-"""Above this expected calibration error the limitations warn about the probabilities."""
+"""Выше этого порога ECE в разделе ограничений выводится предупреждение по вероятностям."""
 ABLATION_NAME: Final = "ablation.json"
 _MS_PER_MINUTE: Final = 60_000
 _RD_BOUNDARY_MS: Final = 4 * 3_600_000
-"""rd_value jumps at 00:00 UTC (reset) and at the other 4 h UTC boundaries (customer, Dec 15)."""
+"""rd_value сбрасывается в 00:00 UTC и скачет на остальных 4-часовых границах UTC."""
 RD_BOUNDARY_SEGMENTS: Final = ("midnight", "other_4h", "inside")
 PREDICTIONS_NAME: Final = "{part}_predictions.parquet"
 
 
 @dataclass(frozen=True)
 class CompareModel:
-    """Another model scored on the rows of the main one (e.g. the same learner without rd).
+    """Дополнительная модель для оценки на строках основной (например, тот же бустинг без rd).
 
-    ``config`` is its task config (its own feature set); labels, split and universe are the main
-    run's, and its labeler must be the same.
+    ``config`` — её task-конфиг со своим набором фич; разметка, сплит и юниверс берутся из
+    основного запуска, причём разметчик должен совпадать.
     """
 
     name: str
@@ -107,7 +106,7 @@ class CompareModel:
 
 @dataclass(frozen=True)
 class EvaluateRequest:
-    """What ``run_evaluation`` needs."""
+    """Входные параметры для ``run_evaluation``."""
 
     config: Path
     paths: DataPaths
@@ -129,7 +128,7 @@ class EvaluateRequest:
 
 @dataclass(frozen=True, eq=False)
 class EvaluationOutcome:
-    """Result of a run: the report dict and where it was written."""
+    """Результат запуска оценки: словарь отчёта и пути записанных файлов."""
 
     run_id: str
     run_dir: Path
@@ -137,11 +136,11 @@ class EvaluationOutcome:
     written: tuple[Path, ...]
 
 
-# ------------------------------------------------------------------ small helpers
+# ------------------------------------------------------------------ вспомогательные функции
 
 
 def macro_f1(y_true: npt.NDArray[Any], y_pred: npt.NDArray[Any]) -> float:
-    """Macro-F1 over the three classes (a class with no support and no prediction scores 0)."""
+    """Macro-F1 по трём классам (класс без support и без предсказаний получает 0)."""
     cells = (np.asarray(y_true, dtype=np.int64) + 1) * 3 + (np.asarray(y_pred, dtype=np.int64) + 1)
     cm = np.bincount(cells, minlength=9).reshape(3, 3)
     tp = np.diag(cm).astype(np.float64)
@@ -151,7 +150,7 @@ def macro_f1(y_true: npt.NDArray[Any], y_pred: npt.NDArray[Any]) -> float:
 
 
 def _strip_delays(report: dict[str, Any]) -> dict[str, Any]:
-    """Drop the per-onset delay lists (hundreds of thousands of numbers) from a report dict."""
+    """Убрать списки задержек по каждому входу в тренд (сотни тысяч чисел) из словаря отчёта."""
     delay = report.get("delay")
     if isinstance(delay, dict):
         for entry in [*delay.get("per_class", {}).values(), delay.get("overall", {})]:
@@ -186,7 +185,7 @@ def _load_baselines(artifact: LoadedArtifact, artifacts_dir: Path) -> dict[str, 
 
 
 def _runs(symbols: npt.NDArray[Any]) -> list[tuple[str, int, int]]:
-    """``(symbol, start, stop)`` of the contiguous symbol runs of a symbol-sorted array."""
+    """Диапазоны ``(symbol, start, stop)`` непрерывных серий тикеров в отсортированном массиве."""
     change = np.flatnonzero(symbols[1:] != symbols[:-1]) + 1
     bounds = [0, *change.tolist(), len(symbols)]
     return [(str(symbols[a]), a, b) for a, b in itertools.pairwise(bounds)]
@@ -198,7 +197,7 @@ def _rule_predictions(
     symbols: npt.NDArray[Any],
     ts: npt.NDArray[np.int64],
 ) -> npt.NDArray[np.int8]:
-    """Rule-based classes of the raw windows that end at each (symbol, timestamp) row."""
+    """Классы rule-based модели на сырых окнах, заканчивающихся в каждой точке (symbol, ts)."""
     index = build_sample_index(frames, window=LOOKBACK_STEPS)
     out = np.zeros(len(ts), dtype=np.int8)
     for symbol, a, b in _runs(symbols):
@@ -219,7 +218,7 @@ def _rd_rule_predictions(
     symbols: npt.NDArray[Any],
     ts: npt.NDArray[np.int64],
 ) -> npt.NDArray[np.int8]:
-    """``RdMomentumRule`` classes of the raw windows that end at each (symbol, timestamp) row."""
+    """Классы ``RdMomentumRule`` на сырых окнах, заканчивающихся в каждой точке (symbol, ts)."""
     index = build_sample_index(frames, window=LOOKBACK_STEPS)
     out = np.zeros(len(ts), dtype=np.int8)
     for symbol, a, b in _runs(symbols):
@@ -235,7 +234,7 @@ def _rd_rule_predictions(
     return out
 
 
-# ------------------------------------------------------------------ context for segments
+# ------------------------------------------------------------------ контекст для сегментов
 
 
 def _frame_ms(frame: pd.DataFrame) -> npt.NDArray[np.int64]:
@@ -252,11 +251,11 @@ def _segment_context(
     train_end_ms: int,
     vol_window: int,
 ) -> dict[str, npt.NDArray[Any]]:
-    """Labels per row: UTC day, symbol, volatility regime and liquidity level (both from train).
+    """Метки сегментов по строкам: UTC-день, тикер, режим волатильности и ликвидность (по train).
 
-    Volatility is the trailing std of the last ``vol_window`` log-returns (causal, per segment);
-    its terciles are fitted on the train rows of the same symbols. Liquidity is the mean traded
-    value (``volume * close``) of a symbol over its train rows, in terciles across symbols.
+    Волатильность — скользящее std последних ``vol_window`` лог-доходностей (каузально, внутри
+    сегмента); тертили подгоняются на train-строках тех же тикеров. Ликвидность — средний оборот
+    (``volume * close``) тикера по его train-строкам, разбитый на тертили по тикерам.
     """
     sigma_train: list[npt.NDArray[np.float64]] = []
     liquidity: dict[str, float] = {}
@@ -298,12 +297,12 @@ def _segment_context(
 def rd_boundary_segment(
     ts: npt.NDArray[np.int64], *, window_length: int, rd_lag_bars: int
 ) -> npt.NDArray[np.str_]:
-    """Per window end ``ts``: does its rd lookback hold a UTC 00:00 or other 4 h boundary step?
+    """Для конца окна ``ts``: попадает ли в его rd-окно сброс в 00:00 UTC или другая 4ч граница?
 
-    The rd features read the bars ``t - lag - (L - 1) .. t - lag`` of the window (``L`` =
-    ``window_length``, ``lag`` = ``rd_lag_bars``, bar times are open times). A boundary bar ``b``
-    (its rd step ``b - 1 -> b``) is inside when ``first < b <= last``. ``L`` is below 4 h, so at
-    most one boundary falls in the span. Returns ``midnight`` / ``other_4h`` / ``inside``.
+    Фичи rd читают бары ``t - lag - (L - 1) .. t - lag`` (``L`` = ``window_length``, ``lag`` =
+    ``rd_lag_bars``, время бара — время открытия). Граничный бар ``b`` (шаг rd ``b - 1 -> b``)
+    попадает внутрь при ``first < b <= last``. Поскольку ``L`` меньше 4 часов, в интервал попадает
+    не более одной границы. Возвращает ``midnight`` / ``other_4h`` / ``inside``.
     """
     last = np.asarray(ts, dtype=np.int64) - rd_lag_bars * _MS_PER_MINUTE
     first = last - (window_length - 1) * _MS_PER_MINUTE
@@ -313,7 +312,7 @@ def rd_boundary_segment(
     return np.where(midnight, "midnight", np.where(crosses, "other_4h", "inside")).astype(str)
 
 
-# ------------------------------------------------------------------ report
+# ------------------------------------------------------------------ отчёт
 
 
 def _verdict(diff: dict[str, Any], other: str) -> str:
@@ -352,7 +351,7 @@ def _comparison(
     return rows
 
 
-def _outside_universe(  # noqa: PLR0913  # explicit inputs of one scoring pass
+def _outside_universe(  # noqa: PLR0913  # явные входы одного прохода оценки
     request: EvaluateRequest,
     prepared: Prepared,
     head: DirectionHead,
@@ -361,10 +360,10 @@ def _outside_universe(  # noqa: PLR0913  # explicit inputs of one scoring pass
     *,
     n_boot: int,
 ) -> dict[str, Any] | None:
-    """The clean-v1 instruments left out of the universe, scored on the same part.
+    """Инструменты clean-v1 вне юниверса, оценённые на той же части сплита.
 
-    Their examples get the same calendar split (dates, purge, embargo) as the universe; nothing
-    of them was seen in training. ``None`` when no universe restricts the run.
+    Их примеры получают тот же календарный сплит (даты, purge, embargo), что и юниверс; при
+    обучении модель их не видела. Возвращает ``None``, если запуск не ограничен юниверсом.
     """
     paths = prepared.paths
     if paths.universe is None:
@@ -443,7 +442,7 @@ def _outside_universe(  # noqa: PLR0913  # explicit inputs of one scoring pass
 
 
 def _compare_paths(paths: DataPaths, task: TaskConfig) -> DataPaths:
-    """The main run's paths with the feature manifest of ``task``'s feature version."""
+    """Пути основного запуска с манифестом фич под версию фич из ``task``."""
     manifest = None
     if paths.features_manifest is not None:
         manifest = paths.features_manifest.with_name(f"features-1m-{task.features.version}.json")
@@ -469,7 +468,7 @@ def _ci(
     ).to_dict()
 
 
-def _compare_models(  # noqa: PLR0913, PLR0917  # explicit inputs of one scoring pass
+def _compare_models(  # noqa: PLR0913, PLR0917  # явные входы одного прохода оценки
     request: EvaluateRequest,
     prepared: Prepared,
     matrix: DirectionMatrix,
@@ -480,11 +479,12 @@ def _compare_models(  # noqa: PLR0913, PLR0917  # explicit inputs of one scoring
     *,
     frozen: SplitManifest | None,
 ) -> tuple[list[dict[str, Any]], dict[str, npt.NDArray[Any]]]:
-    """Each ``request.compare`` model on the rows both it and the main model score.
+    """Оценить каждую модель из ``request.compare`` на строках, общих с основной моделью.
 
-    Same examples (labels, split, universe) as the main model; only the features and the model
-    differ. Returns the report entries and, per name, its labels on the main scored rows (-128
-    where it scores nothing). The paired difference is main model minus compared model.
+    Примеры (разметка, сплит, юниверс) те же, что у основной модели; отличаются только фичи и сама
+    модель. Возвращает записи отчёта и, для каждого имени, предсказания на оценённых строках
+    основной модели (-128 там, где модель ничего не предсказала). Парная разность: основная минус
+    сравниваемая модель.
     """
     entries: list[dict[str, Any]] = []
     labels_on_ev: dict[str, npt.NDArray[Any]] = {}
@@ -585,7 +585,7 @@ def _reading_notes(
     calibration: str | None,
     significance: dict[str, Any] | None,
 ) -> list[str]:
-    """How to read the rd lag, the reported probabilities and the rule-based baseline."""
+    """Пояснения по чтению лага rd, калиброванных вероятностей и rule-based бейзлайна."""
     notes: list[str] = []
     if rd_lag:
         notes.append(
@@ -628,7 +628,7 @@ def _reading_notes(
     return notes
 
 
-def _limitations(  # noqa: PLR0913, PLR0917  # one fact per argument
+def _limitations(  # noqa: PLR0913, PLR0917  # по одному факту на аргумент
     part: str,
     head_fit: dict[str, Any],
     n_incomplete: int,
@@ -733,7 +733,7 @@ def _head_fit(manifest_metrics: dict[str, Any]) -> dict[str, Any]:
 
 
 def _check_final(artifact: LoadedArtifact, manifest: SplitManifest) -> None:
-    """The model must come from the frozen split: its val end is the frozen test start."""
+    """Модель должна соответствовать замороженному сплиту: конец её val равен началу test."""
     periods = artifact.manifest.data.periods
     frozen = manifest.boundaries
     if periods.val is None or int(periods.val.end.timestamp() * 1000) != frozen.test_start.ms:
@@ -744,10 +744,10 @@ def _check_final(artifact: LoadedArtifact, manifest: SplitManifest) -> None:
         raise SplitError(msg)
 
 
-def run_evaluation(  # noqa: PLR0915  # one linear pipeline; sections are separate helpers
+def run_evaluation(  # noqa: PLR0915  # линейный пайплайн; секции вынесены в хелперы
     request: EvaluateRequest, *, frozen: SplitManifest | None = None
 ) -> EvaluationOutcome:
-    """Score the model and its baselines on ``request.part``; write reports and the run log."""
+    """Оценить модель и бейзлайны на ``request.part``; записать отчёты и журнал запуска."""
     if request.final != (request.part == "test"):
         msg = "the test part is evaluated by `--final` only, and `--final` evaluates test only"
         raise ConfigError(msg)
@@ -1002,13 +1002,13 @@ def _write(
     prepared: Prepared,
     predictions: dict[str, npt.NDArray[Any]],
 ) -> EvaluationOutcome:
-    """Write the run record, the scored-row predictions and the reports (after every number).
+    """Записать журнал запуска, предсказания по строкам и отчёты (после всех расчётов).
 
-    ``<run>/<part>_predictions.parquet``: one row per scored row (symbol, bar open time in ms, true
-    label, model / raw / compared labels with -128 = not scored, reported probabilities, rd
-    boundary segment), the input of the paper-trading emulation.
+    ``<run>/<part>_predictions.parquet``: одна строка на оценённую точку (тикер, время открытия
+    бара в мс, истинная метка, предсказания model / raw / сравниваемых моделей с -128 для
+    непокрытых строк, итоговые вероятности, сегмент rd-границы) — вход для эмуляции paper-трейдинга.
     """
-    import pandas as pd  # noqa: PLC0415  # only this writer needs it at run time
+    import pandas as pd  # noqa: PLC0415  # нужен в рантайме только здесь
 
     root = request.reports_dir if request.final else request.reports_dir / "dev"
     texts: dict[str, str] = {}
@@ -1060,5 +1060,5 @@ def _write(
 
 
 def evaluate_final(manifest: SplitManifest, request: EvaluateRequest) -> EvaluationOutcome:
-    """Final evaluation on the frozen test part; ``manifest`` was validated by the guard."""
+    """Финальная оценка на замороженном test; ``manifest`` предварительно проверен гардом."""
     return run_evaluation(request, frozen=manifest)

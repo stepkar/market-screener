@@ -1,6 +1,6 @@
-"""Stdlib HTTP front of the mock receiver: ``POST /results``, ``GET /received``, ``GET /health``.
+"""HTTP-обёртка mock-receiver на stdlib: ``POST /results``, ``GET /received``, ``GET /health``.
 
-``GET /health`` answers JSON with the receiver version and the accepted contract versions.
+``GET /health`` возвращает JSON с версией приёмника и поддерживаемыми версиями контрактов.
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ DEFAULT_JOURNAL = "/data/journal.jsonl"
 
 
 def make_handler(receiver: Receiver) -> type[BaseHTTPRequestHandler]:
-    """Request handler class bound to ``receiver``."""
+    """Класс обработчика запросов, привязанный к ``receiver``."""
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, fmt: str, *args: object) -> None:
@@ -67,7 +67,7 @@ def make_handler(receiver: Receiver) -> type[BaseHTTPRequestHandler]:
 
 
 def main() -> None:
-    """Bind the mock receiver and serve until interrupted."""
+    """Запускает mock-receiver и обслуживает запросы до остановки."""
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     port = int(os.environ.get("PORT", str(DEFAULT_PORT)))
     schemas = os.environ.get("MOCK_RECEIVER_SCHEMA", DEFAULT_SCHEMAS)
@@ -76,7 +76,7 @@ def main() -> None:
         Path(os.environ.get("MOCK_RECEIVER_JOURNAL", DEFAULT_JOURNAL)),
         token=os.environ.get("MOCK_RECEIVER_TOKEN"),
     )
-    # Container must accept traffic from the other containers.
+    # Контейнер должен принимать трафик от остальных контейнеров.
     server = ThreadingHTTPServer(("0.0.0.0", port), make_handler(receiver))  # noqa: S104
     LOGGER.info("mock receiver listening on port %s", port)
     try:

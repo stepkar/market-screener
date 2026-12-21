@@ -95,7 +95,7 @@ function PaperView({ data, testCandles }: { data: PaperData; testCandles: TestCa
       })),
     [symBars]
   );
-  // Display only: pos[t + 1 + d] = f(signal[t]); missing signal = flat. PnL is never computed here.
+  // Только для отображения: pos[t + 1 + d] = f(signal[t]); нет сигнала = flat. PnL здесь не вычисляется.
   const positions = useMemo(() => {
     return symBars.map((_, i) => {
       const src = i - 1 - delayBars;

@@ -1,34 +1,35 @@
-"""Calendar split, purge, embargo and walk-forward folds (architecture section 7).
+"""Календарный сплит, purge, embargo и walk-forward фолды.
 
-One calendar for all symbols. Boundaries are absolute UTC milliseconds (``train_end``,
-``val_end``), taken from ``configs/split.yaml`` or, for fixtures, from fractions of the time span
-of the examples. Parts are half-open: train ``[data start, train_end)``, val
-``[train_end, val_end)``, test ``[val_end, inf)``.
+Единый календарь для всех символов. Границы задаются в абсолютных UTC миллисекундах (``train_end``,
+``val_end``) из ``configs/split.yaml`` либо, для фикстур, как доли временного диапазона примеров.
+Части — полуинтервалы: train ``[data start, train_end)``, val ``[train_end, val_end)``, test
+``[val_end, inf)``.
 
-An *example* is ``(symbol, timestamp)``: a sampler window ending at ``timestamp`` with a defined
-label. For an interval ``[S, E)`` that is not the first one:
+*Пример* — пара ``(symbol, timestamp)``: окно сэмплера, заканчивающееся в ``timestamp``, с
+определённой меткой. Для любого интервала ``[S, E)``, кроме самого первого:
 
-* **Embargo.** Examples whose ``timestamp`` lies in the first ``embargo_bars`` calendar minutes of
-  the interval, ``[S, S + embargo_bars * 60 s)``, are dropped. It is measured in time from the
-  calendar start ``S``, not in rows of a symbol: a symbol that has a gap there loses fewer rows,
-  never more. The first interval of a split (train, fold train) has no embargo.
-* **Purge** (every interval that has an end ``E``). Examples with
-  ``label_available_ts + margin > E`` are dropped. The comparison is STRICT: an example with
-  ``label_available_ts == E`` is kept. ``label_available_ts`` is the close of the last bar the
-  label reads, which is the open of the bar that starts at ``E``; such a label uses only bars that
-  opened before ``E``, so it carries nothing from the next interval. One millisecond later it
-  would. With ``label_available_ts = ts + (H + m) * 60 s`` this drops the last ``H + m - 1``
-  calendar bars before ``E`` (``DirectionStateLabelerConfig.purge_bars``). Architecture 7.1 words
-  it as ``>=``, which would drop one more bar; the embargo makes the difference moot in practice.
-  ``margin`` is ``(SplitConfig.purge_bars - labeler purge_bars) * 60 s`` when the config asks for
-  a larger purge, else 0.
+* **Embargo.** Отбрасываются примеры, чей ``timestamp`` попадает в первые ``embargo_bars``
+  календарных минут интервала: ``[S, S + embargo_bars * 60 s)``. Измеряется во времени от
+  календарного начала ``S``, а не в строках символа: если у инструмента там gap, он потеряет
+  меньше строк, но не больше. Первый интервал сплита (train, train фолда) не имеет embargo.
+* **Purge** (для каждого интервала с правым концом ``E``). Отбрасываются примеры с
+  ``label_available_ts + margin > E``. Неравенство строгое: пример с ``label_available_ts == E``
+  остаётся. ``label_available_ts`` — это close последнего бара, который читает разметчик, что
+  совпадает с open бара, начинающегося в ``E``; такая метка использует только бары, открывшиеся до
+  ``E``, и не заглядывает в следующий интервал. На миллисекунду позже — уже заглядывала бы. При
+  ``label_available_ts = ts + (H + m) * 60 s`` отбрасываются последние ``H + m - 1`` календарных
+  баров перед ``E`` (``DirectionStateLabelerConfig.purge_bars``). При нестрогом ``>=`` отпал бы
+  ещё один бар, но с embargo на практике разницы нет. ``margin`` равен
+  ``(SplitConfig.purge_bars - labeler purge_bars) * 60 s``, если конфиг требует больший purge,
+  иначе 0.
 
-Walk-forward: ``n_folds`` expanding folds inside ``[data start, val_end)``. The UTC days that have
-examples are split into ``n_folds + 1`` equal blocks of ``days // (n_folds + 1)`` days (the
-remainder joins the first, training-only block); fold ``k`` validates on block ``k + 1`` and trains
-on everything before it. Fewer days than ``n_folds + 1`` (fixtures) fall back to ``n_folds + 1``
-equal time chunks (``fold_unit == "time"``). Folds use the same embargo and purge rules and end
-at or before ``val_end``, so they never touch test.
+Walk-forward: ``n_folds`` расширяющихся фолдов внутри ``[data start, val_end)``. UTC-дни, в
+которые есть примеры, делятся на ``n_folds + 1`` равных блоков по ``days // (n_folds + 1)`` дней
+(остаток добавляется к первому, только обучающему блоку); фолд ``k`` валидируется на блоке
+``k + 1`` и обучается на всём, что было раньше. Если дней меньше ``n_folds + 1`` (фикстуры),
+выполняется откат к ``n_folds + 1`` равным отрезкам времени (``fold_unit == "time"``). Фолды
+подчиняются тем же правилам embargo и purge и заканчиваются не позже ``val_end``, то есть никогда
+не затрагивают test.
 """
 
 from __future__ import annotations
@@ -56,29 +57,29 @@ if TYPE_CHECKING:
 DAY_MS: Final = 86_400_000
 LABELS_ROLE: Final = "labels"
 EXAMPLE_COLUMNS: Final = ("symbol", "timestamp", "label", "label_available_ts")
-_FRAC_EPS: Final = 1e-9  # a fraction that is exact in decimal must not floor one minute short
+_FRAC_EPS: Final = 1e-9  # точная десятичная доля не должна округляться вниз на минуту раньше
 _EPOCH: Final = dt.datetime(1970, 1, 1, tzinfo=dt.UTC)
 
 Array = np.ndarray[Any, Any]
 
 
 class SplitError(MarketScreenerError):
-    """The split cannot be built, or breaks one of its rules."""
+    """Сплит нельзя построить или он нарушает одно из своих правил."""
 
 
 def to_ms(moment: dt.datetime) -> int:
-    """Epoch milliseconds of a timezone-aware datetime (exact integer arithmetic)."""
+    """Epoch milliseconds для tz-aware datetime (точная целочисленная арифметика)."""
     if moment.tzinfo is None:
         raise SplitError(f"naive datetime {moment}: boundaries must be timezone-aware UTC")
     return (moment - _EPOCH) // dt.timedelta(milliseconds=1)
 
 
-# ------------------------------------------------------------------ examples
+# ------------------------------------------------------------------ примеры
 
 
 @dataclass(frozen=True, eq=False)
 class ExampleSet:
-    """Examples ``(symbol, timestamp ms, label, label_available_ts ms)`` and what was dropped."""
+    """Примеры ``(symbol, timestamp ms, label, label_available_ts ms)`` и счётчики отбрасывания."""
 
     frame: pd.DataFrame
     sampled: int
@@ -97,10 +98,10 @@ def build_examples(
     *,
     symbols: Collection[str] | None = None,
 ) -> ExampleSet:
-    """Sampler windows ∩ defined labels ∩ ``symbols`` (``None`` = every sampler symbol).
+    """Окна сэмплера ∩ определённые метки ∩ ``symbols`` (``None`` = все символы сэмплера).
 
-    ``labels[symbol]`` is ``build_direction_labels`` output; its ``timestamp`` must contain every
-    sampler timestamp of the symbol. Rows are ordered by symbol, then time.
+    ``labels[symbol]`` — результат ``build_direction_labels``; его ``timestamp`` обязан покрывать
+    каждый таймстемп сэмплера для данного символа. Строки отсортированы по символу и времени.
     """
     names = sorted(index.symbols if symbols is None else set(symbols))
     missing = [s for s in names if s not in index.symbols or s not in labels]
@@ -143,7 +144,7 @@ def build_examples(
 def read_label_frames(
     labels_dir: Path, *, manifest: Path | None = None, symbols: Collection[str] | None = None
 ) -> dict[str, pd.DataFrame]:
-    """Load label parquet files; with ``manifest`` every output is verified by SHA-256 first."""
+    """Загрузить Parquet-файлы разметки; с ``manifest`` сначала проверяется SHA-256 каждого."""
     if not labels_dir.is_dir():
         raise DataValidationError(f"labels directory not found: {labels_dir}")
     if manifest is not None:
@@ -172,29 +173,29 @@ def prepare_examples(
     labels_manifest: Path | None = None,
     symbols: Collection[str] | None = None,
 ) -> ExampleSet:
-    """clean-v1 → sampler → ``build_examples`` with the stored labels (optionally universe-only)."""
+    """clean-v1 → сэмплер → ``build_examples`` с сохранённой разметкой (опционально по юниверсу)."""
     wanted = None if symbols is None else sorted(symbols)
     clean = read_clean(clean_dir, manifest=clean_manifest, symbols=wanted)
     labels = read_label_frames(labels_dir, manifest=labels_manifest, symbols=clean)
     return build_examples(build_sample_index(clean), labels, symbols=symbols)
 
 
-# ------------------------------------------------------------------ boundaries
+# ------------------------------------------------------------------ границы
 
 
 @dataclass(frozen=True)
 class Boundaries:
-    """Calendar boundaries shared by all symbols (UTC epoch ms)."""
+    """Календарные границы, общие для всех символов (UTC epoch ms)."""
 
     mode: Literal["dates", "fractions"]
     data_start_ms: int
-    data_end_ms: int  # last example timestamp + one minute
+    data_end_ms: int  # таймстемп последнего примера + 1 минута
     train_end_ms: int
-    val_end_ms: int  # = test start
+    val_end_ms: int  # = начало test
 
 
 def resolve_boundaries(cfg: SplitConfig, ts_min: int, ts_max: int) -> Boundaries:
-    """Absolute boundaries from ``cfg`` (dates, or fractions of ``[ts_min, ts_max + 1 min)``)."""
+    """Абсолютные границы из ``cfg`` (даты или доли от ``[ts_min, ts_max + 1 мин)``)."""
     data_end = ts_max + MINUTE_MS
     if cfg.train_end is not None and cfg.val_end is not None:
         mode: Literal["dates", "fractions"] = "dates"
@@ -222,7 +223,7 @@ def resolve_boundaries(cfg: SplitConfig, ts_min: int, ts_max: int) -> Boundaries
 
 @dataclass(frozen=True)
 class Fold:
-    """Walk-forward fold: train ``[data start, val_start)``, validate ``[val_start, val_end)``."""
+    """Walk-forward фолд: train ``[data start, val_start)``, val ``[val_start, val_end)``."""
 
     index: int
     val_start_ms: int
@@ -232,7 +233,7 @@ class Fold:
 def make_folds(
     timestamps: Array, *, n_folds: int, val_end_ms: int
 ) -> tuple[tuple[Fold, ...], Literal["day", "time"]]:
-    """Expanding folds over the examples before ``val_end_ms`` (see the module docstring)."""
+    """Расширяющиеся фолды по примерам до ``val_end_ms`` (подробнее см. докстринг модуля)."""
     pool = timestamps[timestamps < val_end_ms]
     if pool.size == 0:
         raise SplitError("no examples before val_end: cannot build folds")
@@ -254,12 +255,12 @@ def make_folds(
     return tuple(Fold(k, s, e) for k, (s, e) in enumerate(zip(starts, ends, strict=True))), unit
 
 
-# ------------------------------------------------------------------ selection
+# ------------------------------------------------------------------ отбор
 
 
 @dataclass(frozen=True, eq=False)
 class Selection:
-    """Examples of one interval after purge and embargo, and how many each rule dropped."""
+    """Примеры одного интервала после purge и embargo и число отброшенных каждым правилом."""
 
     mask: Array
     purged: int
@@ -275,9 +276,9 @@ def select_interval(  # noqa: PLR0913
     embargo_ms: int,
     purge_margin_ms: int = 0,
 ) -> Selection:
-    """Examples of ``[start, end)``; ``None`` = open side (no embargo / no purge there).
+    """Примеры из ``[start, end)``; ``None`` — открытая граница (без embargo / purge на ней).
 
-    Purge first (``available + margin > end``, strict), then embargo (``ts < start + embargo``).
+    Сначала purge (``available + margin > end``, строго), затем embargo (``ts < start + embargo``).
     """
     inside = np.ones(timestamps.shape, dtype=bool)
     if start is not None:
@@ -298,7 +299,7 @@ def select_interval(  # noqa: PLR0913
 
 @dataclass(frozen=True, eq=False)
 class FoldSplit:
-    """Masks of one fold over the example table."""
+    """Маски одного фолда поверх таблицы примеров."""
 
     fold: Fold
     train: Selection
@@ -307,7 +308,7 @@ class FoldSplit:
 
 @dataclass(frozen=True, eq=False)
 class SplitResult:
-    """Boundaries, per-part and per-fold selections over the example table."""
+    """Границы и выборки по частям и фолдам поверх таблицы примеров."""
 
     boundaries: Boundaries
     parts: Mapping[str, Selection]  # train, val, test
@@ -315,7 +316,7 @@ class SplitResult:
     fold_unit: Literal["day", "time"]
     embargo_ms: int
     purge_margin_ms: int
-    purge_bars: int  # effective: calendar bars before an interval end whose labels are unknown
+    purge_bars: int  # эффективный: календарные бары до конца интервала с неизвестной меткой
 
 
 def _columns(frame: pd.DataFrame) -> tuple[Array, Array]:
@@ -329,7 +330,7 @@ def _columns(frame: pd.DataFrame) -> tuple[Array, Array]:
 
 
 def build_split(frame: pd.DataFrame, cfg: SplitConfig, *, labeler_purge_bars: int) -> SplitResult:
-    """Split ``frame`` (see ``build_examples``) into train / val / test and walk-forward folds."""
+    """Разбить ``frame`` (см. ``build_examples``) на train / val / test и walk-forward фолды."""
     ts, avail = _columns(frame)
     if ts.size == 0:
         raise SplitError("no examples to split")
@@ -363,7 +364,7 @@ def build_split(frame: pd.DataFrame, cfg: SplitConfig, *, labeler_purge_bars: in
 
 
 def verify_split(frame: pd.DataFrame, split: SplitResult) -> None:
-    """Re-check the rules on the raw columns; ``LeakageError`` on the first violation."""
+    """Перепроверить правила по сырым колонкам; ``LeakageError`` на первом нарушении."""
     ts, avail = _columns(frame)
     cut, margin, emb = split.boundaries, split.purge_margin_ms, split.embargo_ms
 

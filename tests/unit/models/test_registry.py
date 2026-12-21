@@ -1,4 +1,4 @@
-"""Tests for the model registry."""
+"""Тесты реестра моделей."""
 
 from __future__ import annotations
 

@@ -1,7 +1,7 @@
 {
   "$defs": {
     "ReasonCode": {
-      "description": "Why no signal was produced.\n\nDeclaration order is the fixed validation order (architecture section 11.3):\nthe first failing check determines the code.",
+      "description": "Причина отсутствия сигнала.\n\nПорядок объявления задаёт фиксированный порядок проверок: первая не пройденная проверка\nопределяет итоговый код.",
       "enum": [
         "NOT_READY",
         "WARMUP",
@@ -23,7 +23,7 @@
     },
     "ResultInput": {
       "additionalProperties": false,
-      "description": "One input of a result; decision inputs carry the full model-output snapshot.",
+      "description": "Один вход результата; входы решения несут полный снимок выхода модели.",
       "properties": {
         "available_at": {
           "format": "date-time",
@@ -111,7 +111,7 @@
     },
     "ResultModelInfo": {
       "additionalProperties": false,
-      "description": "Model that produced the result.",
+      "description": "Модель, сформировавшая результат.",
       "properties": {
         "feature_schema_hash": {
           "anyOf": [
@@ -150,7 +150,7 @@
     },
     "ResultPrediction": {
       "additionalProperties": false,
-      "description": "Class prediction; labels are enum member names.",
+      "description": "Предсказание класса; метки — имена членов перечисления.",
       "properties": {
         "abstained": {
           "title": "Abstained",
@@ -203,7 +203,7 @@
       "type": "object"
     },
     "ResultStatus": {
-      "description": "Outcome of one inference.",
+      "description": "Исход одного инференса.",
       "enum": [
         "OK",
         "NO_SIGNAL"
@@ -212,7 +212,7 @@
       "type": "string"
     },
     "Task": {
-      "description": "Prediction task.",
+      "description": "Задача предсказания.",
       "enum": [
         "direction_state",
         "turn_detection",
@@ -222,7 +222,7 @@
       "type": "string"
     },
     "Timeframe": {
-      "description": "Supported bar aggregation timeframes.",
+      "description": "Поддерживаемые таймфреймы агрегации баров.",
       "enum": [
         "1m",
         "5m",

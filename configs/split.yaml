@@ -1,6 +1,6 @@
-# v3 calendar split (UTC, half-open), shared by all symbols; fixed before any model is trained.
-# train [2026-10-01, 2026-10-16), val [2026-10-16, 2026-10-22) (no data on 10-16: natural gap),
-# test [2026-10-22, 2026-10-28). Fractions are ignored when train_end/val_end are set.
+# Календарный сплит v3 (UTC, полуинтервалы), единый для всех символов; зафиксирован до обучения моделей.
+# train [2026-10-01, 2026-10-16), val [2026-10-16, 2026-10-22) (16 окт без данных — естественный зазор),
+# test [2026-10-22, 2026-10-28). Доли игнорируются, если заданы train_end и val_end.
 train_end: 2026-10-16T00:00:00Z
 val_end: 2026-10-22T00:00:00Z
 embargo_bars: 64

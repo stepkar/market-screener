@@ -24,7 +24,7 @@ export interface DashboardBundle {
   results: ResultsData;
   testCandles: TestCandlesData;
   fixtures: FixturesData;
-  /** loaded separately: a missing paper.json must not blank the other screens */
+  /** Загружается отдельно: отсутствие paper.json не должно ломать остальные экраны */
   paper: PaperData | null;
 }
 
@@ -124,7 +124,7 @@ export function useServiceStatus(pollMs = 10000) {
         next.apiVersion = hj.version ?? null;
       }
     } catch {
-      /* offline */
+      /* сервис недоступен */
     }
 
     if (next.apiOnline) {
@@ -134,7 +134,7 @@ export function useServiceStatus(pollMs = 10000) {
         next.ready = r.ok && Boolean(rj.ready);
         next.readyReasons = Array.isArray(rj.reasons) ? rj.reasons : [];
       } catch {
-        /* ignore */
+        /* игнорируем */
       }
       try {
         const m = await fetch("/api/v1/models", { signal: AbortSignal.timeout(2000) });
@@ -147,7 +147,7 @@ export function useServiceStatus(pollMs = 10000) {
           }
         }
       } catch {
-        /* ignore */
+        /* игнорируем */
       }
     }
 
@@ -160,7 +160,7 @@ export function useServiceStatus(pollMs = 10000) {
         next.rxDuplicates = typeof rxj.duplicates === "number" ? rxj.duplicates : null;
       }
     } catch {
-      /* offline */
+      /* сервис недоступен */
     }
 
     setStatus(next);
@@ -176,9 +176,9 @@ export function useServiceStatus(pollMs = 10000) {
 }
 
 /**
- * Poll interval of the customer API worker (MS_SOURCE_POLL_S default, 30 s).
- * Limit: /live/status does not expose the configured interval, so the pill assumes the default;
- * a worker started with another MS_SOURCE_POLL_S can show a wrong ok/warn state.
+ * Интервал опроса воркера клиентского API (по умолчанию MS_SOURCE_POLL_S = 30 с).
+ * Ограничение: /live/status не отдаёт настроенный интервал, поэтому индикатор исходит из значения по умолчанию;
+ * при запуске воркера с другим MS_SOURCE_POLL_S статус ok/warn может отображаться неточно.
  */
 export const LIVE_POLL_S = 30;
 
@@ -231,7 +231,7 @@ export function useLiveBundle(pollMs = 5000) {
   return live;
 }
 
-/** Pill state for "Live API": off/err/warn/ok, `mock` is never shown as live data. */
+/** Статус индикатора «Live API»: off/err/warn/ok, `mock` никогда не показывается как реальные данные. */
 export function livePill(live: LiveBundle): { kind: LivePillKind; text: string } {
   const st = live.status;
   if (!live.loaded) return { kind: "off", text: "загрузка" };

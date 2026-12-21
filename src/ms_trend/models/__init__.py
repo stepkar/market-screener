@@ -1,1 +1,1 @@
-"""Baselines, linear models, gradient boosting, neural nets, ensembles, and the registry."""
+"""Бейзлайны, линейные модели, градиентный бустинг, нейросети, ансамбли и реестр."""

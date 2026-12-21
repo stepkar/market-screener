@@ -1,11 +1,13 @@
-"""Fail-closed window validator (architecture 11.3, ADR-8).
+"""Валидатор окон в режиме fail-closed.
 
-Works on the raw payload, not on the pydantic models: the contract is structural only and
-rejects ``NaN`` / ``Infinity`` before semantic checks could map them to reason codes.
+Работает напрямую с сырым payload, минуя Pydantic-модели: контракт проверяет только структуру и
+отбрасывает ``NaN`` / ``Infinity`` раньше, чем семантические проверки смогли бы сопоставить им
+коды причин.
 
-Per-item check order (first failure wins): state, schema, shape, finiteness, values, symbol,
-gap, unclosed bar, staleness, duplicate. No exception escapes
-:meth:`WindowValidator.validate_envelope`; any internal surprise yields a ``SCHEMA_ERROR`` verdict.
+Порядок проверок для каждого элемента (побеждает первая ошибка): state, schema, shape,
+finiteness, values, symbol, gap, unclosed bar, staleness, duplicate. Из
+:meth:`WindowValidator.validate_envelope` не вылетает ни одно исключение; любая внутренняя
+неожиданность даёт вердикт ``SCHEMA_ERROR``.
 """
 
 from __future__ import annotations
@@ -62,7 +64,7 @@ _COL: Final = {name: i for i, name in enumerate(DS_COLUMNS)}
 
 @dataclass(frozen=True, slots=True)
 class WindowKey:
-    """Identity of a window for idempotency checks."""
+    """Идентификатор окна для проверки идемпотентности."""
 
     symbol: str
     timeframe: str
@@ -71,7 +73,7 @@ class WindowKey:
 
 @dataclass(frozen=True, slots=True, eq=False)
 class WindowVerdict:
-    """Outcome for one raw item: ``ok`` xor ``reason``; ``window`` set iff ``ok``."""
+    """Исход проверки одного элемента: ``ok`` либо ``reason``; ``window`` задан при ``ok``."""
 
     item_index: int
     symbol: str | None
@@ -92,7 +94,7 @@ class WindowVerdict:
 
 @dataclass(frozen=True, slots=True)
 class EnvelopeVerdict:
-    """Verdicts of a whole envelope; ``envelope_reason`` set when the payload is unusable."""
+    """Вердикты всего конверта; ``envelope_reason`` задан, если payload непригоден."""
 
     envelope_reason: ReasonCode | None
     verdicts: tuple[WindowVerdict, ...]
@@ -103,7 +105,7 @@ def _is_int(value: object) -> TypeGuard[int]:
 
 
 def _provenance_problem(provenance: object, rows: int) -> str | None:
-    """Shape of the optional ``rdProvenance``: one entry per feature row; never a model input."""
+    """Структура опционального ``rdProvenance``: по записи на строку; не вход модели."""
     if not isinstance(provenance, list):
         return "rdProvenance is not a list"
     if len(provenance) != rows:
@@ -156,7 +158,7 @@ def _to_matrix(features: list[Any]) -> tuple[list[list[float]], str | None]:
 
 
 def is_log_safe_symbol(symbol: str) -> bool:
-    """True for a short printable symbol without whitespace (safe to log under a wildcard)."""
+    """True для короткого печатного символа без пробелов (безопасно для логов при wildcard)."""
     return (
         0 < len(symbol) <= _SYMBOL_LOG_MAX
         and symbol.isprintable()
@@ -165,7 +167,7 @@ def is_log_safe_symbol(symbol: str) -> bool:
 
 
 def _warmup_detail(reason: object) -> str:
-    """Customer reason of a WARMUP window as a bounded printable detail (unknown strings kept)."""
+    """Причина WARMUP от заказчика как ограниченная печатная строка (неизвестные сохраняются)."""
     if not isinstance(reason, str) or not reason:
         return "window is warming up"
     text = "".join(ch if ch.isprintable() else "?" for ch in reason)[:_REASON_DETAIL_MAX]
@@ -183,7 +185,7 @@ def _bad(
 
 
 def _readable_key(item: Mapping[str, Any], payload: Mapping[str, Any]) -> WindowKey | None:
-    """Best-effort window identity from raw fields; ``None`` unless all parts are well-typed."""
+    """Попытка собрать идентификатор окна из сырых полей; ``None``, если типы некорректны."""
     symbol = item.get("symbol")
     timeframe = payload.get("timeframe")
     end = item.get("windowEndTimestamp")
@@ -195,9 +197,9 @@ def _readable_key(item: Mapping[str, Any], payload: Mapping[str, Any]) -> Window
 
 
 class WindowValidator:
-    """Stateless validator of DS window envelopes (the duplicate check is an injected hook)."""
+    """Stateless-валидатор конвертов окон DS (проверка дубликатов передаётся хуком)."""
 
-    def __init__(  # noqa: PLR0913 # explicit keyword-only wiring
+    def __init__(  # noqa: PLR0913 # явная передача параметров через keyword-only
         self,
         *,
         allowed_symbols: Collection[str],
@@ -225,10 +227,10 @@ class WindowValidator:
         self._is_duplicate = is_duplicate
 
     def validate_envelope(self, raw: bytes | str | Mapping[str, Any]) -> EnvelopeVerdict:
-        """Validate every item of the envelope; never raises."""
+        """Провалидировать все элементы конверта; никогда не выбрасывает исключений."""
         try:
             return self._validate_envelope(raw)
-        except Exception:  # fail closed on any surprise
+        except Exception:  # fail-closed на любую неожиданность
             return EnvelopeVerdict(ReasonCode.SCHEMA_ERROR, ())
 
     def _validate_envelope(self, raw: bytes | str | Mapping[str, Any]) -> EnvelopeVerdict:
@@ -244,21 +246,21 @@ class WindowValidator:
             return EnvelopeVerdict(ReasonCode.SCHEMA_ERROR, ())
 
         env_problem, generated_at = self._envelope_problem(payload)
-        now_us = (self._clock.now() - _EPOCH) // _US  # one instant for the whole envelope
+        now_us = (self._clock.now() - _EPOCH) // _US  # единый момент времени для всего конверта
         verdicts: list[WindowVerdict] = []
         for index, item in enumerate(items):
             try:
                 verdict = self._validate_item(
                     index, item, payload, env_problem, generated_at, now_us
                 )
-            except Exception:  # fail closed on any surprise
+            except Exception:  # fail-closed на любую неожиданность
                 verdict = self._internal_error(index, item, payload)
             verdicts.append(verdict)
         return EnvelopeVerdict(None, tuple(verdicts))
 
     @staticmethod
     def _internal_error(index: int, item: object, payload: Mapping[str, Any]) -> WindowVerdict:
-        # Keep whatever identity is readable: S4.2 audits rely on symbol/key.
+        # Сохраняем всё, что удалось прочитать из идентификатора: аудит опирается на symbol/key.
         detail = "internal validation error"
         if not isinstance(item, Mapping):
             return _bad(index, None, ReasonCode.SCHEMA_ERROR, detail)
@@ -285,7 +287,7 @@ class WindowValidator:
             return "lookbackSteps is not an integer", None
         return None, generated_at
 
-    def _validate_item(  # noqa: PLR0911, PLR0913, PLR0917 # ordered check chain, first failure returns
+    def _validate_item(  # noqa: PLR0911, PLR0913, PLR0917 # цепочка проверок, первый отказ выходит
         self,
         index: int,
         item: object,
@@ -299,7 +301,7 @@ class WindowValidator:
         raw_symbol = item.get("symbol")
         symbol = raw_symbol if isinstance(raw_symbol, str) else None
 
-        # 1. state precedes everything: non-READY items carry no usable features.
+        # 1. state важнее всего: не-READY элементы не содержат пригодных признаков.
         state = item.get("state")
         if state == WindowState.WARMUP.value:
             detail = _warmup_detail(item.get("reason"))
@@ -310,13 +312,13 @@ class WindowValidator:
         if state != WindowState.READY.value:
             return _bad(index, symbol, ReasonCode.SCHEMA_ERROR, "invalid state")
 
-        # 2. schema
+        # 2. схема
         if env_problem is not None or generated_at is None:
             return _bad(index, symbol, ReasonCode.SCHEMA_ERROR, env_problem or "envelope invalid")
         item_problem = self._item_schema_problem(item)
         if item_problem is not None:
             return _bad(index, symbol, ReasonCode.SCHEMA_ERROR, item_problem)
-        assert symbol is not None  # noqa: S101 # guaranteed by the schema check
+        assert symbol is not None  # noqa: S101 # гарантировано проверкой схемы
         timeframe: str = payload["timeframe"]
         key = WindowKey(symbol, timeframe, item["windowEndTimestamp"])
 
@@ -332,7 +334,7 @@ class WindowValidator:
             return WindowVerdict(index, symbol, False, ReasonCode.SCHEMA_ERROR, detail, key, None)
         return WindowVerdict(index, symbol, True, None, None, key, window)
 
-    def _semantic_failure(  # noqa: PLR0911 # ordered check chain, first failure returns
+    def _semantic_failure(  # noqa: PLR0911 # цепочка проверок, первый отказ выходит
         self,
         item: Mapping[str, Any],
         payload: Mapping[str, Any],
@@ -340,7 +342,7 @@ class WindowValidator:
         key: WindowKey,
         now_us: int,
     ) -> tuple[ReasonCode, str] | None:
-        """Checks 3-9 in fixed order; the first failure wins."""
+        """Проверки 3-9 в фиксированном порядке; побеждает первая ошибка."""
         features: list[Any] = item["features"]
         shape = self._shape_failure(payload["lookbackSteps"], features)
         if shape is not None:
@@ -357,10 +359,10 @@ class WindowValidator:
         gap = self._gap_failure(item)
         if gap is not None:
             return ReasonCode.GAP, gap
-        # The bar opened at windowEnd closes at windowEnd + 1 min; before that it is partial.
+        # Бар, открывшийся в windowEnd, закрывается в windowEnd + 1 мин; раньше он неполный.
         if now_us + self._clock_skew_us < (key.window_end_ts_ms + _STEP_MS) * 1000:
             return ReasonCode.UNCLOSED_BAR, "last bar is not closed yet"
-        # Strict ``>``: exactly on the boundary is fresh. Future windows are not stale here.
+        # Строгое ``>``: на границе окно ещё свежее. Будущие окна здесь не считаются stale.
         if now_us - key.window_end_ts_ms * 1000 > self._max_staleness_us:
             return ReasonCode.STALE, "window end is too old"
         if self._is_duplicate is not None and self._is_duplicate(key):
@@ -379,9 +381,9 @@ class WindowValidator:
         return None
 
     def _gap_failure(self, item: Mapping[str, Any]) -> str | None:
-        # Only the counts and bounds; features are never used to infer continuity.
-        # Extension point: the contract has no per-point timestamps today; if they are added,
-        # a continuity check on them belongs here.
+        # Только счётчики и границы; значения признаков для оценки непрерывности не используются.
+        # Точка расширения: сейчас в контракте нет меток времени отдельных точек; если их добавят,
+        # проверку непрерывности по ним нужно разместить здесь.
         collected: int = item["pointsCollected"]
         expected: int = item["expectedPoints"]
         if collected != self._lookback or expected != self._lookback:

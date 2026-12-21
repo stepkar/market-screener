@@ -1,19 +1,20 @@
-"""scikit-learn tree learners for the model zoo: research only, never shipped.
+"""Деревянные модели scikit-learn для зоопарка моделей: только для research, не для прода.
 
-``SkDirection`` wraps ``HistGradientBoostingClassifier`` (``kind=hgb``) or ``ExtraTreesClassifier``
-(``kind=extra_trees``) behind the same ``Model`` contract as the shipped learners, so the zoo
-trains and scores every candidate through one path. scikit-learn has no safe, versioned model
-format, so there is NO persistence: ``save``/``load`` raise ``ArtifactError``, and no artifact
-format names these learners. ``model_sha256`` is a fingerprint of the model's predictions on a
-fixed random probe matrix (the best determinism check available without bytes).
+``SkDirection`` оборачивает ``HistGradientBoostingClassifier`` (``kind=hgb``) или
+``ExtraTreesClassifier`` (``kind=extra_trees``) под тот же контракт ``Model``, что и продакшен-
+модели, чтобы зоопарк обучал и оценивал всех кандидатов по единому пути. У scikit-learn нет
+безопасного версионируемого формата сохранения, поэтому сериализация ОТСУТСТВУЕТ: ``save`` и
+``load`` бросают ``ArtifactError``, а формат артефакта для них не заведён. ``model_sha256`` — это
+отпечаток предсказаний модели на фиксированной случайной проверочной матрице (лучшая доступная
+проверка детерминизма без байтов модели).
 
-* **Class weights** ``n / (K * n_c)`` of the labels given to ``fit`` are the row weights of
-  training and of the early-stopping loss, as in LightGBM.
-* **Early stopping** (hgb only): the model trains ``n_estimators`` iterations without scikit-learn's
-  own (random, in-train) validation split, the weighted log-loss of the ``eval_set`` is read at
-  every stage, and the model is refitted with the best iteration count. ``extra_trees`` has no
-  early stopping and ignores ``eval_set``.
-* Threads: ``num_threads`` limits the OpenMP/BLAS pools around ``fit`` and ``predict_proba``.
+* **Веса классов** ``n / (K * n_c)`` по меткам, переданным в ``fit``, взвешивают строки при
+  обучении и при подсчёте функции потерь для ранней остановки, как в LightGBM.
+* **Ранняя остановка** (только hgb): модель обучается на ``n_estimators`` итерациях без встроенного
+  (случайного, внутри train) разбиения scikit-learn, на каждом шаге считается взвешенный log-loss
+  на ``eval_set``, после чего модель переобучается с лучшим числом итераций. У ``extra_trees``
+  ранней остановки нет, ``eval_set`` игнорируется.
+* Потоки: ``num_threads`` ограничивает пулы OpenMP/BLAS вокруг ``fit`` и ``predict_proba``.
 """
 
 from __future__ import annotations
@@ -61,7 +62,7 @@ _COMMON: Final = frozenset({"n_estimators", "seed", "num_threads"})
 
 
 class _Estimator(Protocol):
-    """The part of a fitted scikit-learn classifier this module uses."""
+    """Часть интерфейса классификатора scikit-learn, используемая этим модулем."""
 
     def fit(self, x: object, y: object, sample_weight: object = None) -> Self: ...
 
@@ -117,7 +118,7 @@ def _weighted_log_loss(
 
 
 class SkDirection:
-    """HistGradientBoosting / ExtraTrees over ``(-1, 0, 1)``; no persistence."""
+    """HistGradientBoosting / ExtraTrees по ``(-1, 0, 1)``; без сериализации."""
 
     def __init__(
         self, kind: str, params: Mapping[str, JsonValue], feature_names: Sequence[str]
@@ -130,22 +131,22 @@ class SkDirection:
 
     @property
     def task(self) -> Task:
-        """Task this model serves."""
+        """Задача, которую решает модель."""
         return Task.DIRECTION_STATE
 
     @property
     def classes_(self) -> tuple[int, ...]:
-        """Class codes, in the column order of ``predict_proba``."""
+        """Коды классов в порядке столбцов ``predict_proba``."""
         return CLASSES
 
     @property
     def feature_names_(self) -> tuple[str, ...]:
-        """Feature names, in the column order of ``X``."""
+        """Имена фич в порядке столбцов ``X``."""
         return self._names
 
     @property
     def early_stops(self) -> bool:
-        """Whether ``fit`` uses the ``eval_set`` to choose the number of iterations."""
+        """Использует ли ``fit`` выборку ``eval_set`` для подбора числа итераций."""
         return self._params.kind == "hgb"
 
     def _new(self, n_iterations: int) -> _Estimator:
@@ -162,13 +163,13 @@ class SkDirection:
 
     def fit(
         self,
-        X: npt.NDArray[np.float32],  # noqa: N803  # sklearn convention
+        X: npt.NDArray[np.float32],  # noqa: N803  # соглашение sklearn
         y: npt.NDArray[np.int8],
         *,
         eval_set: tuple[npt.NDArray[np.float32], npt.NDArray[np.int8]] | None = None,
         sample_weight: npt.NDArray[np.float64] | None = None,
     ) -> Self:
-        """Train on ``(X, y)``; for ``hgb`` the ``eval_set`` picks the number of iterations."""
+        """Обучить на ``(X, y)``; для ``hgb`` выборка ``eval_set`` подбирает число итераций."""
         x = check_features(X, len(self._names), name="X", error=DataValidationError)
         labels = check_labels(y, len(x))
         weights = balanced_class_weights(labels)
@@ -203,8 +204,8 @@ class SkDirection:
             raise RuntimeError(msg)
         return self._estimator
 
-    def predict_proba(self, X: npt.NDArray[np.float32]) -> npt.NDArray[np.float32]:  # noqa: N803  # sklearn convention
-        """Class probabilities ``(n, 3)`` float32; ``X`` must be finite float32 ``(n, F)``."""
+    def predict_proba(self, X: npt.NDArray[np.float32]) -> npt.NDArray[np.float32]:  # noqa: N803  # соглашение sklearn
+        """Вероятности классов ``(n, 3)`` float32; ``X`` — конечный float32 ``(n, F)``."""
         estimator = self._fitted()
         x = check_features(X, len(self._names), name="X", error=ValueError)
         if x.shape[0] == 0:
@@ -214,13 +215,13 @@ class SkDirection:
         return np.ascontiguousarray(raw.reshape(-1, _N_CLASSES), dtype=np.float32)
 
     def model_sha256(self) -> str:
-        """sha256 of the predictions on a fixed random probe matrix (there are no model bytes)."""
+        """SHA-256 предсказаний на фиксированной случайной проверочной матрице (байтов нет)."""
         rng = np.random.default_rng(_PROBE_SEED)
         probe = rng.standard_normal((_PROBE_ROWS, len(self._names))).astype(np.float32)
         return hashlib.sha256(self.predict_proba(probe).tobytes()).hexdigest()
 
     def params_summary(self) -> dict[str, JsonValue]:
-        """JSON-compatible description of the model."""
+        """JSON-совместимое описание модели."""
         summary: dict[str, JsonValue] = {
             "kind": self._params.kind,
             "n_features": len(self._names),
@@ -234,12 +235,12 @@ class SkDirection:
         return summary
 
     def save(self, path: Path) -> None:
-        """Always refused: scikit-learn models have no safe format here."""
+        """Всегда запрещено: у моделей scikit-learn здесь нет безопасного формата."""
         msg = f"{self._params.kind} is a research-only learner: it has no safe model format"
         raise ArtifactError(msg)
 
     @classmethod
     def load(cls, path: Path) -> Self:
-        """Always refused: scikit-learn models have no safe format here."""
+        """Всегда запрещено: у моделей scikit-learn здесь нет безопасного формата."""
         msg = f"cannot load a model from {path}: scikit-learn learners have no safe model format"
         raise ArtifactError(msg)

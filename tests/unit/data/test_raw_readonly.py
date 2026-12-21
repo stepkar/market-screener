@@ -1,4 +1,4 @@
-"""Raw data is never modified by the loader, manifest or CLI."""
+"""Сырые данные не изменяются загрузчиком, манифестом и CLI."""
 
 from __future__ import annotations
 

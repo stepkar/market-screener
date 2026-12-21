@@ -1,4 +1,4 @@
-"""Tests for the SQLite idempotency store."""
+"""Тесты для SQLite-хранилища идемпотентности."""
 
 from __future__ import annotations
 
@@ -152,7 +152,7 @@ def test_persists_across_reopen(tmp_path: Path) -> None:
 def test_closed_store_raises_state_error() -> None:
     store = StateStore(":memory:")
     store.close()
-    store.close()  # idempotent
+    store.close()  # идемпотентно
     for call in (lambda: store.get(KEY), lambda: store.has(KEY), lambda: _put(store)):
         with pytest.raises(StateError, match="closed"):
             call()
@@ -173,9 +173,9 @@ def test_unopenable_path_raises_state_error(tmp_path: Path) -> None:
     blocker = tmp_path / "file"
     blocker.write_text("x")
     with pytest.raises(StateError):
-        StateStore(blocker / "state.db")  # parent is a file
+        StateStore(blocker / "state.db")  # родительский путь — файл
     with pytest.raises(StateError):
-        StateStore(tmp_path)  # a directory
+        StateStore(tmp_path)  # путь указывает на каталог
 
 
 def test_newer_schema_version_rejected(tmp_path: Path) -> None:

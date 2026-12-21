@@ -1,4 +1,4 @@
-"""Structural interfaces between project layers."""
+"""Структурные интерфейсы (Protocol) между слоями проекта."""
 
 from __future__ import annotations
 
@@ -20,146 +20,146 @@ if TYPE_CHECKING:
 
 @runtime_checkable
 class WindowFeatureBuilder(Protocol):
-    """Builds model features from raw ``(L, 6)`` windows; same code for train and inference."""
+    """Строит фичи из сырых окон ``(L, 6)``; единый код для обучения и инференса."""
 
     @property
     def name(self) -> str:
-        """Feature set name."""
+        """Имя набора фич."""
         ...
 
     @property
     def version(self) -> str:
-        """Feature set version."""
+        """Версия набора фич."""
         ...
 
     @property
     def window_length(self) -> int:
-        """Number of bars ``L`` per window."""
+        """Число баров ``L`` в окне."""
         ...
 
     @property
     def feature_names(self) -> tuple[str, ...]:
-        """Output feature names in column order."""
+        """Имена выходных фич в порядке колонок."""
         ...
 
     def build(self, windows: npt.NDArray[np.float64]) -> npt.NDArray[np.float32]:
-        """Map windows of shape ``(..., L, 6)`` to features of shape ``(..., F)``."""
+        """Преобразовать окна формы ``(..., L, 6)`` в матрицу фич ``(..., F)``."""
         ...
 
     def schema(self) -> Mapping[str, object]:
-        """Description of the feature schema."""
+        """Описание схемы фич."""
         ...
 
     def schema_hash(self) -> str:
-        """Stable hash of the feature schema."""
+        """Стабильный хеш схемы фич."""
         ...
 
 
 @runtime_checkable
 class Labeler(Protocol):
-    """Target builder; may look into the future."""
+    """Построитель таргета; может заглядывать в будущее."""
 
     @property
     def task(self) -> Task:
-        """Task this labeler serves."""
+        """Задача, для которой строится разметка."""
         ...
 
     @property
     def availability_lag_bars(self) -> int:
-        """Bars after the label bar until the label is known."""
+        """Сколько баров после бара метки проходит до того, как метка станет известна."""
         ...
 
     def label(self, bars: pd.DataFrame) -> pd.DataFrame:
-        """Columns incl. ``label``, ``event_ts``, ``label_available_ts``, ``undefined_reason``."""
+        """Колонки: ``label``, ``event_ts``, ``label_available_ts``, ``undefined_reason`` и др."""
         ...
 
 
 @runtime_checkable
 class Model(Protocol):
-    """Single model of one task."""
+    """Отдельная модель для одной задачи."""
 
     @property
     def task(self) -> Task:
-        """Task this model serves."""
+        """Задача, которую решает модель."""
         ...
 
     @property
     def classes_(self) -> tuple[int, ...]:
-        """Class codes, in the column order of ``predict_proba``."""
+        """Коды классов в порядке колонок ``predict_proba``."""
         ...
 
     def fit(
         self,
-        X: npt.NDArray[np.float32],  # noqa: N803  # sklearn convention
+        X: npt.NDArray[np.float32],  # noqa: N803  # соглашение sklearn
         y: npt.NDArray[np.int8],
         *,
         eval_set: tuple[npt.NDArray[np.float32], npt.NDArray[np.int8]] | None = None,
         sample_weight: npt.NDArray[np.float64] | None = None,
     ) -> Self:
-        """Fit and return self."""
+        """Обучить модель и вернуть ``self``."""
         ...
 
-    def predict_proba(self, X: npt.NDArray[np.float32]) -> npt.NDArray[np.float32]:  # noqa: N803  # sklearn convention
-        """Probabilities of shape ``(len(X), len(classes_))``."""
+    def predict_proba(self, X: npt.NDArray[np.float32]) -> npt.NDArray[np.float32]:  # noqa: N803  # соглашение sklearn
+        """Вероятности классов формы ``(len(X), len(classes_))``."""
         ...
 
     def save(self, path: Path) -> None:
-        """Persist to ``path``."""
+        """Сохранить модель в ``path``."""
         ...
 
     @classmethod
     def load(cls, path: Path) -> Self:
-        """Restore from ``path``."""
+        """Загрузить модель из ``path``."""
         ...
 
 
 @runtime_checkable
 class Tracker(Protocol):
-    """Experiment tracking sink."""
+    """Приёмник для трекинга экспериментов."""
 
     def set_tags(self, tags: Mapping[str, str]) -> None:
-        """Attach tags to the current run."""
+        """Прикрепить теги к текущему запуску."""
         ...
 
     def log_params(self, params: Mapping[str, JsonValue]) -> None:
-        """Log run parameters."""
+        """Залогировать параметры запуска."""
         ...
 
     def log_metrics(self, metrics: Mapping[str, float], step: int | None = None) -> None:
-        """Log metrics, optionally at a step."""
+        """Залогировать метрики, опционально на заданном шаге."""
         ...
 
     def log_artifact(self, path: Path) -> None:
-        """Upload a file as an artifact."""
+        """Загрузить файл как артефакт."""
         ...
 
 
 @runtime_checkable
 class Publisher(Protocol):
-    """Outbound result sink."""
+    """Исходящий приёмник результатов."""
 
     async def publish(self, result: ModelResult | DecisionResult) -> None:
-        """Publish one result; raise ``PublishError`` on failure."""
+        """Опубликовать один результат; при ошибке бросить ``PublishError``."""
         ...
 
     async def aclose(self) -> None:
-        """Release resources."""
+        """Освободить ресурсы."""
         ...
 
 
 @runtime_checkable
 class HistoryProvider(Protocol):
-    """Source of historical minute bars."""
+    """Источник исторических минутных баров."""
 
     def fetch(self, symbol: Symbol, start: dt.datetime, end: dt.datetime) -> pd.DataFrame:
-        """MarketBars of ``symbol`` between ``start`` and ``end``."""
+        """MarketBars для ``symbol`` за интервал от ``start`` до ``end``."""
         ...
 
 
 @runtime_checkable
 class Clock(Protocol):
-    """Injectable time source."""
+    """Внедряемый источник времени."""
 
     def now(self) -> dt.datetime:
-        """Current time, tz-aware UTC."""
+        """Текущее время в UTC (timezone-aware)."""
         ...

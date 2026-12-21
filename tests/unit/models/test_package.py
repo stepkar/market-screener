@@ -1,4 +1,4 @@
-"""Packaging and installing artifacts: deterministic archive, hash and path checks."""
+"""Упаковка и установка артефактов: детерминированный архив, хеши и проверки путей."""
 
 from __future__ import annotations
 
@@ -42,7 +42,7 @@ def source(tmp_path: Path) -> tuple[Path, str]:
 
 
 def _rewrite(archive: Path, members: list[tuple[str, bytes, bytes]]) -> Path:
-    """Write a hand-made archive (+ matching .sha256); each member is (name, data, typeflag)."""
+    """Пишет архив вручную (+ .sha256); каждый элемент — (name, data, typeflag)."""
     raw = io.BytesIO()
     with tarfile.open(fileobj=raw, mode="w") as tar:
         for name, data, flag in members:
@@ -72,7 +72,7 @@ def test_roundtrip_installs_and_activates(source: tuple[Path, str], tmp_path: Pa
         installed = dest / "direction_state" / "1m" / version / item.name
         assert installed.read_bytes() == item.read_bytes()
     assert not [p for p in dest.iterdir() if p.name.startswith(".tmp")]
-    assert install_package(archive, dest, activate=False) == (KEY, version)  # idempotent
+    assert install_package(archive, dest, activate=False) == (KEY, version)  # идемпотентно
 
 
 def test_archive_is_deterministic(source: tuple[Path, str], tmp_path: Path) -> None:
@@ -193,7 +193,7 @@ def test_cli_package_and_install(source: tuple[Path, str], tmp_path: Path) -> No
 def _good_members(
     src: Path, version: str, document: dict[str, str] | None = None
 ) -> list[tuple[str, bytes, bytes]]:
-    """Members of a valid package; ``document`` replaces the PACKAGE.json content."""
+    """Элементы валидного пакета; ``document`` заменяет содержимое PACKAGE.json."""
     entry = document or {"format": PACKAGE_FORMAT, "key": KEY, "version": version}
     members: list[tuple[str, bytes, bytes]] = [
         (PACKAGE_FILE, json.dumps(entry).encode(), tarfile.REGTYPE)

@@ -1,4 +1,4 @@
-"""S1.6: audit list limits with counts, groupby symbol split, coverage heatmap, symbol stats."""
+"""Лимиты списков аудита со счётчиками, разбиение по символам, карта покрытия, сводка."""
 
 from __future__ import annotations
 
@@ -117,7 +117,7 @@ def test_report_shows_true_totals_for_truncated_lists(sample_dir: Path) -> None:
     assert render_report(full) != text
 
 
-# ------------------------------------------------------------------ symbol split
+# ------------------------------------------------------------------ разбиение по символам
 
 
 def _reference_split(work: pd.DataFrame, symbols: pd.Series) -> dict[str, pd.DataFrame]:
@@ -160,7 +160,7 @@ def test_split_symbols_equals_naive_reference_on_many_shuffled_symbols() -> None
         assert sym.grid["ts"].is_unique
 
 
-# ------------------------------------------------------------------ manifest symbol stats
+# ------------------------------------------------------------------ статистика символов манифеста
 
 
 def test_symbol_entries_match_naive_loop() -> None:
@@ -168,7 +168,7 @@ def test_symbol_entries_match_naive_loop() -> None:
     size = 3000
     names = rng.choice(np.array(["AAA", "BBB", "", " X", "007", "CCC"], dtype=object), size=size)
     stamps = 1_767_225_600_000 + MINUTE * rng.integers(0, 2000, size)
-    stamps[::97] = 5  # outside epoch-ms: counted in rows, ignored for the span
+    stamps[::97] = 5  # вне epoch-ms: в rows учитывается, в диапазоне — нет
     frame = pd.DataFrame(
         {
             "timestamp": pd.to_datetime(stamps, unit="ms", utc=True),
@@ -194,7 +194,7 @@ def test_symbol_entries_match_naive_loop() -> None:
             assert entry.last_ts is None
 
 
-# ------------------------------------------------------------------ coverage heatmap
+# ------------------------------------------------------------------ карта покрытия
 
 
 def test_coverage_matrix_symbol_by_day() -> None:

@@ -33,7 +33,7 @@ export function OverviewScreen({ data, status, onNavigate }: Props) {
         </div>
       </div>
 
-      {/* 4 Main KPI Cards */}
+      {/* 4 основные карточки KPI */}
       <div className="grid grid-4">
         <div className="card card-green">
           <div className="kpi-label">Финальная модель (test)</div>
@@ -84,7 +84,7 @@ export function OverviewScreen({ data, status, onNavigate }: Props) {
         </div>
       </div>
 
-      {/* Clickable Pipeline */}
+      {/* Интерактивный пайплайн */}
       <div className="card">
         <div className="card-title">
           <span>Сквозной пайплайн проекта</span>
@@ -110,7 +110,7 @@ export function OverviewScreen({ data, status, onNavigate }: Props) {
         </div>
       </div>
 
-      {/* Live Service & Technical Spec */}
+      {/* Живой статус сервисов и паспорт сборки */}
       <div className="grid grid-2">
         <div className="card">
           <div className="card-title">

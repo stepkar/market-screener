@@ -1,23 +1,23 @@
-"""Direction-state v1 labels (Arch. §5.1 and the v3 implementation rules).
+"""Метки состояния направления v1.
 
-For bar ``t`` of one ``(symbol, segment)`` with ``C`` = close, ``H`` = horizon, ``W`` = vol window::
+Для бара ``t`` одного ``(symbol, segment)`` при ``C`` = close, ``H`` = horizon, ``W`` = окно vol::
 
     p_j     = ln(C[t+j] / C[t]),  j = 1..H              (p_H = r_t)
-    sigma_t = std_ddof0( ln(C[i] / C[i-1]) , i = t-W+1..t )   # W returns = W+1 closes
+    sigma_t = std_ddof0( ln(C[i] / C[i-1]) , i = t-W+1..t )   # W доходностей = W+1 close
     delta_t = max(k * sigma_t * sqrt(H), delta_min_bps / 1e4)
     BUY_HOLD : r_t >= delta_t  and  #{p_j > 0} / H >= rho  and  min_j p_j >= -alpha * delta_t
     SELL_HOLD: r_t <= -delta_t and  #{p_j < 0} / H >= rho  and  max_j p_j <=  alpha * delta_t
-    otherwise NEUTRAL (both conditions at once, possible only for delta_t = 0, is NEUTRAL too)
+    иначе NEUTRAL (если сработали оба условия при delta_t = 0 — тоже NEUTRAL)
 
-The duration filter then turns BUY/SELL series shorter than ``m`` into NEUTRAL; ``<NA>`` labels
-break a series, and a short series that touches ``<NA>`` or the segment edge on either side gets
-``<NA>`` / ``duration_censored`` (its true length is unknown).
+Затем фильтр длительности переводит серии BUY/SELL короче ``m`` в NEUTRAL; метки ``<NA>``
+разрывают серию, а короткая серия, касающаяся ``<NA>`` или края сегмента с любой стороны,
+получает ``<NA>`` / ``duration_censored`` (её истинная длина неизвестна).
 
-``timestamp`` is the OPEN time of the minute, so bar ``t`` closes at ``ts_t + 60 000``:
-``event_ts = ts_t`` and ``label_available_ts = ts_t + (H + m) * 60 000`` (close of bar
-``t+H+m-1``). Everything is evaluated inside one ``(symbol, segment_id)`` block; neither the
-horizon nor the volatility window crosses a block edge. ``rd_value``, ``outlier`` and
-``signal_barrier`` are never read. No Python loop runs over bars.
+``timestamp`` — время OPEN минуты, значит бар ``t`` закрывается в ``ts_t + 60 000``:
+``event_ts = ts_t`` и ``label_available_ts = ts_t + (H + m) * 60 000`` (закрытие бара
+``t+H+m-1``). Всё считается внутри одного блока ``(symbol, segment_id)``; ни горизонт, ни
+окно волатильности не пересекают границу блока. ``rd_value``, ``outlier`` и ``signal_barrier``
+не читаются. По барам нет Python-циклов.
 """
 
 from __future__ import annotations
@@ -55,13 +55,13 @@ _CHUNK_ROWS: Final = 1 << 16
 
 
 class UndefinedReason(StrEnum):
-    """Why a bar has no label; one reason per bar, in priority order."""
+    """Причина отсутствия метки у бара; по одной причине на бар, в порядке приоритета."""
 
-    VOL_WARMUP = "vol_warmup"  # fewer than W+1 closes up to t in the segment
-    TAIL_NO_FUTURE = "tail_no_future"  # fewer than H bars after t in the file
-    GAP_IN_HORIZON = "gap_in_horizon"  # the segment ends inside t..t+H
-    STALE_IN_HORIZON = "stale_in_horizon"  # a stale_run bar in t..t+H
-    DURATION_CENSORED = "duration_censored"  # short series next to <NA> / the segment edge
+    VOL_WARMUP = "vol_warmup"  # меньше W+1 значений close до t в сегменте
+    TAIL_NO_FUTURE = "tail_no_future"  # меньше H баров после t в файле
+    GAP_IN_HORIZON = "gap_in_horizon"  # сегмент заканчивается внутри t..t+H
+    STALE_IN_HORIZON = "stale_in_horizon"  # бар со stale_run внутри t..t+H
+    DURATION_CENSORED = "duration_censored"  # короткая серия рядом с <NA> или краем сегмента
 
 
 UNDEFINED_REASONS: Final = tuple(UndefinedReason)
@@ -79,7 +79,7 @@ def _timestamps_ms(symbol: str, frame: pd.DataFrame) -> Array:
 
 
 def _ts_series(ms: Array, template: pd.Series[Any]) -> pd.Series[Any]:
-    """``ms`` as a series of the same kind as ``template`` (int64 ms or datetime64[ms, tz])."""
+    """Вернуть ``ms`` как Series того же типа, что ``template`` (int64 ms или datetime64)."""
     if not pd.api.types.is_datetime64_any_dtype(template):
         return pd.Series(ms, dtype="int64")
     index = pd.DatetimeIndex(ms.astype("datetime64[ms]"))
@@ -90,10 +90,10 @@ def _ts_series(ms: Array, template: pd.Series[Any]) -> pd.Series[Any]:
 
 
 def rolling_sigma(log_close: Array, rows: Array, window: int) -> Array:
-    """Sigma at each of ``rows``: std (ddof=0) of the ``window`` log-returns ending at that row.
+    """Sigma в каждой строке ``rows``: std (ddof=0) по ``window`` лог-доходностям к ней.
 
-    That is the returns ``log_close[i] - log_close[i-1]`` for ``i = row-window+1..row``, built from
-    ``window + 1`` closes ``row-window..row``; the caller guarantees ``row >= window``.
+    Берутся доходности ``log_close[i] - log_close[i-1]`` для ``i = row-window+1..row`` из
+    ``window + 1`` значений close ``row-window..row``; вызывающий гарантирует ``row >= window``.
     """
     out = np.empty(rows.size, dtype=np.float64)
     if rows.size == 0:
@@ -107,7 +107,7 @@ def rolling_sigma(log_close: Array, rows: Array, window: int) -> Array:
 
 
 def horizon_paths(log_close: Array, rows: Array, horizon: int) -> Array:
-    """``p[i, j-1] = ln(C[t+j] / C[t])`` for ``t = rows[i]``, ``j = 1..horizon``: shape (n, H)."""
+    """``p[i, j-1] = ln(C[t+j] / C[t])`` для ``t = rows[i]``, ``j = 1..horizon``, форма (n, H)."""
     steps = np.arange(1, horizon + 1)
     return log_close[rows[:, None] + steps] - log_close[rows][:, None]
 
@@ -115,11 +115,11 @@ def horizon_paths(log_close: Array, rows: Array, horizon: int) -> Array:
 def apply_duration_filter(
     labels: Array, defined: Array, block: Array, min_duration: int
 ) -> tuple[Array, Array]:
-    """Duration filter over series of equal defined labels inside one block.
+    """Фильтр длительности по сериям одинаковых определённых меток внутри одного блока.
 
-    Returns ``(filtered, censored)``: a BUY/SELL series shorter than ``min_duration`` becomes
-    NEUTRAL (0) when both neighbours are defined bars of the same block, and is ``censored``
-    (label undefined) when either side is ``<NA>`` or the block / array edge.
+    Возвращает ``(filtered, censored)``: серия BUY/SELL короче ``min_duration`` становится
+    NEUTRAL (0), если оба соседа — определённые бары того же блока, и помечается ``censored``
+    (метка не определена), если с любой стороны ``<NA>`` или граница блока/массива.
     """
     n = labels.size
     if n == 0:
@@ -146,7 +146,7 @@ def apply_duration_filter(
 
 
 def _raw_labels(log_close: Array, rows: Array, cfg: DirectionStateLabelerConfig) -> Array:
-    """Deadband + robustness label (-1/0/1) at ``rows``; all of them have a full window/horizon."""
+    """Метка (-1/0/1) по deadband + устойчивости на ``rows`` (у всех полные окно и горизонт)."""
     horizon = cfg.horizon
     sigma = rolling_sigma(log_close, rows, cfg.vol_window)
     delta = np.maximum(cfg.k * sigma * np.sqrt(horizon), cfg.delta_min_bps * _BPS)
@@ -194,11 +194,11 @@ def _check(symbol: str, frame: pd.DataFrame, ts: Array, seg: Array, close: Array
 
 
 def build_direction_labels(frame: pd.DataFrame, cfg: DirectionStateLabelerConfig) -> pd.DataFrame:
-    """Labels of one symbol from its ``clean-v1`` frame (rows ordered by time).
+    """Метки одного символа по его ``clean-v1`` фрейму (строки упорядочены по времени).
 
-    Returns ``timestamp, symbol, segment_id, label (Int8, <NA> = undefined), reason (string),
-    event_ts, label_available_ts`` aligned row by row with ``frame``. ``timestamp``,
-    ``event_ts`` and ``label_available_ts`` share the kind of ``frame['timestamp']``.
+    Возвращает ``timestamp, symbol, segment_id, label (Int8, <NA> = нет метки), reason (string),
+    event_ts, label_available_ts``, выровненные построчно с ``frame``. ``timestamp``,
+    ``event_ts`` и ``label_available_ts`` сохраняют тип ``frame['timestamp']``.
     """
     name = str(frame["symbol"].iloc[0]) if len(frame) and "symbol" in frame.columns else ""
     missing = [c for c in _REQUIRED if c not in frame.columns]
@@ -251,9 +251,9 @@ def build_direction_labels(frame: pd.DataFrame, cfg: DirectionStateLabelerConfig
 def build_direction_labels_by_symbol(
     clean: Mapping[str, pd.DataFrame], cfg: DirectionStateLabelerConfig
 ) -> dict[str, pd.DataFrame]:
-    """Labels for every symbol of ``read_clean`` output (sorted by symbol)."""
+    """Метки по каждому символу из результата ``read_clean`` (отсортировано по символу)."""
     return {symbol: build_direction_labels(clean[symbol], cfg) for symbol in sorted(clean)}
 
 
 CLASS_NAMES: Final = {int(state): state.name for state in DirectionState}
-"""Label code -> class name (``-1: SELL_HOLD, 0: NEUTRAL, 1: BUY_HOLD``)."""
+"""Код метки -> имя класса (``-1: SELL_HOLD, 0: NEUTRAL, 1: BUY_HOLD``)."""

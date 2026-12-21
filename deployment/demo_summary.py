@@ -1,4 +1,4 @@
-"""Print what the mock receiver got (``make demo``); stdlib only, works for both wire formats."""
+"""Сводка принятого mock-receiver (``make demo``); только stdlib, оба wire-формата."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ _TIMEOUT_S = 10
 
 
 def summarize(report: dict[str, object]) -> list[str]:
-    """Lines of the summary for a ``GET /received`` body."""
+    """Формирует строки сводки по телу ответа ``GET /received``."""
     items = report.get("items")
     payloads = (
         [i["payload"] for i in items if isinstance(i, dict)] if isinstance(items, list) else []

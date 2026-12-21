@@ -1,10 +1,11 @@
-"""Adapter from a validated DS window item to a model-ready numpy array.
+"""Адаптер провалидированного элемента окна DS в numpy-массив для модели.
 
-Only the window validator calls :func:`to_validated_window`, after all checks passed. The
-function still re-asserts shape and finiteness and raises ``ValueError`` otherwise.
+Функцию :func:`to_validated_window` вызывает только валидатор окон после прохождения всех
+проверок. Тем не менее функция повторно проверяет форму и конечность значений и при нарушении
+выбрасывает ``ValueError``.
 
-The array is ``float64``; conversion to ``float32`` for the model is the job of the model
-runtime (S2.2), not of this adapter.
+Массив хранится в ``float64``; приведение к ``float32`` для модели — зона ответственности
+рантайма модели, а не этого адаптера.
 """
 
 from __future__ import annotations
@@ -26,7 +27,7 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True, slots=True)
 class WindowMeta:
-    """Identity and bounds of one window."""
+    """Идентификатор и границы одного окна."""
 
     symbol: str
     timeframe: str
@@ -39,13 +40,13 @@ class WindowMeta:
 
 @dataclass(frozen=True, slots=True, eq=False)
 class ValidatedWindow:
-    """Window that passed validation: ``array`` is ``(L, 6)`` oldest -> newest, read-only."""
+    """Окно после валидации: ``array`` формы ``(L, 6)`` от старых к новым, только чтение."""
 
     meta: WindowMeta
     array: NDArray[np.float64]
 
     def as_batch(self) -> NDArray[np.float64]:
-        """Read-only view of shape ``(1, L, 6)``."""
+        """Представление формы ``(1, L, 6)`` только для чтения."""
         return self.array.reshape(1, *self.array.shape)
 
 
@@ -71,7 +72,7 @@ def to_validated_window(
     timeframe: str,
     lookback_steps: int = LOOKBACK_STEPS,
 ) -> ValidatedWindow:
-    """Build a :class:`ValidatedWindow` from a raw (already validated) item; copies the data."""
+    """Собрать :class:`ValidatedWindow` из уже провалидированного элемента; данные копируются."""
     features = item_raw["features"]
     if not isinstance(features, list) or len(features) != lookback_steps:
         msg = "features must be a list of lookback_steps rows"

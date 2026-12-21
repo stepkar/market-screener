@@ -1,4 +1,4 @@
-"""Offline feature matrix on the fixtures: keys, manifest, chunking, poisoning, safety."""
+"""Офлайн-матрица признаков на фикстурах: ключи, манифест, чанки, отравление, защита."""
 
 from __future__ import annotations
 
@@ -95,7 +95,7 @@ def _frames(build: FeatureBuild) -> dict[str, pd.DataFrame]:
     return {p.stem: read_features(p) for p in sorted(build.out_dir.glob("*.parquet"))}
 
 
-# ------------------------------------------------------------------ content
+# ------------------------------------------------------------------ содержимое
 
 
 def test_files_hold_exactly_the_sampler_windows(built: FeatureBuild, clean_root: Path) -> None:
@@ -116,7 +116,7 @@ def test_files_hold_exactly_the_sampler_windows(built: FeatureBuild, clean_root:
         assert all(str(frame[name].dtype) == "float32" for name in NAMES)
         assert np.isfinite(frame[list(NAMES)].to_numpy()).all()
     assert built.manifest.excluded == index.exclusions()
-    assert built.manifest.excluded["segment_break"] > 0  # the fixtures hold real gaps
+    assert built.manifest.excluded["segment_break"] > 0  # в фикстурах есть реальные разрывы
 
 
 def test_matrix_equals_the_builder_on_the_full_gather(
@@ -141,7 +141,7 @@ def test_features_join_labels_on_symbol_and_timestamp(
         joined = frame[["symbol", "timestamp"]].merge(
             labels[symbol][["symbol", "timestamp", "label"]], on=["symbol", "timestamp"], how="left"
         )
-        assert len(joined) == len(frame)  # keys are unique on both sides
+        assert len(joined) == len(frame)  # ключи уникальны с обеих сторон
         assert joined["label"].notna().any()
         assert joined["timestamp"].equals(frame["timestamp"])
 
@@ -153,7 +153,7 @@ def test_no_label_flag_or_forbidden_column_in_the_matrix(built: FeatureBuild) ->
         assert not any("label" in c or "outlier" in c for c in frame.columns)
 
 
-# ------------------------------------------------------------------ chunks and memory
+# ------------------------------------------------------------------ чанки и память
 
 
 @pytest.mark.parametrize("chunk_size", [1, 7, 500])
@@ -192,7 +192,7 @@ def test_matrix_is_built_in_chunks_never_whole(
     build = _features(clean_root, tmp_path, chunk_size=300)
     assert asked
     assert max(asked) <= 300
-    assert len(asked) > len(build.manifest.outputs)  # several chunks per symbol
+    assert len(asked) > len(build.manifest.outputs)  # несколько чанков на тикер
     assert all(shape[1:] == (64, len(DS_COLUMNS)) for shape in shapes)
     assert sum(shape[0] for shape in shapes) == build.windows
 
@@ -205,7 +205,7 @@ def test_chunk_size_does_not_change_the_files(
         _features(clean_root, tmp_path, chunk_size=0)
 
 
-# ------------------------------------------------------------------ manifest and determinism
+# ------------------------------------------------------------------ манифест и детерминизм
 
 
 def test_manifest_describes_inputs_outputs_and_schema(
@@ -250,7 +250,7 @@ def test_repeated_run_is_idempotent_and_byte_identical(
     assert shas(second) == shas(first) == shas(built)
     assert [p.name for p in sorted(second.out_dir.iterdir())] == sorted(shas(second))
     leftovers = [p.name for p in second.out_dir.parent.iterdir() if p.name != second.out_dir.name]
-    assert leftovers == []  # no staging or backup directory is left behind
+    assert leftovers == []  # временные и резервные каталоги убраны
 
 
 def test_changed_parameters_change_the_files_and_the_schema_hash(
@@ -273,7 +273,7 @@ def test_symbols_can_be_restricted(clean_root: Path, tmp_path: Path) -> None:
         _features(clean_root, tmp_path / "none", symbols=["NOPE"])
 
 
-# ------------------------------------------------------------------ poisoning
+# ------------------------------------------------------------------ отравление
 
 
 def _poisoned_raw(tmp_path_factory: pytest.TempPathFactory, mode: str) -> Path:
@@ -310,9 +310,9 @@ def test_signal_barrier_poison_features_are_bit_identical(
 ) -> None:
     poisoned_clean = _clean(_poisoned_raw(tmp_path_factory, mode), tmp_path_factory, f"c-{mode}")
     poisoned = _features(poisoned_clean, tmp_path)
-    assert shas(poisoned) == shas(built)  # byte-identical feature parquet
+    assert shas(poisoned) == shas(built)  # parquet с признаками совпадает побайтово
     assert poisoned.manifest.excluded == built.manifest.excluded
-    assert poisoned.manifest.inputs == built.manifest.inputs  # even clean-v1 is bit-identical
+    assert poisoned.manifest.inputs == built.manifest.inputs  # даже clean-v1 побитово тот же
     assert poisoned.schema == built.schema
     for symbol, frame in _frames(built).items():
         pd.testing.assert_frame_equal(_frames(poisoned)[symbol], frame)
@@ -325,7 +325,7 @@ def test_the_outlier_flag_is_not_a_feature_input(
     copy.mkdir(parents=True)
     for path in (clean_root / "v1").glob("*.parquet"):
         frame = pd.read_parquet(path)
-        frame["outlier"] = ~frame["outlier"]  # every flag flipped
+        frame["outlier"] = ~frame["outlier"]  # все флаги инвертированы
         frame.to_parquet(copy / path.name, index=False)
     build = build_feature_dataset(
         copy,
@@ -358,7 +358,7 @@ def test_a_forbidden_column_in_clean_is_refused_before_featurising(
     assert not (tmp_path / "features" / "1m" / "v1").exists()
 
 
-# ------------------------------------------------------------------ safety
+# ------------------------------------------------------------------ безопасность
 
 
 def test_missing_inputs_are_errors(clean_root: Path, tmp_path: Path) -> None:
@@ -397,7 +397,7 @@ def test_a_foreign_directory_is_never_replaced(clean_root: Path, tmp_path: Path)
     with pytest.raises(DataValidationError, match="refusing to replace"):
         _features(clean_root, tmp_path)
     assert (target / "notes.txt").read_text(encoding="utf-8") == "mine"
-    assert [p.name for p in target.parent.iterdir()] == ["v1"]  # staging cleaned up
+    assert [p.name for p in target.parent.iterdir()] == ["v1"]  # staging удалён
 
 
 def test_a_failed_build_leaves_the_previous_matrix_intact(
@@ -426,16 +426,16 @@ def test_a_restricted_build_never_deletes_other_symbols(
         _features(clean_root, tmp_path, symbols=["BTCUSDT"])
     assert {p.name: sha256_file(p) for p in full.out_dir.iterdir()} == before
     only = _features(clean_root, tmp_path / "only", symbols=["BTCUSDT"])
-    again = _features(clean_root, tmp_path / "only", symbols=["BTCUSDT"])  # same set: fine
+    again = _features(clean_root, tmp_path / "only", symbols=["BTCUSDT"])  # тот же набор — ок
     assert shas(again) == shas(only) == {"BTCUSDT.parquet": before["BTCUSDT.parquet"]}
-    wider = _features(clean_root, tmp_path / "only")  # a full build may replace a restricted one
+    wider = _features(clean_root, tmp_path / "only")  # полная сборка может заменить усечённую
     assert shas(wider) == shas(built)
 
 
 def test_a_backup_left_by_a_crashed_swap_is_restored(clean_root: Path, tmp_path: Path) -> None:
     first = _features(clean_root, tmp_path)
     backup = first.out_dir.with_name(f"{first.out_dir.name}.old")
-    first.out_dir.replace(backup)  # the run died between the two renames
+    first.out_dir.replace(backup)  # имитация падения между двумя переименованиями
     other = _features(clean_root, tmp_path, config=CFG.model_copy(update={"version": "v2"}))
     assert other.out_dir.exists()
     again = _features(clean_root, tmp_path)

@@ -1,36 +1,36 @@
-"""Model zoo on val: ``ms-trend research model-zoo`` (plan2 F3). One learner changes, nothing else.
+"""Model zoo на val: ``ms-trend research model-zoo``. Меняется только алгоритм, остальное едино.
 
-Every candidate is trained on the train part, stopped on val, calibrated and tuned on disjoint
-pieces of val and scored on val, through ONE path (``train_direction`` -> ``fit_head`` ->
-``DirectionHead.predict_matrix`` -> ``evaluate_direction``): the same split, labels, universe,
-features (``window_v1`` v2, rd lag 5), ``train_stride``, balanced class weights, calibration,
-post-processing search and bootstrap as the committed LightGBM model. No test labels or feature
-rows are ever loaded: only the train+val and val feature rows are read, and the access journal is
-held against its digest at the start (a change is an error). The only place that touches clean bars
-past val is the latency timing: it cuts every symbol at ``val_end`` before any window is built and
-checks that the window end timestamps lie in [train_end, val_end).
+Каждый кандидат обучается на train, останавливается по val, калибруется и настраивается на
+непересекающихся кусках val и оценивается на val через ОДИН путь (``train_direction`` ->
+``fit_head`` -> ``DirectionHead.predict_matrix`` -> ``evaluate_direction``): тот же сплит, метки,
+universe, признаки (``window_v1`` v2, rd lag 5), ``train_stride``, балансировка весов классов,
+калибровка, подбор постобработки и bootstrap, что и у закоммиченной LightGBM-модели. Метки и
+признаки test не загружаются никогда: читаются только строки train+val и val, а журнал доступа к
+test сверяется с исходным дайджестом (изменение вызывает ошибку). Единственное место, где
+открываются чистые бары за пределами val — замер latency: каждый символ обрезается по ``val_end``
+до построения окон, и проверяется, что метки конца окон лежат в [train_end, val_end).
 
-* **Equal tuning budget.** Every learner gets a grid of up to ``GRID_SIZE`` configs
-  (``learner_grid``; documented in the report). The first LightGBM config is the committed one.
-  The config of a learner is the one with the best val macro-F1 among those whose post-processing
-  met its false-switch cap (none met: the fewest false switches). This selection uses val, which
-  also early-stops and tunes the head, so every number here is a development number, equally
-  optimistic for every learner.
-* **Rows.** One row per learner (its selected config), ``lightgbm_committed`` (config 0, the
-  sanity row: its model file must match the active LightGBM artifact when one is installed), and
-  two LightGBM feature variants with the committed config: ``lightgbm_no_rd`` (rd group removed,
-  as in the ablation) and ``lightgbm_rd_mask_4h`` (the rd step masked at every 4 h UTC boundary:
-  a new feature version).
-* **Final stage.** The selected config is retrained once more for the table: the second
-  training gives the determinism check (same model hash as the search run), the wall time, the
-  latency through ``DirectionHead.predict_windows``, the model size, and the predictions that go
-  into the paired block-bootstrap CI against LightGBM (rows common to both, calendar blocks).
-* **Caches.** ``<work>/search/<learner>_<i>/result.json`` (one config) and
-  ``<work>/final/<task hash>/`` (``final.json`` and ``pred.npz``), both keyed by the hash of
-  everything they depend on, so an interrupted run resumes and a changed input reruns. Variant
-  feature matrices are built in ``<work>/features-<hash>`` and removed afterwards.
-* **Shippable** means deterministic, a non-executable model format and a loader in
-  ``models/artifact.py``. scikit-learn learners have no such format: research only.
+* **Равный бюджет подбора.** Каждый алгоритм получает сетку до ``GRID_SIZE`` конфигов
+  (``learner_grid``; документируется в отчёте). Первый конфиг LightGBM — закоммиченный. Для
+  алгоритма выбирается конфиг с лучшим val macro-F1 среди тех, чья постобработка уложилась в лимит
+  ложных переключений (если не уложился ни один — с минимумом ложных переключений). Выбор идёт по
+  val, который также используется для ранней остановки и настройки головы, поэтому все числа здесь
+  — девелоперские и одинаково оптимистичны для всех алгоритмов.
+* **Строки таблицы.** По одной строке на алгоритм (выбранный конфиг), ``lightgbm_committed``
+  (конфиг 0, контрольная строка: файл модели должен совпадать с активным артефактом LightGBM, если
+  он установлен) и два признаковых варианта LightGBM на закоммиченном конфиге: ``lightgbm_no_rd``
+  (без группы rd, как в ablation) и ``lightgbm_rd_mask_4h`` (маскирование шага rd на каждой
+  4-часовой границе UTC — новая версия признаков).
+* **Финальный этап.** Выбранный конфиг переобучается ещё раз для таблицы: повторное обучение даёт
+  проверку детерминизма (хэш модели совпадает с поисковым прогоном), wall time, latency через
+  ``DirectionHead.predict_windows``, размер модели и предсказания для парного блочного bootstrap CI
+  против LightGBM (общие строки, календарные блоки).
+* **Кэши.** ``<work>/search/<learner>_<i>/result.json`` (один конфиг) и
+  ``<work>/final/<task hash>/`` (``final.json`` и ``pred.npz``) привязаны к хэшу всех зависимостей,
+  так что прерванный прогон возобновляется, а при изменении входов пересчитывается. Матрицы
+  признаков для вариантов собираются в ``<work>/features-<hash>`` и затем удаляются.
+* **Shippable** означает детерминизм, неисполняемый формат модели и загрузчик в
+  ``models/artifact.py``. Модели scikit-learn такого формата не имеют: только исследования.
 """
 
 from __future__ import annotations
@@ -104,16 +104,16 @@ _VERSIONED_LIBRARIES: Final = ("lightgbm", "xgboost", "catboost", "scikit-learn"
 
 @dataclass(frozen=True)
 class Learner:
-    """A candidate family: its model kind, its grid and what shipping it would mean."""
+    """Семейство моделей-кандидатов: тип модели, сетка и требования к поставке в прод."""
 
     name: str
     kind: str
     note: str
     library: str | None
-    """Distribution that a runtime image would add to serve it (``None``: nothing, own numpy)."""
+    """Дистрибутив, который пришлось бы добавить в runtime-образ (``None``: свой numpy)."""
     shippable: bool
     safe_format: str
-    """``yes`` (text/JSON, checked before parsing), ``binary (not pre-checkable)`` or ``no``."""
+    """``yes`` (текст/JSON, проверка до парсинга), ``binary (not pre-checkable)`` или ``no``."""
 
 
 SAFE_YES: Final = "yes"
@@ -170,7 +170,7 @@ def _grid(
 
 
 def zoo_variants(base: TaskConfig) -> tuple[Variant, ...]:
-    """The LightGBM feature variants of the table (committed config, other features)."""
+    """Признаковые варианты LightGBM для таблицы (закоммиченный конфиг, другие признаки)."""
     kept = [g for g in base.features.groups if g != "rd_value"]
     return (
         Variant(
@@ -189,12 +189,12 @@ def zoo_variants(base: TaskConfig) -> tuple[Variant, ...]:
 def learner_grid(
     learner: str, base: TaskConfig, *, size: int = GRID_SIZE
 ) -> tuple[dict[str, JsonValue], ...]:
-    """The ``size`` (at most ``GRID_SIZE``) configs a learner may choose from, first one first.
+    """``size`` (не больше ``GRID_SIZE``) конфигов на выбор алгоритма, начиная с первого.
 
-    Shared knobs keep one name for every learner: ``seed`` and ``num_threads`` come from the
-    committed config, ``n_estimators`` is 2000 trees with ``early_stopping_rounds`` of the
-    committed config (scikit-learn learners: 500 and 200 trees, no patience; logistic
-    regression: none). Only the learner's own hyperparameters differ between its configs.
+    Общие параметры имеют единые имена для всех алгоритмов: ``seed`` и ``num_threads`` берутся из
+    закоммиченного конфига, ``n_estimators`` — 2000 деревьев с ``early_stopping_rounds`` из
+    закоммиченного конфига (для scikit-learn: 500 и 200 деревьев без ранней остановки; для
+    логистической регрессии — без них). Между конфигами меняются только гиперпараметры алгоритма.
     """
     if base.model.kind != "lightgbm":
         msg = f"the model zoo needs a LightGBM base config, got {base.model.kind!r}"
@@ -292,7 +292,7 @@ def learner_grid(
 
 @dataclass(frozen=True)
 class ModelZooRequest:
-    """Inputs of :func:`run_model_zoo`; ``paths`` are those of the base config."""
+    """Входные параметры :func:`run_model_zoo`; ``paths`` относятся к базовому конфигу."""
 
     config: Path
     split_config: Path
@@ -310,7 +310,7 @@ class ModelZooRequest:
     chunk_size: int = DEFAULT_CHUNK_SIZE
 
 
-# ------------------------------------------------------------------ small helpers
+# ------------------------------------------------------------------ вспомогательные функции
 
 
 def _write_json(path: Path, document: object) -> None:
@@ -332,7 +332,7 @@ def _duration(seconds: float) -> str:
 
 
 def select(only: Sequence[str]) -> list[str]:
-    """The row names in ``only`` (all when empty), in table order; an unknown name is an error."""
+    """Имена строк из ``only`` (все, если пусто) в порядке таблицы; неизвестное имя — ошибка."""
     unknown = sorted(set(only) - set(ROW_NAMES))
     if unknown:
         msg = f"unknown model-zoo rows {unknown}; known: {list(ROW_NAMES)}"
@@ -357,7 +357,7 @@ def _inputs(request: ModelZooRequest) -> dict[str, str | None]:
 
 
 def _library_versions() -> dict[str, str | None]:
-    """Installed versions of the learner libraries: a new build can change the trained trees."""
+    """Установленные версии ML-библиотек: новая сборка может изменить обученные деревья."""
     out: dict[str, str | None] = {}
     for dist in _VERSIONED_LIBRARIES:
         try:
@@ -380,16 +380,16 @@ def _key(request: ModelZooRequest, task: TaskConfig, *extra: object) -> str:
 
 
 def _task_with(base: TaskConfig, kind: str, params: dict[str, JsonValue]) -> TaskConfig:
-    """``base`` with another learner (``params`` replace the model params)."""
+    """``base`` с другим алгоритмом (``params`` полностью заменяют параметры модели)."""
     return variant_task(base, Variant(f"zoo-{kind}", kind, model_kind=kind, params=params))
 
 
-# ------------------------------------------------------------------ workspace
+# ------------------------------------------------------------------ рабочее пространство
 
 
 @dataclass(frozen=True, eq=False)
 class _Workspace:
-    """Train+val and val feature rows of one feature set, with the split cut to them."""
+    """Строки признаков train+val и val для одного набора признаков и сплит по ним."""
 
     task: TaskConfig
     prepared: Prepared
@@ -410,7 +410,7 @@ def _workspace(
     symbols: Sequence[str] | None,
     log: Callable[[str], None],
 ) -> Iterator[_Workspace]:
-    """Feature rows of ``task``'s feature set; a set unlike the base one is built and removed."""
+    """Матрицы признаков для набора ``task``; отличный от базового собирается и затем удаляется."""
     paths, built = request.paths, None
     if task.features != base.features:
         tag = config_hash(task.features)[:12]
@@ -460,7 +460,7 @@ def _workspace(
                 leftover.unlink(missing_ok=True)
 
 
-# ------------------------------------------------------------------ fit and score
+# ------------------------------------------------------------------ обучение и скоринг
 
 
 @dataclass(frozen=True, eq=False)
@@ -538,7 +538,7 @@ def _score(ws: _Workspace, head: DirectionHead) -> _Scored:
         horizon=ws.horizon,
     ).to_dict()
     delay = report.get("delay")
-    if isinstance(delay, dict):  # the per-onset lists are hundreds of thousands of numbers
+    if isinstance(delay, dict):  # списки по каждому началу содержат сотни тысяч чисел
         for entry in [*delay.get("per_class", {}).values(), delay.get("overall", {})]:
             if isinstance(entry, dict):
                 entry.pop("delays", None)
@@ -564,10 +564,10 @@ def _config_row(
 
 
 def choose(rows: Sequence[dict[str, Any]]) -> int:
-    """Index (into ``rows``) of the config to keep: best macro-F1 among those that met the cap.
+    """Индекс лучшего конфига в ``rows``: максимум macro-F1 среди уложившихся в лимит.
 
-    A tie goes to the earlier config. When no config met the false-switch cap, the one with the
-    fewest false switches per 1000 bars wins (the rule of ``tuning._select``).
+    При равенстве побеждает более ранний конфиг. Если ни один не уложился в лимит ложных
+    переключений, выбирается минимум ложных переключений на 1000 баров (как в ``tuning._select``).
     """
     if not rows:
         msg = "no configs to choose from"
@@ -578,7 +578,7 @@ def choose(rows: Sequence[dict[str, Any]]) -> int:
     return min(range(len(rows)), key=lambda i: (rows[i]["false_per_1000"], i))
 
 
-# ------------------------------------------------------------------ final stage
+# ------------------------------------------------------------------ финальный этап
 
 
 def _installed_mb(distribution: str | None) -> float | None:
@@ -597,10 +597,10 @@ def _installed_mb(distribution: str | None) -> float | None:
 
 
 def _latency_p95_ms(ws: _Workspace, head: DirectionHead) -> float:
-    """p95 of one-window ``predict_windows`` calls on real val windows (single process, warm)."""
+    """p95 вызова ``predict_windows`` по одному реальному val-окну (один процесс, прогрет)."""
     symbols = sorted({str(s) for s in ws.val.keys["symbol"].unique()})[:N_LATENCY_SYMBOLS]
     clean = read_clean(ws.paths.clean_dir, manifest=ws.paths.clean_manifest, symbols=symbols)
-    # the test period is cut away before windows are built: only bars before val_end are kept
+    # отсекаем тестовый период до построения окон: оставляем только бары строго до val_end
     val_end = pd.Timestamp(ws.val_end_ms, unit="ms", tz="UTC")
     clean = {s: f[f["timestamp"] < val_end] for s, f in clean.items()}
     for symbol, frame in clean.items():
@@ -640,7 +640,7 @@ def _latency_p95_ms(ws: _Workspace, head: DirectionHead) -> float:
 
 
 def _loader_ok(model: DirectionModel, x: np.ndarray[Any, Any]) -> bool | None:
-    """Whether the model's own bytes load back to the same predictions (``None``: no bytes)."""
+    """Совпадают ли прогнозы после сериализации и загрузки байтов модели (``None``: нет байтов)."""
     to_bytes = getattr(model, "to_bytes", None)
     if to_bytes is None:
         return None
@@ -652,7 +652,7 @@ def _loader_ok(model: DirectionModel, x: np.ndarray[Any, Any]) -> bool | None:
     return bool(np.array_equal(clone.predict_proba(rows), model.predict_proba(rows)))
 
 
-def _final(  # noqa: PLR0913, PLR0917  # one stage, explicit inputs
+def _final(  # noqa: PLR0913, PLR0917  # один этап, явные входы
     request: ModelZooRequest,
     ws: _Workspace,
     task: TaskConfig,
@@ -660,7 +660,7 @@ def _final(  # noqa: PLR0913, PLR0917  # one stage, explicit inputs
     head_hash: str | None,
     log: Callable[[str], None],
 ) -> dict[str, Any]:
-    """Retrain ``task``'s model, score it on val, and write ``final.json`` and ``pred.npz``."""
+    """Переобучить модель ``task``, оценить на val и записать ``final.json`` и ``pred.npz``."""
     digest = config_hash(task)[:16]
     key = _key(request, task, request.n_boot, head_hash)
     directory = _final_dir(request, task, head_hash)
@@ -737,10 +737,10 @@ def _final(  # noqa: PLR0913, PLR0917  # one stage, explicit inputs
     return row
 
 
-# ------------------------------------------------------------------ search stage
+# ------------------------------------------------------------------ этап поиска
 
 
-def _search(  # noqa: PLR0913, PLR0917  # one stage, explicit inputs
+def _search(  # noqa: PLR0913, PLR0917  # один этап, явные входы
     request: ModelZooRequest,
     ws: _Workspace,
     learner: Learner,
@@ -775,7 +775,7 @@ def _search(  # noqa: PLR0913, PLR0917  # one stage, explicit inputs
     return choose(rows), rows, list(grid)
 
 
-# ------------------------------------------------------------------ summary
+# ------------------------------------------------------------------ сводка
 
 
 def _num(value: object) -> float | None:
@@ -795,7 +795,7 @@ def _verdict(low: float | None, high: float | None, against: str) -> str:
 def _paired(
     request: ModelZooRequest, row: dict[str, Any], other: dict[str, Any], against: str
 ) -> dict[str, Any]:
-    """``row`` minus ``other`` (macro-F1) with a paired panel-bootstrap CI on their common rows."""
+    """Разница macro-F1 ``row`` минус ``other`` с парным панельным bootstrap CI по общим строкам."""
     a = np.load(request.work_dir / "final" / row["final_dir"] / "pred.npz")
     b = np.load(request.work_dir / "final" / other["final_dir"] / "pred.npz")
     left = pd.DataFrame({"symbol": a["symbol"], "ts": a["ts"], "y": a["y"], "a": a["pred"]})
@@ -823,7 +823,7 @@ def _paired(
 
 
 def _shipped_model() -> dict[str, str] | None:
-    """Active ``direction_state/1m`` LightGBM file, when the registry and the file are present."""
+    """Активный файл LightGBM ``direction_state/1m``, если реестр и файл модели на месте."""
     root = Path(os.environ.get("MS_ARTIFACTS_DIR", "artifacts"))
     registry = root / "registry.json"
     if not registry.is_file():
@@ -842,7 +842,7 @@ def _shipped_model() -> dict[str, str] | None:
 
 
 def _ablation_reference_f1(path: Path | None) -> float | None:
-    """Macro-F1 of the ablation ``reference`` row, or ``None`` when that file is not usable."""
+    """Macro-F1 строки ``reference`` из ablation или ``None``, если файл недоступен."""
     if path is None or not path.is_file():
         return None
     try:
@@ -858,11 +858,11 @@ def _ablation_reference_f1(path: Path | None) -> float | None:
 
 
 def _reproduction(request: ModelZooRequest, committed: dict[str, Any] | None) -> dict[str, Any]:
-    """Committed row against the active artifact; the ablation reference is context only.
+    """Сверка закоммиченной строки с активным артефактом; ablation reference — только контекст.
 
-    ``reports/ablation.json`` ``reference`` is the config that was committed when that file was
-    built (rd lag 0). The shipped model is the active artifact. Same pipeline means the same
-    ``model.lgb.txt`` bytes. Without an artifact, the ablation macro-F1 is the fallback.
+    ``reference`` в ``reports/ablation.json`` — конфиг, закоммиченный на момент сборки того файла
+    (rd lag 0). Поставляемая модель — активный артефакт. Одинаковый пайплайн даёт те же байты
+    ``model.lgb.txt``. Если артефакта нет, в качестве запасной сверки берётся macro-F1 из ablation.
     """
     if committed is None:
         return {"checked": False, "reason": "no committed row"}
@@ -902,7 +902,7 @@ def summarize(
     *,
     access_digest: str | None,
 ) -> dict[str, Any]:
-    """The rows in table order with paired differences, the config tables and the notes."""
+    """Строки в порядке таблицы с парными разницами, таблицы конфигов и метаданные."""
     reference = rows.get(REFERENCE_ROW)
     committed = rows.get(COMMITTED_ROW)
     ordered: list[dict[str, Any]] = []
@@ -936,7 +936,7 @@ def summarize(
 
 
 def _capped(config: dict[str, Any]) -> str:
-    """``yes`` when the learner used its whole tree budget (more trees might still help)."""
+    """``yes``, если алгоритм упёрся в бюджет деревьев (больше деревьев ещё может помочь)."""
     trees, budget = config["best_iteration"], config["params"].get("n_estimators")
     if trees is None or not isinstance(budget, int):
         return "-"
@@ -956,7 +956,7 @@ def _yes(value: bool | None) -> str:
 
 
 def _sanity_lines(repro: dict[str, Any]) -> list[str]:
-    """The sanity paragraph: active artifact first, ablation reference only as context."""
+    """Sanity-проверка: сначала активный артефакт, ablation reference — только для контекста."""
     if not repro.get("checked"):
         return [f"Not checked: {repro['reason']}."]
     lines: list[str] = []
@@ -987,7 +987,7 @@ def _sanity_lines(repro: dict[str, Any]) -> list[str]:
 
 
 def render_model_comparison(summary: dict[str, Any]) -> str:
-    """The markdown of ``reports/model-comparison.md`` (everything comes from ``summary``)."""
+    """Markdown-текст для ``reports/model-comparison.md`` (все данные берутся из ``summary``)."""
     rows: list[dict[str, Any]] = summary["rows"]
     lines = [
         "DEVELOPMENT numbers on val: the part that early-stops every learner and tunes its "
@@ -1091,11 +1091,11 @@ def render_model_comparison(summary: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
-# ------------------------------------------------------------------ driver
+# ------------------------------------------------------------------ оркестрация
 
 
 def _access_digest(path: Path) -> str | None:
-    """sha256 of the test access journal file (``None``: no journal)."""
+    """sha256 файла журнала доступа к test (``None``, если журнала нет)."""
     return sha256_file(path) if path.is_file() else None
 
 
@@ -1122,7 +1122,7 @@ def _cached_final(
 def _cached_search(
     request: ModelZooRequest, learner: Learner, base: TaskConfig
 ) -> tuple[int, list[dict[str, Any]], list[dict[str, JsonValue]]] | None:
-    """The finished search of ``learner`` when every config of its grid is cached."""
+    """Завершённый поиск для ``learner``, если в кэше есть все конфиги его сетки."""
     grid = learner_grid(learner.name, base, size=request.grid_size)
     rows: list[dict[str, Any]] = []
     for i, params in enumerate(grid):
@@ -1138,7 +1138,7 @@ def _cached_search(
 
 
 def rows_to_run(only: Sequence[str]) -> list[str]:
-    """``select(only)`` plus the rows a paired comparison needs: ``lightgbm``, the committed row."""
+    """``select(only)`` плюс строки, нужные для парного сравнения: ``lightgbm`` и committed."""
     chosen = set(select(only))
     if chosen & (set(LEARNER_NAMES) - {REFERENCE_ROW}):
         chosen.add(REFERENCE_ROW)
@@ -1148,7 +1148,7 @@ def rows_to_run(only: Sequence[str]) -> list[str]:
 
 
 def run_model_zoo(request: ModelZooRequest, log: Callable[[str], None]) -> dict[str, Any]:
-    """Run the selected rows (resuming finished stages) and write the summary JSON and table."""
+    """Прогнать выбранные строки (пропуская готовые этапы) и записать JSON и Markdown-таблицу."""
     base = load_config(request.config, TaskConfig)
     chosen = rows_to_run(request.only)
     symbols = None if request.paths.universe is None else load_symbols_file(request.paths.universe)
@@ -1171,7 +1171,7 @@ def run_model_zoo(request: ModelZooRequest, log: Callable[[str], None]) -> dict[
         head_hash: str | None,
         features_of: TaskConfig,
     ) -> dict[str, Any]:
-        """The final row of ``task``: from the cache, else with the workspace of its features."""
+        """Финальная строка для ``task``: из кэша либо через рабочее пространство его признаков."""
         found = _cached_final(request, task, head_hash)
         if found is not None:
             stamped(f"final {learner.name} {config_hash(task)[:16]}: done before (skipped)")

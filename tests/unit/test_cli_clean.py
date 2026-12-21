@@ -1,4 +1,4 @@
-"""`ms-trend data clean` command."""
+"""Команда `ms-trend data clean`."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ runner = CliRunner()
 
 @pytest.fixture(autouse=True)
 def _isolated_cwd(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Default relative paths (dataset manifest, outputs) must never touch the repository."""
+    """Относительные пути по умолчанию (манифест, выводы) не должны затрагивать репозиторий."""
     cwd = tmp_path / "cwd"
     cwd.mkdir()
     monkeypatch.chdir(cwd)
@@ -85,7 +85,7 @@ def test_options_reach_the_config(raw_dir: Path, tmp_path: Path) -> None:
     params = read_derived_manifest(tmp_path / "out" / "clean-v1.json").params
     assert (params["stale_min_run"], params["outlier_k"]) == (25, 3.0)
     bars = read_clean(tmp_path / "out" / "v1")
-    assert not any(frame["stale_run"].any() for frame in bars.values())  # fixtures: runs of 20
+    assert not any(frame["stale_run"].any() for frame in bars.values())  # в фикстурах серии по 20
     assert runner.invoke(app, ["data", "clean", "--stale-min-run", "2"]).exit_code != 0
 
 
@@ -100,7 +100,7 @@ def test_critical_schema_exits_2_unless_allowed(tmp_path: Path) -> None:
     assert "timestamp" in result.output
     assert not (tmp_path / "out").exists()
     allowed = _clean(directory, tmp_path, "--allow-schema-diff")
-    assert allowed.exit_code == 1  # every row has no timestamp
+    assert allowed.exit_code == 1  # ни в одной строке нет timestamp
     assert "no usable rows" in allowed.output
 
 

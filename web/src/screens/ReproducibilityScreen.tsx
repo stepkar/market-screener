@@ -56,7 +56,7 @@ export function ReproducibilityScreen({ onNavigate }: Props) {
         </span>
       </div>
 
-      {/* Checklist */}
+      {/* Чек-лист */}
       <div className="grid grid-3">
         {CHECKLIST.map((item) => (
           <div key={item.title} className="card card-green">
@@ -69,7 +69,7 @@ export function ReproducibilityScreen({ onNavigate }: Props) {
         ))}
       </div>
 
-      {/* Launch Commands + Honest Limitations */}
+      {/* Команды запуска и честные ограничения */}
       <div className="grid grid-2">
         <div className="card">
           <div className="card-title">
@@ -130,7 +130,7 @@ export function ReproducibilityScreen({ onNavigate }: Props) {
         </div>
       </div>
 
-      {/* Team Roles */}
+      {/* Роли в команде */}
       <div className="card">
         <div className="card-title">
           <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>

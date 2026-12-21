@@ -1,4 +1,4 @@
-"""``research ablation`` on the fixture chain: variants, retraining, resume, summary."""
+"""Команда ``research ablation`` на фикстурах: варианты, переобучение, дозапуск, сводка."""
 
 from __future__ import annotations
 

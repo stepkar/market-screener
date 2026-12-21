@@ -1,4 +1,4 @@
-"""LgbmDirection: parameters, early stopping, class weights, prediction, text format (S3.3a)."""
+"""LgbmDirection: параметры, ранняя остановка, веса классов, инференс, текстовый формат."""
 
 from __future__ import annotations
 
@@ -45,7 +45,7 @@ def fitted(xy: dict[str, Array]) -> LgbmDirection:
 
 
 def _params(**changes: Any) -> dict[str, Any]:
-    """``PARAMS`` with changes; a value of ``None`` removes the key."""
+    """``PARAMS`` с правками; значение ``None`` удаляет ключ."""
     merged = {**PARAMS, **changes}
     return {k: v for k, v in merged.items() if v is not None}
 
@@ -54,7 +54,7 @@ def _fit(x: Array, y: Array, **kwargs: Any) -> LgbmDirection:
     return LgbmDirection(PARAMS, NAMES).fit(x, y, **kwargs)
 
 
-# ------------------------------------------------------------------ parameters
+# ------------------------------------------------------------------ параметры
 
 
 def test_protocol_and_unfitted_state() -> None:
@@ -117,7 +117,7 @@ def test_effective_parameters_are_explicit() -> None:
     json.dumps(summary)
 
 
-# ------------------------------------------------------------------ training
+# ------------------------------------------------------------------ обучение
 
 
 def test_early_stopping_keeps_the_best_trees_of_the_eval_set(
@@ -126,7 +126,7 @@ def test_early_stopping_keeps_the_best_trees_of_the_eval_set(
     assert 1 <= fitted.best_iteration_ < PARAMS["n_estimators"]
     assert fitted.to_bytes().decode().count("\nTree=") == 3 * fitted.best_iteration_
     proba = fitted.predict_proba(xy["xv"])
-    assert proba[xy["yv"] == 1, 2].mean() > proba[xy["yv"] == -1, 2].mean() + 0.1  # it learned
+    assert proba[xy["yv"] == 1, 2].mean() > proba[xy["yv"] == -1, 2].mean() + 0.1  # обучилась
     assert fitted.class_weights_ == balanced_class_weights(xy["y"])
 
 
@@ -134,7 +134,7 @@ def test_without_an_eval_set_all_trees_are_kept_and_the_eval_set_decides_when_to
     fitted: LgbmDirection, xy: dict[str, Array]
 ) -> None:
     assert _fit(xy["x"], xy["y"]).best_iteration_ == PARAMS["n_estimators"]
-    unrelated = np.random.default_rng(1).permutation(xy["yv"])  # val labels that do not fit X
+    unrelated = np.random.default_rng(1).permutation(xy["yv"])  # метки val не связаны с X
     other = _fit(xy["x"], xy["y"], eval_set=(xy["xv"], unrelated))
     assert other.best_iteration_ < fitted.best_iteration_
 
@@ -153,10 +153,10 @@ def test_class_weights_weigh_the_train_rows_and_the_eval_rows(
     extra = np.linspace(0.5, 1.5, len(xy["y"]))
     model = _fit(xy["x"], xy["y"], eval_set=(xy["xv"], xy["yv"]), sample_weight=extra)
     table = np.array([model.class_weights_[c] for c in (-1, 0, 1)])
-    assert model.class_weights_ == balanced_class_weights(xy["y"])  # the labels given to fit
+    assert model.class_weights_ == balanced_class_weights(xy["y"])  # метки, переданные в fit
     train, valid = seen
     assert np.array_equal(train["weight"], table[class_index(xy["y"])] * extra)
-    assert np.array_equal(valid["weight"], table[class_index(xy["yv"])])  # the same class weights
+    assert np.array_equal(valid["weight"], table[class_index(xy["yv"])])  # те же веса классов
     assert train["feature_name"] == list(NAMES)
 
 
@@ -165,7 +165,7 @@ def test_a_fit_without_an_eval_set_is_logged(
 ) -> None:
     with caplog.at_level("WARNING", logger="ms_trend.models.gbm"):
         _fit(xy["x"], xy["y"], eval_set=(xy["xv"], xy["yv"]))
-        assert not caplog.records  # an eval_set is the normal case: nothing to report
+        assert not caplog.records  # с eval_set — штатный режим, писать нечего
         _fit(xy["x"], xy["y"])
     assert [r.getMessage() for r in caplog.records] == [
         "lightgbm fit without an eval_set: no early stopping, all 200 trees are kept"
@@ -209,7 +209,7 @@ def test_a_restored_model_cannot_be_refitted(fitted: LgbmDirection, xy: dict[str
         LgbmDirection.from_bytes(fitted.to_bytes()).fit(xy["x"], xy["y"])
 
 
-# ------------------------------------------------------------------ prediction
+# ------------------------------------------------------------------ инференс
 
 
 def test_predict_proba_contract(fitted: LgbmDirection, xy: dict[str, Array]) -> None:
@@ -243,7 +243,7 @@ def test_prediction_does_not_depend_on_batch_size_or_threads(
         assert np.array_equal(other.predict_proba(xy["xt"]), batch)
 
 
-# ------------------------------------------------------------------ persistence
+# ------------------------------------------------------------------ сериализация
 
 
 def test_text_roundtrip_and_files(
@@ -280,10 +280,10 @@ def test_params_summary_is_json_compatible(fitted: LgbmDirection) -> None:
         "best_iteration": fitted.best_iteration_,
         "trees_sha256": fitted.trees_sha256(),
     }
-    assert "trees_sha256" not in LgbmDirection(PARAMS, NAMES).params_summary()  # nothing fitted
+    assert "trees_sha256" not in LgbmDirection(PARAMS, NAMES).params_summary()  # не обучена
 
 
-# ------------------------------------------------------------------ the hashes
+# ------------------------------------------------------------------ хеши
 
 
 def test_trees_sha256_ignores_the_thread_count_that_model_sha256_records(
@@ -291,8 +291,8 @@ def test_trees_sha256_ignores_the_thread_count_that_model_sha256_records(
 ) -> None:
     one = LgbmDirection({**PARAMS, "num_threads": 1}, NAMES).fit(xy["x"], xy["y"])
     three = LgbmDirection({**PARAMS, "num_threads": 3}, NAMES).fit(xy["x"], xy["y"])
-    assert one.trees_sha256() == three.trees_sha256()  # the same trees ...
-    assert one.model_sha256() != three.model_sha256()  # ... in files that name another thread count
+    assert one.trees_sha256() == three.trees_sha256()  # те же деревья...
+    assert one.model_sha256() != three.model_sha256()  # ...в файлах с другим числом потоков
     text = one.to_bytes()
     assert (
         hashlib.sha256(text[: text.index(b"end of trees\n") + 13]).hexdigest() == one.trees_sha256()
@@ -307,19 +307,19 @@ def test_the_seed_changes_the_trees_only_where_there_is_something_random(
         params = {**PARAMS, "seed": seed, **random_parts}
         return LgbmDirection(params, NAMES).fit(xy["x"], xy["y"])
 
-    # without bagging or column sampling the seed is not used by the trees: only the parameters
-    # block of the file records it
+    # без бэггинга и сэмплинга фичей seed на деревья не влияет — он пишется только в блок
+    # параметров файла
     plain = fit(7), fit(8)
     assert plain[0].trees_sha256() == plain[1].trees_sha256()
     assert plain[0].model_sha256() != plain[1].model_sha256()
     random_parts = {"bagging_fraction": 0.7, "bagging_freq": 1, "feature_fraction": 0.7}
     first, again, other = fit(7, **random_parts), fit(7, **random_parts), fit(8, **random_parts)
-    assert first.to_bytes() == again.to_bytes()  # the same seed: the same file
-    assert first.trees_sha256() != other.trees_sha256()  # another seed: other trees
-    assert first.trees_sha256() != plain[0].trees_sha256()  # and the sampling does change trees
+    assert first.to_bytes() == again.to_bytes()  # тот же seed — тот же файл
+    assert first.trees_sha256() != other.trees_sha256()  # другой seed — другие деревья
+    assert first.trees_sha256() != plain[0].trees_sha256()  # и сэмплинг меняет деревья
 
 
-# ------------------------------------------------------------------ what LightGBM may still refuse
+# ------------------------------------------------------------------ отказы самого LightGBM
 
 
 @pytest.mark.parametrize("error", [lgb.basic.LightGBMError, ValueError, RecursionError])

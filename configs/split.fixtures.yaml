@@ -1,4 +1,4 @@
-# Fraction split for synthetic fixtures: tests must not depend on the October 2026 dates.
+# Долевой сплит для синтетических фикстур: тесты не должны зависеть от дат октября 2026.
 train_frac: 0.60
 val_frac: 0.15
 test_frac: 0.25

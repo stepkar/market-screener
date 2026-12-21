@@ -1,24 +1,24 @@
-"""Window feature builder v1 (Arch. §6.1, ADR-2): one pure function of a window.
+"""Билдер оконных фич v1: единая чистая функция над окном.
 
 ``build_window_features(windows (..., L, 6) float64, end_ts_ms (...,) int64) -> (..., F) float32``.
-Offline (``SymbolWindows.gather`` chunks) and online (``ValidatedWindow.as_batch``) call exactly
-this function, so train/serve parity holds by construction.
+И оффлайн (чанки ``SymbolWindows.gather``), и онлайн (``ValidatedWindow.as_batch``) вызывают
+ровно эту функцию, так что паритет train/serve гарантирован по построению.
 
-Rules (Arch. §6.1, v3):
+Правила:
 
-* The feature at ``t`` reads only the last ``window_length + rd_lag_bars`` rows of the window
-  (no centered windows, no look-ahead, no whole-period statistics). Every row is a minute.
-* Only scale-free quantities: log-returns, ratios, z-scores. ``log1p(volume)``. Prices in
-  absolute units never enter.
-* ``rd_value`` is an intraday cumulative indicator reset at 00:00 UTC. Its step on a row with
-  ``ts % 86_400_000 == 0`` is masked to 0 in every difference, slope and correlation; level
-  features use the cumulative sum of the masked steps. ``minutes_since_utc_midnight`` and
-  ``rd_rows_since_reset`` tell the model where in the day it is. ``rd_lag_bars=k`` moves the whole
-  rd block (including the close used for its correlation) ``k`` rows into the past.
-* Divisions by a volatility use ``max(sigma, eps)``; zero variance gives correlation 0, a flat
-  window gives finite values (nothing is ever ``log(0)`` or ``x/0``).
-* Everything is computed in float64 on contiguous per-column copies (so the memory layout of
-  the input cannot change the summation order) and cast to float32 last.
+* Фича на шаге ``t`` читает только последние ``window_length + rd_lag_bars`` строк окна
+  (никаких центрированных окон, заглядывания вперёд и статистик по всему периоду). Строка = 1 мин.
+* Только безразмерные величины: лог-доходности, отношения, z-score, ``log1p(volume)``.
+  Абсолютные уровни цен в признаки не попадают.
+* ``rd_value`` — внутридневной накопительный индикатор со сбросом в 00:00 UTC. Его шаг на
+  строке с ``ts % 86_400_000 == 0`` зануляется во всех разностях, наклонах и корреляциях;
+  уровневые фичи строятся из кумулятивной суммы замаскированных шагов.
+  ``minutes_since_utc_midnight`` и ``rd_rows_since_reset`` подсказывают модели время суток.
+  ``rd_lag_bars=k`` сдвигает весь блок rd (включая close для корреляции) на ``k`` строк назад.
+* Деления на волатильность используют ``max(sigma, eps)``; нулевая дисперсия даёт корреляцию 0,
+  плоское окно даёт конечные значения (нигде не бывает ``log(0)`` или ``x/0``).
+* Все расчёты идут в float64 на непрерывных копиях по столбцам (чтобы layout памяти входа не
+  влиял на порядок суммирования), приведение к float32 — последним шагом.
 """
 
 from __future__ import annotations
@@ -44,20 +44,20 @@ HOUR_MS: Final = 3_600_000
 MINUTES_PER_DAY: Final = 1440
 MIN_WINDOW_LENGTH: Final = 3
 BUILDER_VERSION: Final = 1
-"""Bump on any change of the maths (it is part of ``schema_hash``)."""
+"""Повышать при любом изменении формул (входит в ``schema_hash``)."""
 
 EPS_SIGMA: Final = 1e-6
-"""Floor of a log-return sigma (0.01 bp)."""
+"""Нижний порог sigma лог-доходности (0.01 bp)."""
 EPS_VALUE: Final = 1e-9
-"""Floor of a z-score denominator for rd and log volume."""
+"""Нижний порог знаменателя z-score для rd и лог-объёма."""
 EPS_VARIANCE: Final = 1e-24
-"""Below this variance a correlation is 0."""
+"""Ниже этой дисперсии корреляция обнуляется."""
 EPS_SSE: Final = 1e-16
-"""Below this total sum of squares of ``log close`` the window counts as flat."""
+"""Ниже этой полной суммы квадратов ``log close`` окно считается плоским."""
 T_CLIP: Final = 50.0
-"""Clip of the OLS t-statistic (a perfect fit has an infinite one)."""
+"""Ограничение OLS t-статистики (при идеальной прямой она бесконечна)."""
 Z_CLIP: Final = 100.0
-"""Clip of the wick distances in sigma (a wick over flat closes divides by the sigma floor)."""
+"""Ограничение расстояний теней в sigma (тень при плоских close делится на порог sigma)."""
 
 GROUP_ORDER: Final = (
     "returns",
@@ -94,7 +94,7 @@ _COS_TABLE: Final = np.cos(_ANGLE)
 
 @dataclass(frozen=True)
 class FeatureSpec:
-    """One output column; ``lookback`` = rows from the window end that the column reads."""
+    """Один выходной столбец; ``lookback`` — число строк с конца окна, которые он читает."""
 
     name: str
     group: str
@@ -111,12 +111,12 @@ class _Feature:
 
 
 def _pick(base: tuple[int, ...], limit: int) -> tuple[int, ...]:
-    """The ``base`` values below ``limit`` plus ``limit`` itself, ascending."""
+    """Значения из ``base`` меньше ``limit`` плюс само ``limit``, по возрастанию."""
     return tuple(sorted({b for b in base if b < limit} | {limit}))
 
 
 def _std(x: Array) -> Array:
-    """Population std over the last axis."""
+    """Генеральное std по последней оси."""
     centered = x - x.mean(axis=-1, keepdims=True)
     return np.sqrt((centered * centered).mean(axis=-1))
 
@@ -127,7 +127,7 @@ def _safe_div(num: Array, den: Array, default: float) -> Array:
 
 
 def _ols(y: Array, n: int) -> tuple[Array, Array, Array]:
-    """OLS of the last ``n`` points on ``0..n-1``: slope, residual SS, total SS."""
+    """OLS последних ``n`` точек по ``0..n-1``: наклон, остаточная SS, полная SS."""
     tail = y[:, -n:]
     xc = np.arange(n, dtype=np.float64) - (n - 1) / 2.0
     sxx = n * (n * n - 1) / 12.0
@@ -138,7 +138,7 @@ def _ols(y: Array, n: int) -> tuple[Array, Array, Array]:
 
 
 def _corr(a: Array, b: Array) -> Array:
-    """Pearson correlation over the last axis; 0 where either series is constant."""
+    """Корреляция Пирсона по последней оси; 0, если хотя бы один ряд константный."""
     ac = a - a[:, -1:]
     bc = b - b[:, -1:]
     ac = ac - ac.mean(axis=-1, keepdims=True)
@@ -152,7 +152,7 @@ def _corr(a: Array, b: Array) -> Array:
 
 @lru_cache(maxsize=32)
 def _ema_weights(span: int, length: int) -> Array:
-    """Weights of ``ema_{T-1}`` with ``ema_0 = x_0`` and ``alpha = 2 / (span + 1)``."""
+    """Веса для ``ema_{T-1}`` при ``ema_0 = x_0`` и ``alpha = 2 / (span + 1)``."""
     alpha = 2.0 / (span + 1.0)
     weights = [(1.0 - alpha) ** (length - 1)]
     weights += [alpha * (1.0 - alpha) ** (length - 1 - i) for i in range(1, length)]
@@ -162,7 +162,7 @@ def _ema_weights(span: int, length: int) -> Array:
 
 
 class _Ctx:
-    """Per-call inputs and lazily computed shared series (all float64, contiguous, ``(N, ...)``)."""
+    """Входы одного вызова и ленивые общие ряды (все float64, непрерывные, ``(N, ...)``)."""
 
     def __init__(self, cfg: FeatureSetConfig, windows: Array, end_ts: Array) -> None:
         self.cfg = cfg
@@ -209,7 +209,7 @@ class _Ctx:
         return self.cached(f"r_std_{n}", lambda: _std(self.r[:, -n:]))
 
     def ols_lc(self, n: int) -> tuple[Array, Array, Array]:
-        """OLS of the last ``n`` points of ``log close``: slope, residual SS, total SS."""
+        """OLS последних ``n`` точек ``log close``: наклон, остаточная SS, полная SS."""
         found = self._ols.get(n)
         if found is None:
             found = self._ols[n] = _ols(self.lc, n)
@@ -221,7 +221,7 @@ class _Ctx:
 
     @property
     def lv_c(self) -> Array:
-        """``log1p(volume)`` relative to its last value (exact zero for a constant series)."""
+        """``log1p(volume)`` относительно последнего значения (ровно 0 для константы)."""
         return self.cached("lv_c", lambda: self.lv - self.lv[:, -1:])
 
     @property
@@ -240,7 +240,7 @@ class _Ctx:
 
     @property
     def rd_step(self) -> Array:
-        """``Delta rd`` with the 00:00 UTC step masked to 0, ``(N, L_f - 1)``."""
+        """``Delta rd`` с обнулённым шагом в 00:00 UTC, форма ``(N, L_f - 1)``."""
 
         def make() -> Array:
             offsets = (np.arange(self.lf, dtype=np.int64) - (self.lf - 1)) * np.int64(STEP_MS)
@@ -252,7 +252,7 @@ class _Ctx:
 
     @property
     def rd_level(self) -> Array:
-        """Cumulative masked rd steps (0 at the first row), ``(N, L_f)``."""
+        """Кумулятивная сумма замаскированных шагов rd (0 на первой строке), ``(N, L_f)``."""
 
         def make() -> Array:
             steps = self.rd_step
@@ -267,10 +267,10 @@ class _Ctx:
         return self.cached("rd_sigma", lambda: np.maximum(_std(self.rd_step), EPS_VALUE))
 
 
-# --------------------------------------------------------------------------- group definitions
+# --------------------------------------------------------------------------- описание групп
 
 
-def _f(  # noqa: PLR0913, PLR0917  # one spec field per argument
+def _f(  # noqa: PLR0913, PLR0917  # по одному аргументу на поле спецификации
     name: str,
     group: str,
     description: str,
@@ -294,7 +294,7 @@ def _returns(cfg: FeatureSetConfig) -> list[_Feature]:
             "returns",
             f"log return over {n} bars / (window sigma of 1-bar log returns * sqrt({n}))",
             ("close",),
-            cfg.window_length,  # the sigma reads the whole window
+            cfg.window_length,  # sigma считается по всему окну
             compute,
         )
 
@@ -375,7 +375,7 @@ def _trend(cfg: FeatureSetConfig) -> list[_Feature]:
             "trend",
             f"OLS slope of log close over the last {n} bars / window sigma",
             ("close",),
-            lf,  # the sigma reads the whole window
+            lf,  # sigma считается по всему окну
             lambda c: c.ols_lc(n)[0] / c.sig,
         )
 
@@ -763,16 +763,16 @@ _GROUPS: Final = {
 }
 
 
-# --------------------------------------------------------------------------- public API
+# --------------------------------------------------------------------------- публичный API
 
 
 def default_config() -> FeatureSetConfig:
-    """The ``configs/features/window_v1.yaml`` feature set (all groups but ``time``)."""
+    """Набор фич из ``configs/features/window_v1.yaml`` (все группы, кроме ``time``)."""
     return FeatureSetConfig(groups=tuple(g for g in GROUP_ORDER if g != "time"))
 
 
 def check_config(config: FeatureSetConfig) -> None:
-    """Raise ``ValueError`` if the builder cannot serve ``config`` on a 64-row window."""
+    """Выбросить ``ValueError``, если ``config`` не помещается в окно из 64 строк."""
     if config.window_length < MIN_WINDOW_LENGTH:
         msg = f"window_length must be >= {MIN_WINDOW_LENGTH}"
         raise ValueError(msg)
@@ -793,17 +793,17 @@ def _features(config: FeatureSetConfig) -> tuple[_Feature, ...]:
 
 
 def feature_specs(config: FeatureSetConfig | None = None) -> tuple[FeatureSpec, ...]:
-    """Output columns in order (the source of ``feature-schema.json``)."""
+    """Выходные столбцы по порядку (источник для ``feature-schema.json``)."""
     return tuple(f.spec for f in _features(config or default_config()))
 
 
 def feature_names(config: FeatureSetConfig | None = None) -> tuple[str, ...]:
-    """Output column names in order."""
+    """Имена выходных столбцов по порядку."""
     return tuple(s.name for s in feature_specs(config))
 
 
 def min_rows(config: FeatureSetConfig) -> int:
-    """Window rows (from the end) the builder needs: ``window_length + rd_lag_bars``."""
+    """Число строк с конца окна, нужное билдеру: ``window_length + rd_lag_bars``."""
     return config.window_length + config.rd_lag_bars
 
 
@@ -845,7 +845,7 @@ def _checked_inputs(
 def compute_window_features(
     windows: Array, end_ts_ms: Array, config: FeatureSetConfig | None = None
 ) -> Array:
-    """The float64 feature matrix ``(..., F)`` that ``build_window_features`` rounds to float32."""
+    """Матрица фич float64 ``(..., F)``, которую ``build_window_features`` приводит к float32."""
     cfg = config or default_config()
     flat, ts, lead = _checked_inputs(windows, end_ts_ms, cfg)
     features = _features(cfg)
@@ -859,11 +859,11 @@ def compute_window_features(
 def build_window_features(
     windows: Array, end_ts_ms: Array, config: FeatureSetConfig | None = None
 ) -> Array:
-    """Features of windows ``(..., L, 6)`` (``DS_COLUMNS`` order) ending at ``end_ts_ms``.
+    """Фичи для окон ``(..., L, 6)`` (порядок ``DS_COLUMNS``) с концом в ``end_ts_ms``.
 
-    ``end_ts_ms`` is the open time (ms, UTC) of each window's last row. Returns ``(..., F)``
-    float32, C-contiguous; raises ``ValueError`` for malformed input and for any non-finite
-    result (a bug, never a value).
+    ``end_ts_ms`` — время открытия (мс, UTC) последней строки каждого окна. Возвращает
+    C-непрерывный float32-массив ``(..., F)``; бросает ``ValueError`` при битом входе
+    или любом неконечном результате (это всегда баг, а не допустимое значение).
     """
     result = compute_window_features(windows, end_ts_ms, config).astype(np.float32)
     if not np.isfinite(result).all():

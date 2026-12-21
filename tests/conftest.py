@@ -1,4 +1,4 @@
-"""Shared pytest fixtures."""
+"""Общие фикстуры pytest."""
 
 from __future__ import annotations
 
@@ -33,13 +33,13 @@ def _rewrite_sums(path: Path) -> None:
 
 @pytest.fixture
 def make_artifact() -> Callable[..., Path]:
-    """Factory ``(root, day=7, probs=...) -> artifact dir``; other day/probs => other version."""
+    """Фабрика ``(root, day=7, probs=...) -> каталог``; другие day/probs меняют версию."""
     return _make_artifact
 
 
 @pytest.fixture
 def rewrite_sums() -> Callable[[Path], None]:
-    """Recompute SHA256SUMS so it matches the current file contents."""
+    """Пересчитывает SHA256SUMS под текущее содержимое файлов."""
     return _rewrite_sums
 
 
@@ -50,7 +50,7 @@ def artifacts_dir(tmp_path: Path) -> Path:
 
 _MINUTE_MS = 60_000
 _DAY_MS = 86_400_000
-_SERIES_START_TS = 1_790_890_200_000  # 2026-10-01T21:30:00Z: the first 00:00 UTC is 150 rows in
+_SERIES_START_TS = 1_790_890_200_000  # 2026-10-01T21:30:00Z: первые 00:00 UTC через 150 строк
 
 
 def _synthetic_series(  # noqa: PLR0913
@@ -62,10 +62,10 @@ def _synthetic_series(  # noqa: PLR0913
     zero_volume: tuple[int, int] | None = None,
     symbol: str = "AAA",
 ) -> pd.DataFrame:
-    """Clean-like frame (one segment) with a valid random-walk market.
+    """Синтетический фрейм в формате clean (один сегмент) со случайным блужданием.
 
-    ``flat=(a, b)``: rows a..b-1 have o=h=l=c, constant rd, volume 0. ``zero_volume=(a, b)``:
-    only the volume is 0 there.
+    ``flat=(a, b)``: на строках a..b-1 o=h=l=c, rd константа, объём 0.
+    ``zero_volume=(a, b)``: на этом участке обнуляется только объём.
     """
     rng = np.random.default_rng(seed)
     ts = start_ts + np.arange(rows, dtype=np.int64) * _MINUTE_MS
@@ -114,5 +114,5 @@ def _synthetic_series(  # noqa: PLR0913
 
 @pytest.fixture(scope="session")
 def make_series() -> Callable[..., pd.DataFrame]:
-    """Factory of synthetic clean-like frames (see ``_synthetic_series``)."""
+    """Фабрика синтетических фреймов формата clean (см. ``_synthetic_series``)."""
     return _synthetic_series

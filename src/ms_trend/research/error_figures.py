@@ -1,9 +1,9 @@
-"""PNG figures of the error analysis, drawn from the analysis dict only (matplotlib, Agg).
+"""PNG-графики анализа ошибок, строятся только по словарю анализа (matplotlib, Agg).
 
-The style is fixed and the PNG carries no timestamp or software tag, so the same analysis gives the
-same bytes with the same matplotlib version.
+Стиль зафиксирован, а PNG не содержит метку времени и тег Software, поэтому одинаковый анализ даёт
+побайтово одинаковые файлы при той же версии matplotlib.
 """
-# ruff: noqa: ANN401  # pyplot and figures are untyped (matplotlib has no stubs here)
+# ruff: noqa: ANN401  # pyplot и figures без типов (у matplotlib нет стабов)
 
 from __future__ import annotations
 
@@ -345,9 +345,9 @@ _DRAWERS: Final[dict[str, Callable[[Any, dict[str, Any]], Any]]] = {
 
 
 def write_figures(analysis: dict[str, Any], out_dir: Path) -> dict[str, Path]:
-    """Draw every figure the analysis has data for; return ``{name: path}``."""
+    """Отрисовать все графики, для которых есть данные; вернуть ``{name: path}``."""
     try:
-        import matplotlib  # noqa: PLC0415  # optional extra `train`, lazy on purpose
+        import matplotlib  # noqa: PLC0415  # опциональная группа `train`, ленивый импорт
 
         matplotlib.use("Agg")
         import matplotlib.pyplot as plt  # noqa: PLC0415

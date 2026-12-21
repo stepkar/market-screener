@@ -1,4 +1,4 @@
-"""Offline/online parity: the full online path equals the offline row, bit for bit (float32)."""
+"""Паритет офлайн/онлайн: полный онлайн-путь побитово совпадает с офлайн-строкой (float32)."""
 
 from __future__ import annotations
 
@@ -39,7 +39,7 @@ DAY = 86_400_000
 def online_features(
     frame: pd.DataFrame, end_row: int, config: FeatureSetConfig | None = None
 ) -> Array:
-    """JSON envelope -> WindowValidator -> ValidatedWindow.array -> builder (batch of one)."""
+    """JSON-конверт -> WindowValidator -> ValidatedWindow.array -> построитель (батч из 1)."""
     cfg = config or default_config()
     symbol = str(frame["symbol"].iloc[0])
     first = end_row - (L - 1)
@@ -102,7 +102,7 @@ def test_online_path_equals_the_offline_rows(
     midnight = np.flatnonzero(frame["timestamp"].to_numpy() % DAY == 0)
     assert list(midnight) == [150, 1590]
     crossing = [e for m in midnight for e in range(int(m), int(m) + 64, 3)]
-    flat = list(range(363, 420, 9))  # windows entirely inside the flat stretch
+    flat = list(range(363, 420, 9))  # окна целиком внутри плоского участка
     no_volume = list(range(763, 800, 9))
     random_ends = np.random.default_rng(0).integers(L - 1, rows, 25).tolist()
     ends = sorted(set(crossing + flat + no_volume + random_ends))
@@ -127,7 +127,7 @@ def test_online_path_equals_the_offline_rows(
 
 @pytest.fixture(scope="module")
 def stored(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path]:
-    """(clean-v1 directory, feature directory) built from the fixture minutes."""
+    """Кортеж (каталог clean-v1, каталог признаков), собранный из фикстурных минуток."""
     root = tmp_path_factory.mktemp("parity")
     raw = root / "raw"
     raw.mkdir()

@@ -1,10 +1,10 @@
-"""``manifests/split-manifest.json``: the frozen split (architecture section 7.2).
+"""``manifests/split-manifest.json``: замороженный сплит.
 
-Committed BEFORE the first training run on real data; the commit date is the proof. The manifest
-holds the absolute boundaries (ms and ISO), the purge and embargo rules, the walk-forward folds,
-the number of examples by part, class and symbol, the hashes of the configs and input manifests,
-``frozen_at`` and ``code_version``. Freezing again with different parameters is refused unless
-``force``; an identical freeze changes nothing (the original ``frozen_at`` stays).
+Коммитится ДО первого запуска обучения на реальных данных — дата коммита служит подтверждением.
+Манифест хранит абсолютные границы (мс и ISO), правила purge и embargo, walk-forward фолды,
+число примеров по частям, классам и символам, хеши конфигов и входных манифестов, ``frozen_at``
+и ``code_version``. Повторная заморозка с другими параметрами запрещена без ``force``;
+идентичная заморозка ничего не меняет (исходный ``frozen_at`` сохраняется).
 """
 
 from __future__ import annotations
@@ -41,11 +41,11 @@ EMBARGO_RULE: Final = "timestamp in [interval_start, interval_start + embargo_ba
 
 
 class SplitNotFrozenError(SplitError):
-    """No (valid) split manifest: the split was not frozen."""
+    """Нет (валидного) манифеста сплита: сплит не заморожен."""
 
 
 class SplitAlreadyFrozenError(SplitError):
-    """A different split is already frozen; ``--force`` re-freezes it."""
+    """Уже заморожен другой сплит; ``--force`` перезамораживает его."""
 
 
 class _Frozen(BaseModel):
@@ -53,21 +53,21 @@ class _Frozen(BaseModel):
 
 
 class Instant(_Frozen):
-    """A moment as epoch ms and ISO-8601 UTC."""
+    """Момент времени в epoch ms и ISO-8601 UTC."""
 
     ms: int
     iso: str
 
 
 class Interval(_Frozen):
-    """Half-open ``[start, end)``; ``None`` = open side."""
+    """Полуинтервал ``[start, end)``; ``None`` — открытая граница."""
 
     start: Instant | None
     end: Instant | None
 
 
 class Counts(_Frozen):
-    """Examples kept after purge/embargo, dropped by each rule, and the class balance."""
+    """Примеры после purge/embargo, число отброшенных каждым правилом и баланс классов."""
 
     examples: int
     purged: int
@@ -76,13 +76,13 @@ class Counts(_Frozen):
 
 
 class PartCounts(Counts):
-    """``Counts`` plus examples per symbol."""
+    """``Counts`` плюс распределение примеров по символам."""
 
     symbols: dict[str, int]
 
 
 class PartInfo(_Frozen):
-    """One part (train / val / test)."""
+    """Одна часть сплита (train / val / test)."""
 
     interval: Interval
     embargo_until: Instant | None
@@ -90,7 +90,7 @@ class PartInfo(_Frozen):
 
 
 class FoldPart(_Frozen):
-    """Train or validation side of a fold."""
+    """Train- или val-сторона фолда."""
 
     interval: Interval
     embargo_until: Instant | None
@@ -98,7 +98,7 @@ class FoldPart(_Frozen):
 
 
 class FoldInfo(_Frozen):
-    """One walk-forward fold."""
+    """Один walk-forward фолд."""
 
     index: int
     train: FoldPart
@@ -106,7 +106,7 @@ class FoldInfo(_Frozen):
 
 
 class BoundariesInfo(_Frozen):
-    """Calendar boundaries shared by every symbol."""
+    """Календарные границы, общие для всех символов."""
 
     mode: Literal["dates", "fractions"]
     data_start: Instant
@@ -117,7 +117,7 @@ class BoundariesInfo(_Frozen):
 
 
 class PurgeInfo(_Frozen):
-    """Purge rule and its size."""
+    """Правило purge и его размер."""
 
     rule: str
     bars: int
@@ -126,7 +126,7 @@ class PurgeInfo(_Frozen):
 
 
 class EmbargoInfo(_Frozen):
-    """Embargo rule and its size."""
+    """Правило embargo и его размер."""
 
     rule: str
     bars: int
@@ -134,7 +134,7 @@ class EmbargoInfo(_Frozen):
 
 
 class SplitManifest(_Frozen):
-    """The frozen split, version 1."""
+    """Замороженный сплит, версия 1."""
 
     manifest_version: Literal[1]
     task: str
@@ -205,7 +205,7 @@ def build_split_manifest(  # noqa: PLR0913
     inputs: Mapping[str, str | None],
     universe_symbols: int | None = None,
 ) -> SplitManifest:
-    """Describe ``split`` (built from ``examples``) as a manifest; every part must be non-empty."""
+    """Описать ``split`` (построенный из ``examples``) в виде манифеста; все части непустые."""
     frame, cut, emb = examples.frame, split.boundaries, split.embargo_ms
     ranges = {
         "train": (None, cut.train_end_ms),
@@ -277,18 +277,18 @@ def build_split_manifest(  # noqa: PLR0913
 
 
 def input_digests(**paths: Path | None) -> dict[str, str | None]:
-    """SHA-256 of each existing input file (``None`` for a path that was not given)."""
+    """SHA-256 каждого переданного входного файла (``None``, если путь не задан)."""
     return {name: None if p is None else sha256_file(p) for name, p in sorted(paths.items())}
 
 
 def split_manifest_json(manifest: SplitManifest) -> str:
-    """Canonical JSON: sorted keys, 2-space indent, trailing newline."""
+    """Каноничный JSON: отсортированные ключи, отступ 2 пробела, перевод строки в конце."""
     data = manifest.model_dump(mode="json")
     return json.dumps(data, sort_keys=True, indent=2, ensure_ascii=False) + "\n"
 
 
 def read_split_manifest(path: Path) -> SplitManifest:
-    """Load a frozen split; ``SplitNotFrozenError`` when it is missing or invalid."""
+    """Загрузить замороженный сплит; ``SplitNotFrozenError``, если файла нет или он битый."""
     if not path.is_file():
         msg = f"split is not frozen: {path} not found (run `ms-trend split freeze`)"
         raise SplitNotFrozenError(msg)
@@ -319,11 +319,12 @@ def _atomic_write(path: Path, text: str) -> None:
 def freeze_manifest(
     manifest: SplitManifest, path: Path, *, force: bool = False
 ) -> Literal["written", "unchanged", "replaced"]:
-    """Write ``manifest``; refuse to replace a different frozen split unless ``force``.
+    """Записать ``manifest``; запрещает замену другого замороженного сплита без ``force``.
 
-    An equal split (same boundaries, rules, folds, counts, configs and inputs; ``frozen_at`` and
-    ``code_version`` aside) leaves the file untouched. A forced replacement records the replaced
-    split in ``supersedes`` (also over an unreadable file). Single-user tool: no file lock.
+    Идентичный сплит (те же границы, правила, фолды, счётчики, конфиги и входы; без учёта
+    ``frozen_at`` и ``code_version``) оставляет файл нетронутым. Принудительная замена сохраняет
+    данные заменённого сплита в ``supersedes`` (в том числе поверх нечитаемого файла). Инструмент
+    однопользовательский: файловая блокировка не используется.
     """
     if not path.exists():
         _atomic_write(path, split_manifest_json(manifest))
@@ -333,7 +334,7 @@ def freeze_manifest(
     except SplitNotFrozenError:
         if not force:
             raise
-        existing = None  # unreadable file: only --force may replace it
+        existing = None  # нечитаемый файл: заменить можно только с --force
     if existing is not None:
         if _fingerprint(existing) == _fingerprint(manifest):
             return "unchanged"
@@ -352,12 +353,12 @@ def freeze_manifest(
 
 
 def check_manifest(manifest: SplitManifest, path: Path) -> None:
-    """``SplitNotFrozenError`` / ``SplitError`` unless ``path`` holds this very split.
+    """``SplitNotFrozenError`` / ``SplitError``, если в ``path`` лежит не этот сплит.
 
-    Compares everything but ``frozen_at``, ``code_version``, ``supersedes`` and ``inputs``: the
-    input digests are those of derived-manifest files, which carry creation times, so a fresh
-    rebuild of identical data would differ there while the split itself (boundaries, rules,
-    folds, counts, config hashes) is the same. Nothing is written.
+    Сравнивает всё, кроме ``frozen_at``, ``code_version``, ``supersedes`` и ``inputs``: хеши
+    входов относятся к производным манифестам, содержащим время создания, поэтому пересборка на
+    тех же данных изменит их, тогда как сам сплит (границы, правила, фолды, счётчики, хеши
+    конфигов) остаётся прежним. Ничего не записывает.
     """
     existing = read_split_manifest(path)
     ignored: dict[str, Any] = {
@@ -377,6 +378,6 @@ def check_manifest(manifest: SplitManifest, path: Path) -> None:
 
 
 def verify_split_config(manifest: SplitManifest, cfg: SplitConfig) -> None:
-    """``SplitError`` when ``cfg`` is not the config the split was frozen with."""
+    """Бросить ``SplitError``, если ``cfg`` отличается от конфига, с которым заморожен сплит."""
     if config_hash(cfg) != manifest.configs["split"]:
         raise SplitError("split config changed after the freeze: it no longer matches the manifest")

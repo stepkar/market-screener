@@ -11,9 +11,9 @@ import type { CandlePoint } from "../types/data";
 
 interface CandleChartProps {
   candles: CandlePoint[];
-  /** Optional per-bar state (-1 = SELL_HOLD, 0 = NEUTRAL, 1 = BUY_HOLD, null = undefined) rendered as background histogram */
+  /** Опциональное состояние по барам (-1 = SELL_HOLD, 0 = NEUTRAL, 1 = BUY_HOLD, null = не определено), отображается фоновой гистограммой */
   zoneStates?: (number | null)[];
-  /** Optional second row of markers (e.g. predicted state transitions) */
+  /** Опциональный второй ряд маркеров (например, переключения предсказаний) */
   predStates?: (number | null)[];
   height?: number;
   highlightEndIndex?: number;
@@ -137,7 +137,7 @@ export function CandleChart({
       zs.setData([]);
     }
 
-    // Optional markers for predicted transitions or selected bar
+    // Опциональные маркеры для переключений предсказаний или выбранного бара
     const markers: {
       time: UTCTimestamp;
       position: "aboveBar" | "belowBar";

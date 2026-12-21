@@ -1,4 +1,4 @@
-"""CLI: ``ms-trend serve`` and the openapi part of ``contracts export|check``."""
+"""CLI: ``ms-trend serve`` и часть OpenAPI команд ``contracts export|check``."""
 
 from __future__ import annotations
 
@@ -39,7 +39,7 @@ def serve_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("MS_STATE_DB", str(tmp_path / "state" / "ms.sqlite"))
     monkeypatch.setenv("MS_ALLOWED_SYMBOLS", "BTCUSDT,ETHUSDT")
     monkeypatch.setenv("MS_MODE", "dry_run")
-    monkeypatch.setenv("MS_PUBLISHER", "http")  # dry_run must still write to a file
+    monkeypatch.setenv("MS_PUBLISHER", "http")  # в dry_run запись всё равно идёт в файл
     monkeypatch.setenv("MS_PUBLISHER_URL", "https://receiver.invalid/never")
     return tmp_path
 

@@ -1,1 +1,1 @@
-"""Decision inputs and BUY / SELL / NO_SIGNAL rules."""
+"""Входные данные для принятия решений и правила BUY / SELL / NO_SIGNAL."""

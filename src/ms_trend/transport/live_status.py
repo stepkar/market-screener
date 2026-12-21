@@ -1,15 +1,16 @@
-"""Live status of the API worker: in-memory counters, ring buffers, online paper trading, HTTP.
+"""Live-статус API-воркера: счётчики в памяти, кольцевые буферы, online paper trading, HTTP.
 
-``LiveMonitor.observe(raw, outcome, receive_ts_ms)`` is the worker's ``on_outcome`` hook: it
-counts envelopes, item states, results and the age of a window from its close
-(``receive - windowEnd - 60 s``), keeps the last results in bounded ring buffers and feeds the
-online paper trading (``evaluation.online_paper``). ``StatusServer`` serves it read-only as JSON
-from a daemon thread (stdlib ``http.server``): ``/live/status``, ``/live/recent?limit=N``,
-``/live/paper``. Nothing secret is stored here: no token, no URL path or query, no raw bodies.
-Prices come only from windows whose validation passed (no reason, DUPLICATE, or a model failure);
-STALE, GAP, NON_FINITE, UNKNOWN_SYMBOL and similar windows contribute no prices, on purpose: their
-bars are not trusted, so such a stretch is a gap (a position is closed at the last good close).
-The observe hook never raises (a failure is logged and the run goes on).
+``LiveMonitor.observe(raw, outcome, receive_ts_ms)`` — хук ``on_outcome`` воркера: он считает
+конверты, состояния элементов, результаты и возраст окна от закрытия бара
+(``receive - windowEnd - 60 s``), хранит последние результаты в ограниченных кольцевых буферах и
+передаёт данные в online paper trading (``evaluation.online_paper``). ``StatusServer`` отдаёт их
+в JSON в режиме только чтения из daemon-потока (stdlib ``http.server``): ``/live/status``,
+``/live/recent?limit=N``, ``/live/paper``. Секреты здесь не хранятся: ни токенов, ни путей или
+query-параметров URL, ни сырых тел ответов. Цены берутся только из окон, прошедших валидацию
+(без причины отказа, DUPLICATE или ошибка модели); STALE, GAP, NON_FINITE, UNKNOWN_SYMBOL и
+аналогичные окна цен не дают намеренно: их барам доверять нельзя, поэтому такой участок
+трактуется как разрыв (позиция закрывается по последнему корректному close). Хук observe никогда
+не выбрасывает исключений (сбой логируется, воркер продолжает работу).
 """
 
 from __future__ import annotations
@@ -76,7 +77,7 @@ __all__ = ["LiveMonitor", "StatusServer", "snapshot_path"]
 
 
 def snapshot_path(state_db: Path) -> Path:
-    """``live-paper.json`` next to the state database."""
+    """Путь к ``live-paper.json`` рядом с БД состояния."""
     return state_db.parent / "live-paper.json"
 
 
@@ -85,7 +86,7 @@ def _label(value: object) -> str:
 
 
 def _bump(counter: Counter[str], key: str) -> None:
-    """Count ``key``; past :data:`MAX_KEYS` distinct keys the rest goes to ``other``."""
+    """Увеличить счётчик ``key``; сверх :data:`MAX_KEYS` уникальных ключей всё идёт в ``other``."""
     if key not in counter and len(counter) >= MAX_KEYS:
         key = _OTHER
     counter[key] += 1
@@ -116,11 +117,12 @@ def _raw_items(raw: str) -> list[dict[str, Any]]:
 
 
 def rd_provenance_summary(raw_item: dict[str, Any]) -> dict[str, Any] | None:
-    """``rdProvenance`` of an item: RD version, observation mode, and when RD became available.
+    """Сводка ``rdProvenance`` элемента: версия RD, режим наблюдения и момент доступности RD.
 
-    ``last_bar_delay_ms`` = ``availableAt`` of the last row minus the close of the last bar
-    (``windowEnd + 60 s``); ``max_row_delay_ms`` = the largest such delay over all rows
-    (row i closes at ``windowStart + (i + 1) * 60 s``). ``None`` without a usable field.
+    ``last_bar_delay_ms`` = ``availableAt`` последней строки минус закрытие последнего бара
+    (``windowEnd + 60 s``); ``max_row_delay_ms`` = максимальная такая задержка по всем строкам
+    (строка i закрывается в ``windowStart + (i + 1) * 60 s``). ``None``, если поля нет или оно
+    невалидно.
     """
     provenance = raw_item.get("rdProvenance")
     start = _int(raw_item.get("windowStartTimestamp"))
@@ -159,9 +161,9 @@ def _delay_stats(values: list[int]) -> dict[str, Any]:
 
 
 class LiveMonitor:
-    """Thread-safe live state of one worker run."""
+    """Потокобезопасное live-состояние одного запуска воркера."""
 
-    def __init__(  # noqa: PLR0913 # explicit wiring, every collaborator injectable
+    def __init__(  # noqa: PLR0913 # явная передача зависимостей для внедрения в тестах
         self,
         *,
         clock: Clock,
@@ -202,15 +204,15 @@ class LiveMonitor:
     def _now_ms(self) -> int:
         return datetime_to_ms(self._clock.now())
 
-    # --- feed -------------------------------------------------------------------------------
+    # --- приём данных -----------------------------------------------------------------------
 
     def observe(self, raw: str, outcome: PipelineOutcome, receive_ts_ms: int | None) -> None:
-        """Account one processed envelope. Never raises."""
+        """Учесть один обработанный конверт. Никогда не выбрасывает исключений."""
         try:
             receive = self._now_ms() if receive_ts_ms is None else receive_ts_ms
             self._observe(raw, outcome, receive)
             self.maybe_snapshot()
-        except Exception as exc:  # observability must not stop the worker
+        except Exception as exc:  # наблюдаемость не должна останавливать воркер
             _log.error(
                 "live.observe_failed",
                 extra={"event": "live.observe_failed", "reason": type(exc).__name__},
@@ -307,10 +309,10 @@ class LiveMonitor:
             return
         self._trader.add_window(symbol, end, table[:, 1], table[:, 4])
 
-    # --- views ------------------------------------------------------------------------------
+    # --- представления ----------------------------------------------------------------------
 
     def status(self) -> dict[str, Any]:
-        """Connection, data quality and result counters (no secrets)."""
+        """Состояние подключения, качество данных и счётчики результатов (без секретов)."""
         now = self._now_ms()
         stats = None if self._poll_stats is None else self._poll_stats()
         with self._lock:
@@ -350,19 +352,19 @@ class LiveMonitor:
         return body
 
     def recent(self, limit: int = 50) -> list[dict[str, Any]]:
-        """Last results, newest first."""
+        """Последние результаты, новые первыми."""
         with self._lock:
             rows = list(self._recent)
         return rows[::-1][: max(0, limit)]
 
     def paper(self) -> dict[str, Any]:
-        """Online paper trading state (see ``OnlinePaperTrader.report``)."""
+        """Состояние online paper trading (см. ``OnlinePaperTrader.report``)."""
         return self._trader.report(self._now_ms())
 
-    # --- snapshot ---------------------------------------------------------------------------
+    # --- снапшот ----------------------------------------------------------------------------
 
     def maybe_snapshot(self) -> bool:
-        """Write the snapshot when ``snapshot_every_s`` has passed since the last one."""
+        """Записать снапшот, если со времени предыдущего прошло ``snapshot_every_s``."""
         if self._snapshot is None:
             return False
         now = self._now_ms()
@@ -373,14 +375,14 @@ class LiveMonitor:
         return self.write_snapshot()
 
     def write_snapshot(self) -> bool:
-        """Atomically write ``live-paper.json``; ``False`` (and a log line) on a disk error."""
+        """Атомарно записать ``live-paper.json``; ``False`` (и запись в лог) при ошибке диска."""
         if self._snapshot is None:
             return False
         report = self.paper()
         report["written_at_ms"] = report["generated_at_ms"]
         tmp = self._snapshot.with_name(self._snapshot.name + ".tmp")
         try:
-            with self._snapshot_lock:  # one writer at a time: the tmp name is shared
+            with self._snapshot_lock:  # один писатель одновременно: имя tmp-файла общее
                 self._snapshot.parent.mkdir(parents=True, exist_ok=True)
                 tmp.write_text(
                     json.dumps(report, sort_keys=True, separators=(",", ":")) + "\n",
@@ -418,7 +420,7 @@ def _age_stats(ages: list[int]) -> dict[str, Any]:
 
 
 class _BoundedServer(ThreadingHTTPServer):
-    """Threading server that drops a connection when ``max_connections`` are being served."""
+    """Многопоточный сервер, сбрасывающий новые соединения сверх лимита ``max_connections``."""
 
     daemon_threads = True
 
@@ -431,7 +433,7 @@ class _BoundedServer(ThreadingHTTPServer):
         super().__init__(address, handler)
         self._slots = threading.BoundedSemaphore(max_connections)
 
-    def process_request(self, request: Any, client_address: Any) -> None:  # noqa: ANN401 # socketserver API
+    def process_request(self, request: Any, client_address: Any) -> None:  # noqa: ANN401 # API socketserver
         if not self._slots.acquire(blocking=False):
             self.shutdown_request(request)
             return
@@ -441,7 +443,7 @@ class _BoundedServer(ThreadingHTTPServer):
             self._slots.release()
             raise
 
-    def process_request_thread(self, request: Any, client_address: Any) -> None:  # noqa: ANN401 # socketserver API
+    def process_request_thread(self, request: Any, client_address: Any) -> None:  # noqa: ANN401 # API socketserver
         try:
             super().process_request_thread(request, client_address)
         finally:
@@ -449,10 +451,10 @@ class _BoundedServer(ThreadingHTTPServer):
 
 
 class StatusServer:
-    """Read-only JSON server over a :class:`LiveMonitor`, one daemon thread.
+    """JSON-сервер только для чтения поверх :class:`LiveMonitor`, один daemon-поток.
 
-    Every request has a socket timeout (:data:`REQUEST_TIMEOUT_S`) and at most
-    ``max_connections`` are served at once; further connections are closed at once.
+    На каждый запрос ставится таймаут сокета (:data:`REQUEST_TIMEOUT_S`), одновременно
+    обслуживается не более ``max_connections`` соединений; остальные сразу закрываются.
     """
 
     def __init__(
@@ -469,11 +471,11 @@ class StatusServer:
 
     @property
     def port(self) -> int:
-        """Bound port (useful with port 0)."""
+        """Занятый порт (удобно при указании порта 0)."""
         return int(self._server.server_address[1])
 
     def start(self) -> None:
-        """Serve in a daemon thread."""
+        """Запустить обслуживание запросов в daemon-потоке."""
         if self._thread is None:
             self._thread = threading.Thread(
                 target=self._server.serve_forever, name="live-status", daemon=True
@@ -481,7 +483,7 @@ class StatusServer:
             self._thread.start()
 
     def stop(self) -> None:
-        """Stop serving and release the port."""
+        """Остановить сервер и освободить порт."""
         if self._thread is not None:
             self._server.shutdown()
             self._thread.join(timeout=5.0)
@@ -494,7 +496,7 @@ def _handler(monitor: LiveMonitor) -> type[BaseHTTPRequestHandler]:
         server_version = "ms-live-status"
         timeout = REQUEST_TIMEOUT_S
 
-        def do_GET(self) -> None:  # http.server API
+        def do_GET(self) -> None:  # API http.server
             parts = urlsplit(self.path)
             if parts.path == "/live/status":
                 self._send(200, monitor.status())
@@ -519,7 +521,7 @@ def _handler(monitor: LiveMonitor) -> type[BaseHTTPRequestHandler]:
             self.wfile.write(data)
 
         def log_message(self, format: str, *args: object) -> None:  # noqa: A002
-            return  # no access log: nothing of a request is worth leaking
+            return  # без access-лога: из запроса нечего выводить, чтобы не было утечек
 
     return Handler
 

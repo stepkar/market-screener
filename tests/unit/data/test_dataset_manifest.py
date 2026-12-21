@@ -1,4 +1,4 @@
-"""Dataset manifest: determinism, independent values, tamper detection."""
+"""Манифест датасета: детерминизм, независимый пересчёт, обнаружение подмены."""
 
 from __future__ import annotations
 

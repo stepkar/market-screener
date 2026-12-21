@@ -1,8 +1,9 @@
-"""Read-only data audit of the raw minute CSV files (architecture section 4.2).
+"""Read-only аудит сырых минутных CSV-файлов.
 
-The audit never modifies, sorts, repairs or deduplicates raw data: it measures defects per
-symbol and writes ``audit.json``. The leakage column (``signal_barrier``) is analysed ONLY in
-the dedicated :class:`SignalBarrierAudit` subtree; every other check ignores it.
+Аудит никогда не изменяет, не сортирует, не чинит и не дедуплицирует сырые данные: он измеряет
+дефекты по каждому инструменту и записывает ``audit.json``. Колонка утечки (``signal_barrier``)
+анализируется ТОЛЬКО в отдельном поддереве :class:`SignalBarrierAudit`; все остальные проверки её
+игнорируют.
 """
 
 from __future__ import annotations
@@ -65,7 +66,7 @@ class _Frozen(BaseModel):
 
 
 class AuditConfig(_Frozen):
-    """Audit thresholds; recorded in ``audit.json`` as ``params``."""
+    """Пороги аудита; сохраняются в ``audit.json`` в поле ``params``."""
 
     stale_min_run: int = Field(default=10, ge=3)
     outlier_k: float = Field(default=10.0, gt=0)
@@ -84,11 +85,11 @@ class AuditConfig(_Frozen):
         return value
 
 
-# --------------------------------------------------------------------------- models
+# --------------------------------------------------------------------------- модели
 
 
 class FileInfo(_Frozen):
-    """Fingerprint of one raw file."""
+    """Отпечаток одного сырого файла."""
 
     name: str
     size_bytes: int
@@ -96,7 +97,7 @@ class FileInfo(_Frozen):
 
 
 class Inputs(_Frozen):
-    """What was audited."""
+    """Состав проверенных входных данных."""
 
     raw_dir: str
     files: list[FileInfo]
@@ -105,7 +106,7 @@ class Inputs(_Frozen):
 
 
 class FileSchema(_Frozen):
-    """Columns and inferred dtypes of one file."""
+    """Колонки и выведенные типы одного файла."""
 
     name: str
     rows: int
@@ -114,7 +115,7 @@ class FileSchema(_Frozen):
 
 
 class SchemaAudit(_Frozen):
-    """Dump of the loader's schema diff plus per-file columns."""
+    """Срез diff схемы от загрузчика плюс колонки по файлам."""
 
     critical: bool
     messages: list[str]
@@ -124,50 +125,50 @@ class SchemaAudit(_Frozen):
 
 
 class Misaligned(_Frozen):
-    """Row whose timestamp is not a whole minute."""
+    """Строка, чей таймстемп не кратен целой минуте."""
 
     timestamp_ms: int
     offset_ms: int
 
 
 class TimestampsAudit(_Frozen):
-    """Timestamp checks of one symbol (file order, all rows)."""
+    """Проверки таймстемпов одного символа (в порядке файла, по всем строкам)."""
 
     rows: int
     nat_rows: int
     misaligned_count: int
-    misaligned: list[Misaligned]  # first ``max_items``
+    misaligned: list[Misaligned]  # первые ``max_items``
     non_monotonic_steps: int
     timezone: str
 
 
 class DuplicateGroup(_Frozen):
-    """A (symbol, timestamp) key present in several rows."""
+    """Ключ (symbol, timestamp), встретившийся в нескольких строках."""
 
     timestamp_ms: int
     copies: int
 
 
 class DuplicatesAudit(_Frozen):
-    """Duplicate groups split into identical and conflicting copies."""
+    """Группы дубликатов, разбитые на полные и конфликтующие копии."""
 
     full_count: int
     conflicting_count: int
-    full: list[DuplicateGroup]  # first ``max_items`` of each list
+    full: list[DuplicateGroup]  # первые ``max_items`` каждого списка
     conflicting: list[DuplicateGroup]
     extra_rows_full: int
     rows_in_conflicting: int
 
 
 class Gap(_Frozen):
-    """Missing minutes between two consecutive grid rows."""
+    """Пропущенные минуты между двумя соседними строками сетки."""
 
     timestamp_ms: int
     missing_minutes: int
 
 
 class DurationStats(_Frozen):
-    """Distribution of gap durations in missing minutes."""
+    """Распределение длительностей gap в пропущенных минутах."""
 
     min: float | None
     median: float | None
@@ -176,7 +177,7 @@ class DurationStats(_Frozen):
 
 
 class GapsAudit(_Frozen):
-    """Gaps on the canonical grid."""
+    """Пропуски (gap) на каноничной сетке."""
 
     count: int
     total_missing_minutes: int
@@ -185,14 +186,14 @@ class GapsAudit(_Frozen):
 
 
 class StaleRun(_Frozen):
-    """Run of identical consecutive rows."""
+    """Серия подряд идущих идентичных строк."""
 
     timestamp_ms: int
     length: int
 
 
 class StaleAudit(_Frozen):
-    """Stale runs of at least ``min_run`` minutes."""
+    """Серии stale_run длиной не меньше ``min_run`` минут."""
 
     min_run: int
     count: int
@@ -201,27 +202,27 @@ class StaleAudit(_Frozen):
 
 
 class OhlcItem(_Frozen):
-    """Row with its primary OHLC violation."""
+    """Строка и её основное нарушение OHLC."""
 
     timestamp_ms: int
     subtype: str
 
 
 class OhlcAudit(_Frozen):
-    """OHLC consistency over all rows with a timestamp (file order)."""
+    """Консистентность OHLC по всем строкам с таймстемпом (в порядке файла)."""
 
     rows_checked: int
-    rows_without_timestamp: int  # skipped: no timestamp to report
+    rows_without_timestamp: int  # пропущены: нет таймстемпа для отчёта
     counts: dict[str, int]
     high_below_low: int
     negative_volume: int
     non_finite_price: int
     primary_count: int
-    primary: list[OhlcItem]  # first ``max_items``
+    primary: list[OhlcItem]  # первые ``max_items``
 
 
 class Outlier(_Frozen):
-    """Flagged log-return."""
+    """Помеченная лог-доходность."""
 
     timestamp_ms: int
     log_return: float | None
@@ -229,31 +230,31 @@ class Outlier(_Frozen):
 
 
 class OutliersAudit(_Frozen):
-    """Robust outlier flags on grid log-returns (flags only, nothing is removed)."""
+    """Робастные флаги выбросов по лог-доходностям сетки (только флаги, ничего не удаляется)."""
 
     k: float
     returns_used: int
     median: float | None
     sigma: float | None
     count: int
-    items: list[Outlier]  # first ``max_items``
+    items: list[Outlier]  # первые ``max_items``
 
 
 class TimestampItem(_Frozen):
-    """A row identified by its timestamp."""
+    """Строка, идентифицированная по таймстемпу."""
 
     timestamp_ms: int
 
 
 class ZeroVolumeAudit(_Frozen):
-    """Grid rows with zero volume."""
+    """Строки сетки с нулевым объёмом."""
 
     count: int
     items: list[TimestampItem]
 
 
 class RdValueAudit(_Frozen):
-    """Description of ``rd_value`` on the grid."""
+    """Описательные статистики ``rd_value`` на сетке."""
 
     count: int
     nan_count: int
@@ -267,7 +268,7 @@ class RdValueAudit(_Frozen):
 
 
 class PeriodCoverage(_Frozen):
-    """Coverage inside the common period."""
+    """Покрытие внутри общего периода."""
 
     expected_minutes: int
     present_minutes: int
@@ -275,7 +276,7 @@ class PeriodCoverage(_Frozen):
 
 
 class CoverageAudit(_Frozen):
-    """Period and coverage of one symbol."""
+    """Временной диапазон и покрытие одного инструмента."""
 
     first_ts: str | None
     last_ts: str | None
@@ -286,7 +287,7 @@ class CoverageAudit(_Frozen):
 
 
 class FlatOhlcAudit(_Frozen):
-    """Runs of identical (open, high, low, close) on consecutive minutes; informative only."""
+    """Серии одинаковых (open, high, low, close) на подряд идущих минутах; справочно."""
 
     min_run: int
     count: int
@@ -295,7 +296,7 @@ class FlatOhlcAudit(_Frozen):
 
 
 class LiquidityAudit(_Frozen):
-    """Share of illiquid minutes of one symbol (basis of the universe)."""
+    """Доля неликвидных минут одного инструмента (основа отбора юниверса)."""
 
     zero_volume_share: float | None
     flat_close_share: float | None
@@ -304,7 +305,7 @@ class LiquidityAudit(_Frozen):
 
 
 class RdDayAudit(_Frozen):
-    """``rd_value`` around the 00:00 UTC reset and its link to the return since the day start."""
+    """Поведение ``rd_value`` на сбросе 00:00 UTC и связь с доходностью с начала дня."""
 
     midnight_pairs: int
     midnight_abs_median: float | None
@@ -314,14 +315,14 @@ class RdDayAudit(_Frozen):
 
 
 class RdLeadAudit(_Frozen):
-    """corr(d rd_t, r_{t+k}) (``k`` as key; midnight steps masked) and return autocorrelation."""
+    """corr(d rd_t, r_{t+k}) (ключ — ``k``, полночные шаги замаскированы) и ACF доходностей."""
 
     corr: dict[str, float | None]
     return_autocorr: dict[str, float | None]
 
 
 class ListingsAudit(_Frozen):
-    """Dataset-level calendar: listings, symbols per day, missing days."""
+    """Календарь на уровне датасета: листинги, число символов по дням, пропущенные дни."""
 
     first_day: dict[str, str]
     last_day: dict[str, str]
@@ -332,7 +333,7 @@ class ListingsAudit(_Frozen):
 
 
 class PooledRdLead(_Frozen):
-    """:class:`RdLeadAudit` pooled over all symbols (sums of cross-products, not an average)."""
+    """:class:`RdLeadAudit`, объединённый по всем символам (суммы произведений, не среднее)."""
 
     pairs: dict[str, int]
     corr: dict[str, float | None]
@@ -340,7 +341,7 @@ class PooledRdLead(_Frozen):
 
 
 class SymbolAudit(_Frozen):
-    """All checks of one symbol (exact string, not normalised)."""
+    """Все проверки одного символа (исходная строка, без нормализации)."""
 
     rows: int
     grid_rows: int
@@ -359,7 +360,7 @@ class SymbolAudit(_Frozen):
 
 
 class CommonPeriod(_Frozen):
-    """Intersection of all symbol periods."""
+    """Пересечение временных диапазонов всех символов."""
 
     start: str
     end: str
@@ -369,14 +370,14 @@ class CommonPeriod(_Frozen):
 
 
 class SymbolVariantGroup(_Frozen):
-    """Distinct raw symbols that collide after ``strip().upper()``."""
+    """Разные сырые символы, совпадающие после ``strip().upper()``."""
 
     normalized: str
     variants: list[str]
 
 
 class SymbolsCheck(_Frozen):
-    """Symbol list, unusable symbols and spelling variants."""
+    """Список символов, невалидные символы и варианты написания."""
 
     names: list[str]
     empty_symbol_rows: int
@@ -385,7 +386,7 @@ class SymbolsCheck(_Frozen):
 
 
 class LeakHorizon(_Frozen):
-    """Agreement of the leakage column with the return over one horizon."""
+    """Согласованность колонки утечки с доходностью на одном горизонте."""
 
     horizon_min: int
     n: int
@@ -395,7 +396,7 @@ class LeakHorizon(_Frozen):
 
 
 class SymbolSignalBarrier(_Frozen):
-    """Leakage statistics of one symbol (grid)."""
+    """Статистики утечки по одному символу (на сетке)."""
 
     grid_rows: int
     nonzero_rows: int
@@ -406,7 +407,7 @@ class SymbolSignalBarrier(_Frozen):
 
 
 class SignalBarrierAudit(_Frozen):
-    """The only place the leakage column is analysed."""
+    """Единственное место, где анализируется колонка утечки."""
 
     present: bool
     dtype: str | None
@@ -423,7 +424,7 @@ class SignalBarrierAudit(_Frozen):
 
 
 class DataAudit(_Frozen):
-    """Result of the data audit; serialised to ``audit.json``."""
+    """Результат аудита данных; сериализуется в ``audit.json``."""
 
     audit_version: Literal[1]
     created_at: str
@@ -442,11 +443,11 @@ class DataAudit(_Frozen):
     model_config = ConfigDict(frozen=True, extra="forbid", populate_by_name=True)
 
 
-# --------------------------------------------------------------------------- helpers
+# --------------------------------------------------------------------------- вспомогательные
 
 
 def _num(value: float | np.floating[Any] | None) -> float | None:
-    """Finite float rounded to 10 significant digits, else ``None``."""
+    """Конечный float с округлением до 10 значащих цифр, иначе ``None``."""
     if value is None:
         return None
     number = float(value)
@@ -480,16 +481,16 @@ def _normalize(symbol: str) -> str:
     return symbol.strip().upper()
 
 
-# --------------------------------------------------------------------------- working data
+# --------------------------------------------------------------------------- рабочие данные
 
 
 @dataclass(frozen=True, eq=False)
 class _Symbol:
-    """Per-symbol rows (file order) and the canonical grid."""
+    """Строки одного символа (в порядке файла) и каноничная сетка."""
 
     name: str
-    rows: pd.DataFrame  # columns: ts (int64), ts_nat, value columns, [leak]
-    grid: pd.DataFrame  # unique, minute-aligned, sorted by ts
+    rows: pd.DataFrame  # колонки: ts (int64), ts_nat, числовые колонки, [leak]
+    grid: pd.DataFrame  # уникальные, кратные минуте, отсортированы по ts
 
 
 def _timestamp_ms(frame: pd.DataFrame) -> tuple[np.ndarray[Any, Any], np.ndarray[Any, Any]]:
@@ -502,7 +503,7 @@ def _timestamp_ms(frame: pd.DataFrame) -> tuple[np.ndarray[Any, Any], np.ndarray
 
 
 def _working_frame(frame: pd.DataFrame, notes: list[str]) -> tuple[pd.DataFrame, pd.Series[str]]:
-    """Typed copy: ts/ts_nat/symbol + value columns (+ leak column); missing columns -> NaN."""
+    """Типизированная копия: ts/ts_nat/symbol + числовые (+ leak); недостающие колонки -> NaN."""
     size = len(frame)
     if "timestamp" in frame.columns:
         ts, nat = _timestamp_ms(frame)
@@ -530,7 +531,7 @@ def _split_symbols(work: pd.DataFrame, symbols: pd.Series[str]) -> list[_Symbol]
     usable = (symbols.str.strip() != "").to_numpy()
     clean = work[usable].reset_index(drop=True)
     codes, uniques = pd.factorize(symbols[usable].to_numpy(dtype=object))
-    order = np.argsort(codes, kind="stable")  # stable: file order inside every symbol
+    order = np.argsort(codes, kind="stable")  # stable: порядок файла внутри каждого символа
     bounds = np.concatenate(([0], np.cumsum(np.bincount(codes, minlength=len(uniques)))))
     result: list[_Symbol] = []
     for code in sorted(range(len(uniques)), key=lambda c: uniques[c]):
@@ -546,7 +547,7 @@ def _split_symbols(work: pd.DataFrame, symbols: pd.Series[str]) -> list[_Symbol]
     return result
 
 
-# --------------------------------------------------------------------------- checks
+# --------------------------------------------------------------------------- проверки
 
 
 def _timestamps(rows: pd.DataFrame, limit: int) -> TimestampsAudit:
@@ -569,7 +570,7 @@ def _timestamps(rows: pd.DataFrame, limit: int) -> TimestampsAudit:
 
 
 def _duplicates(rows: pd.DataFrame, limit: int) -> tuple[DuplicatesAudit, int]:
-    """Duplicate groups plus the number of full-duplicate groups differing only in raw-only."""
+    """Группы дубликатов и число групп полных дубликатов, расходящихся лишь в raw-only."""
     valid = rows[~rows["ts_nat"]]
     dup = valid[valid.duplicated("ts", keep=False)]
     if dup.empty:
@@ -639,7 +640,7 @@ def _stale(grid: pd.DataFrame, min_run: int, limit: int) -> StaleAudit:
     if ts.size == 0:
         return StaleAudit(min_run=min_run, count=0, rows_in_runs=0, items=[])
     values = grid[list(VALUE_COLUMNS)].to_numpy(dtype=np.float64)
-    # NaN != NaN, so a NaN anywhere breaks the run
+    # NaN != NaN, поэтому любой NaN разрывает серию
     same = (values[1:] == values[:-1]).all(axis=1) & (np.diff(ts) == MINUTE_MS)
     starts = np.concatenate(([True], ~same))
     run_id = np.cumsum(starts) - 1
@@ -663,7 +664,7 @@ def _ohlc(rows: pd.DataFrame, limit: int) -> OhlcAudit:
     ts = valid["ts"].to_numpy(dtype=np.int64)
     o, h, low, c = (valid[col].to_numpy(dtype=np.float64) for col in PRICE_COLUMNS)
     volume = valid["volume"].to_numpy(dtype=np.float64)
-    # NaN comparisons are False, fmax/fmin ignore a NaN operand
+    # Сравнения с NaN дают False, а fmax/fmin игнорируют NaN-операнд
     non_positive = (o <= 0) | (h <= 0) | (low <= 0) | (c <= 0)
     high_below = h < np.fmax(o, c)
     low_above = low > np.fmin(o, c)
@@ -688,9 +689,10 @@ def _ohlc(rows: pd.DataFrame, limit: int) -> OhlcAudit:
 
 
 def log_returns(ts: np.ndarray[Any, Any], close: np.ndarray[Any, Any]) -> np.ndarray[Any, Any]:
-    """Log-returns between consecutive minutes, aligned to the later row.
+    """Лог-доходности между соседними минутами, выровненные на более позднюю строку.
 
-    The result has the grid length; NaN where undefined (first row, gap, bad close).
+    Длина результата равна длине сетки; там, где доходность не определена (первая строка, gap,
+    некорректный close), стоит NaN.
     """
     ret = np.full(ts.size, np.nan)
     if ts.size < 2:  # noqa: PLR2004
@@ -811,11 +813,11 @@ def _in_period(ts: np.ndarray[Any, Any], start: int, end: int) -> PeriodCoverage
     )
 
 
-# --------------------------------------------------------------------------- leakage
+# --------------------------------------------------------------------------- утечки
 
 
 def _lookup(ts: np.ndarray[Any, Any], target: np.ndarray[Any, Any]) -> np.ndarray[Any, Any]:
-    """Positions of ``target`` timestamps in the sorted unique ``ts``; -1 when missing."""
+    """Позиции таймстемпов ``target`` в отсортированном уникальном ``ts``; -1, если не найдено."""
     pos = np.searchsorted(ts, target)
     inside = pos < ts.size
     safe = np.where(inside, pos, 0)
@@ -826,7 +828,7 @@ def _lookup(ts: np.ndarray[Any, Any], target: np.ndarray[Any, Any]) -> np.ndarra
 def _horizon_returns(
     ts: np.ndarray[Any, Any], close: np.ndarray[Any, Any], horizon: int, *, future: bool
 ) -> np.ndarray[Any, Any]:
-    """Return over ``horizon`` minutes found BY TIMESTAMP; NaN when a side is missing."""
+    """Доходность на горизонте ``horizon`` минут ПО ТАЙМСТЕМПУ; NaN, если край отсутствует."""
     shift = horizon * MINUTE_MS
     pos = _lookup(ts, ts + shift if future else ts - shift)
     ok = pos >= 0
@@ -976,11 +978,11 @@ def _signal_barrier(
     )
 
 
-# --------------------------------------------------------------------------- orchestration
+# --------------------------------------------------------------------------- оркестрация
 
 
 def symbol_grids(frame: pd.DataFrame) -> dict[str, pd.DataFrame]:
-    """Canonical per-symbol grids of a raw frame (columns ``ts`` + value columns)."""
+    """Каноничные сетки по символам из сырого фрейма (колонки ``ts`` + числовые)."""
     work, symbols = _working_frame(frame, [])
     return {s.name: s.grid for s in _split_symbols(work, symbols)}
 
@@ -1069,7 +1071,7 @@ def _rd_day(grid: pd.DataFrame, ts: np.ndarray[Any, Any]) -> RdDayAudit:
 def _shifted(
     ts: np.ndarray[Any, Any], x: np.ndarray[Any, Any], y: np.ndarray[Any, Any], offset: int
 ) -> tuple[np.ndarray[Any, Any], np.ndarray[Any, Any]]:
-    """Pairs ``(x_i, y_{i+offset})`` whose timestamps differ by exactly ``offset`` minutes."""
+    """Пары ``(x_i, y_{i+offset})``, чьи таймстемпы различаются ровно на ``offset`` минут."""
     size = ts.size
     lo, hi = max(0, -offset), size - max(0, offset)
     if hi <= lo:
@@ -1085,9 +1087,9 @@ def _shifted(
 def _lead_stats(
     ts: np.ndarray[Any, Any], rd: np.ndarray[Any, Any], ret: np.ndarray[Any, Any]
 ) -> tuple[np.ndarray[Any, Any], np.ndarray[Any, Any]]:
-    """Sufficient statistics (n, sx, sy, sxx, syy, sxy) per lead offset and per return lag.
+    """Достаточные статистики (n, sx, sy, sxx, syy, sxy) по смещениям lead и лагам доходностей.
 
-    ``d rd_t`` is the one-minute step of ``rd_value`` and is masked at the 00:00 UTC reset.
+    ``d rd_t`` — минутный шаг ``rd_value``, замаскированный на сбросе 00:00 UTC.
     """
     d_rd = np.full(ts.size, np.nan)
     if ts.size > 1:
@@ -1201,7 +1203,7 @@ def run_audit_with_frame(
     created_at: dt.datetime | None = None,
     code_version: str | None = None,
 ) -> tuple[DataAudit, pd.DataFrame]:
-    """Audit ``raw_dir`` and also return the loaded raw frame (for figures)."""
+    """Провести аудит ``raw_dir`` и дополнительно вернуть загруженный сырой фрейм (для графиков)."""
     cfg = config if config is not None else AuditConfig()
     verified = False
     if manifest_path is not None:
@@ -1301,10 +1303,10 @@ def run_audit(
     created_at: dt.datetime | None = None,
     code_version: str | None = None,
 ) -> DataAudit:
-    """Audit the raw CSV files of ``raw_dir``; nothing is written or modified.
+    """Провести аудит сырых CSV-файлов в ``raw_dir``; ничего не записывается и не изменяется.
 
-    A critical schema diff still yields an audit (checks over missing columns see NaN and a
-    note is recorded); the caller decides what to do with it.
+    При критическом diff схемы аудит всё равно строится (проверки отсутствующих колонок видят NaN,
+    в ``notes`` добавляется пометка); дальнейшее решение принимает вызывающий код.
     """
     audit, _ = run_audit_with_frame(
         raw_dir,
@@ -1316,10 +1318,10 @@ def run_audit(
     return audit
 
 
-# --------------------------------------------------------------------------- output
+# --------------------------------------------------------------------------- вывод
 
 
-def _clean(node: Any) -> Any:  # noqa: ANN401  # recursive JSON tree
+def _clean(node: Any) -> Any:  # noqa: ANN401  # рекурсивное дерево JSON
     if isinstance(node, dict):
         return {k: _clean(v) for k, v in node.items()}
     if isinstance(node, list):
@@ -1336,8 +1338,8 @@ def _scalar(node: object) -> bool:
     return not isinstance(node, dict | list)
 
 
-def _dump(node: Any, level: int) -> str:  # noqa: ANN401  # recursive JSON tree
-    """Sorted-key JSON, 2-space indent; flat dicts and scalar lists stay on one line."""
+def _dump(node: Any, level: int) -> str:  # noqa: ANN401  # рекурсивное дерево JSON
+    """JSON с сортировкой ключей и отступом 2 пробела; плоские словари и списки — в одну строку."""
     dump = json.dumps
     if isinstance(node, dict):
         if all(_scalar(v) for v in node.values()):
@@ -1357,17 +1359,17 @@ def _dump(node: Any, level: int) -> str:  # noqa: ANN401  # recursive JSON tree
 
 
 def audit_json(audit: DataAudit) -> str:
-    """Canonical JSON: sorted keys, NaN/inf as null, floats at 10 significant digits.
+    """Каноничный JSON: сортировка ключей, NaN/inf как null, float до 10 значащих цифр.
 
-    Flat objects (list items such as ``{"timestamp_ms": ...}``) are written on one line to keep
-    ``audit.json`` of the real data compact.
+    Плоские объекты (элементы списков вроде ``{"timestamp_ms": ...}``) пишутся в одну строку,
+    чтобы ``audit.json`` на реальных данных оставался компактным.
     """
     data = _clean(audit.model_dump(mode="json", by_alias=True))
     return _dump(data, 0) + "\n"
 
 
 def atomic_write_text(path: Path, text: str) -> None:
-    """Write ``text`` to ``path`` via a temp file in the same directory and ``os.replace``."""
+    """Записать ``text`` в ``path`` через временный файл в том же каталоге и ``os.replace``."""
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
     try:
@@ -1381,13 +1383,13 @@ def atomic_write_text(path: Path, text: str) -> None:
 
 
 def write_audit_json(audit: DataAudit, out: Path, *, raw_dir: Path) -> None:
-    """Atomically write ``audit.json``; refuses paths inside ``raw_dir``."""
+    """Атомарно записать ``audit.json``; запрещает пути внутри ``raw_dir``."""
     ensure_not_in_raw(out, raw_dir)
     atomic_write_text(out, audit_json(audit))
 
 
 def defects_view(audit: DataAudit) -> list[dict[str, Any]]:
-    """Flatten the audit into the defect-catalog format, sorted like the catalog."""
+    """Развернуть аудит в формат каталога дефектов с такой же сортировкой."""
     found: list[dict[str, Any]] = []
 
     def add(kind: str, symbol: str, ts: int, details: dict[str, Any]) -> None:

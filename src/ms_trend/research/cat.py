@@ -1,22 +1,22 @@
-"""CatBoost direction model: CPU ``MultiClass`` over ``-1/0/1``, deterministic.
+"""Модель направления на CatBoost: CPU ``MultiClass`` по классам ``-1/0/1``, детерминированная.
 
-The same contract as ``LgbmDirection`` (``gbm.py``), so the model zoo compares learners and
-nothing else:
+Тот же контракт, что у ``LgbmDirection`` (``gbm.py``), чтобы model zoo сравнивал только алгоритмы:
 
-* **Parameters** come from ``ModelSpec.params`` with the same names for the shared knobs
-  (``seed`` -> ``random_seed``, ``num_threads`` -> ``thread_count``, ``n_estimators`` ->
-  ``iterations``, ``early_stopping_rounds``); a key outside the supported set is a
-  ``ConfigError``. ``loss_function=MultiClass`` and ``task_type=CPU`` are fixed.
-* **Class weights** ``n / (K * n_c)`` of the labels given to ``fit`` are explicit per-row weights
-  of the train AND the eval pool (never ``auto_class_weights``), as in LightGBM.
-* **Early stopping** looks at the one eval pool; ``use_best_model`` keeps only the best iteration.
-* **Persistence** is CatBoost's native binary (``model.cat.cbm``): data, not code. The model is
-  rebuilt from the saved bytes after training; ``from_bytes`` parses it with CatBoost and checks
-  the feature names, the class ids and a probe prediction. The ``cbm`` bytes embed a random model
-  GUID and the finish time, so two identical trainings write different files: ``model_sha256``
-  is therefore the hash of the trees alone (CatBoost's JSON export without ``model_info``), which
-  is equal for equal trainings on the same platform and CatBoost build.
-* ``predict_proba`` refuses non-finite input.
+* **Параметры** берутся из ``ModelSpec.params`` под общими именами (``seed`` -> ``random_seed``,
+  ``num_threads`` -> ``thread_count``, ``n_estimators`` -> ``iterations``,
+  ``early_stopping_rounds``); неподдерживаемый ключ даёт ``ConfigError``.
+  ``loss_function=MultiClass`` и ``task_type=CPU`` зафиксированы.
+* **Веса классов** ``n / (K * n_c)`` по меткам из ``fit`` задаются явными весами строк и для train,
+  и для eval-пула (без ``auto_class_weights``), как в LightGBM.
+* **Ранняя остановка** смотрит только на один eval-пул; ``use_best_model`` оставляет лучшую
+  итерацию.
+* **Сериализация** — нативный бинарный формат CatBoost (``model.cat.cbm``): данные, не код. После
+  обучения модель пересобирается из сохранённых байтов; ``from_bytes`` парсит их через CatBoost и
+  проверяет имена признаков, id классов и пробное предсказание. Байты ``cbm`` содержат случайный
+  GUID модели и время завершения, поэтому два одинаковых обучения дают разные файлы: из-за этого
+  ``model_sha256`` считается только по деревьям (JSON-экспорт CatBoost без ``model_info``) и
+  совпадает при повторных обучениях на той же платформе и сборке CatBoost.
+* ``predict_proba`` отклоняет нечисловые (``NaN``/``inf``) входы.
 """
 
 from __future__ import annotations
@@ -108,7 +108,7 @@ def _resolve_params(params: Mapping[str, JsonValue]) -> _Params:
 
 
 def _booster_of(data: bytes, names: tuple[str, ...], threads: int) -> CatBoostClassifier:
-    """The model CatBoost parses from ``data``, checked against the expected shape."""
+    """Модель, разобранная CatBoost из ``data`` и проверенная на ожидаемую структуру."""
     model = CatBoostClassifier(thread_count=threads)
     try:
         model.load_model(blob=data)
@@ -138,7 +138,7 @@ def _dump(model: CatBoostClassifier) -> bytes:
 
 
 def _trees_sha256(model: CatBoostClassifier) -> str:
-    """sha256 of the canonical JSON of the trees, borders and scale, without the model info."""
+    """sha256 канонического JSON деревьев, границ и масштаба без ``model_info``."""
     with tempfile.TemporaryDirectory() as tmp:
         target = Path(tmp) / "model.json"
         model.save_model(str(target), format="json")
@@ -149,7 +149,7 @@ def _trees_sha256(model: CatBoostClassifier) -> str:
 
 
 class CatDirection:
-    """CatBoost multiclass over the direction classes ``(-1, 0, 1)``; satisfies ``Model``."""
+    """Мультиклассовый CatBoost по классам направления ``(-1, 0, 1)``; реализует ``Model``."""
 
     def __init__(self, params: Mapping[str, JsonValue], feature_names: Sequence[str]) -> None:
         self._params: _Params | None = _resolve_params(params)
@@ -161,32 +161,32 @@ class CatDirection:
         self.class_weights_: dict[int, float] = {}
 
     MODEL_FORMAT: Final = (CAT_FORMAT, CAT_MODEL_FILE, "cat-direction", "catboost")
-    """``(model_format, model_file, default model name, training_env key)`` for the exporter."""
+    """``(model_format, model_file, имя модели по умолчанию, ключ training_env)`` для экспорта."""
 
     @property
     def task(self) -> Task:
-        """Task this model serves."""
+        """Задача, которую решает модель."""
         return Task.DIRECTION_STATE
 
     @property
     def classes_(self) -> tuple[int, ...]:
-        """Class codes, in the column order of ``predict_proba``."""
+        """Коды классов в порядке столбцов ``predict_proba``."""
         return CLASSES
 
     @property
     def feature_names_(self) -> tuple[str, ...]:
-        """Feature names, in the column order of ``X``."""
+        """Имена признаков в порядке столбцов ``X``."""
         return self._names
 
     def fit(
         self,
-        X: npt.NDArray[np.float32],  # noqa: N803  # sklearn convention
+        X: npt.NDArray[np.float32],  # noqa: N803  # соглашение sklearn
         y: npt.NDArray[np.int8],
         *,
         eval_set: tuple[npt.NDArray[np.float32], npt.NDArray[np.int8]] | None = None,
         sample_weight: npt.NDArray[np.float64] | None = None,
     ) -> Self:
-        """Train on ``(X, y)``; ``eval_set`` is the only data early stopping may look at."""
+        """Обучить на ``(X, y)``; ранняя остановка видит только ``eval_set``."""
         if self._params is None:
             msg = "a model restored from bytes has no training parameters and cannot be refitted"
             raise ConfigError(msg)
@@ -230,7 +230,7 @@ class CatDirection:
         return self
 
     def _adopt(self, data: bytes) -> None:
-        """Make ``data`` the model: the model is rebuilt from it."""
+        """Принять ``data`` как текущую модель, пересобрав её из этих байтов."""
         model = _booster_of(data, self._names, self._threads)
         self._model, self._data = model, data
         self.best_iteration_ = int(model.tree_count_)
@@ -241,8 +241,8 @@ class CatDirection:
             raise RuntimeError(msg)
         return self._model, self._data
 
-    def predict_proba(self, X: npt.NDArray[np.float32]) -> npt.NDArray[np.float32]:  # noqa: N803  # sklearn convention
-        """Class probabilities ``(n, 3)`` float32; ``X`` must be finite float32 ``(n, F)``."""
+    def predict_proba(self, X: npt.NDArray[np.float32]) -> npt.NDArray[np.float32]:  # noqa: N803  # соглашение sklearn
+        """Вероятности классов ``(n, 3)`` float32; ``X`` — конечный float32 ``(n, F)``."""
         model, _ = self._fitted()
         x = check_features(X, len(self._names), name="X", error=ValueError)
         if x.shape[0] == 0:
@@ -251,15 +251,15 @@ class CatDirection:
         return np.ascontiguousarray(raw.reshape(-1, _N_CLASSES), dtype=np.float32)
 
     def to_bytes(self) -> bytes:
-        """The CatBoost ``cbm`` model of the best iteration."""
+        """Модель CatBoost в формате ``cbm`` на лучшей итерации."""
         return self._fitted()[1]
 
     def model_sha256(self) -> str:
-        """sha256 of the trees (not of ``to_bytes()``, whose GUID and time differ per training)."""
+        """sha256 деревьев (не ``to_bytes()``, где GUID и время меняются между прогонами)."""
         return _trees_sha256(self._fitted()[0])
 
     def params_summary(self) -> dict[str, JsonValue]:
-        """JSON-compatible description of the model for the manifest."""
+        """JSON-совместимое описание модели для манифеста."""
         summary: dict[str, JsonValue] = {
             "kind": "catboost",
             "n_features": len(self._names),
@@ -275,7 +275,7 @@ class CatDirection:
         return summary
 
     def save(self, path: Path) -> None:
-        """Write ``model.cat.cbm`` into the directory ``path`` (created if missing)."""
+        """Записать ``model.cat.cbm`` в директорию ``path`` (создаётся при необходимости)."""
         data = self.to_bytes()
         path.mkdir(parents=True, exist_ok=True)
         (path / CAT_MODEL_FILE).write_bytes(data)
@@ -288,7 +288,7 @@ class CatDirection:
         *,
         num_threads: int = 1,
     ) -> Self:
-        """Parse a CatBoost ``cbm`` model; ``feature_names`` (if given) must equal the model's."""
+        """Разобрать ``cbm``-модель CatBoost; ``feature_names`` (если заданы) должны совпадать."""
         if feature_names is None:
             probe = CatBoostClassifier(thread_count=1)
             try:
@@ -314,7 +314,7 @@ class CatDirection:
 
     @classmethod
     def load(cls, path: Path) -> Self:
-        """Read ``model.cat.cbm`` from the directory ``path``."""
+        """Прочитать ``model.cat.cbm`` из директории ``path``."""
         try:
             data = (path / CAT_MODEL_FILE).read_bytes()
         except OSError as exc:

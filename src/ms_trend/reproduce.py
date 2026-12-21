@@ -1,24 +1,23 @@
-"""``make reproduce-part1``: rebuild part 1 from raw minutes to a served model (architecture §13).
+"""``make reproduce-part1``: полная пересборка части 1 от сырых минуток до сервинга модели.
 
-Chain: dataset manifest -> verify against the customer's SHA-256 list (real data) -> audit ->
-clean -> universe (real data) -> labels -> features -> split freeze / ``--check`` -> train ->
-evaluate (val) -> activate -> infer on ``fixtures/windows/ready.json`` -> in-process e2e
-(``serve --source fixture``). Every step is a ``ms-trend`` command run in this process; each
-leaves its outputs untouched when run again on unchanged inputs (derived manifests ignore
-creation times, ``train`` reuses a version it would write twice). The first failing step stops the
-run with its message.
+Цепочка: dataset manifest -> сверка с SHA-256-списком заказчика (реальные данные) -> audit ->
+clean -> universe (реальные данные) -> labels -> features -> split freeze / ``--check`` -> train ->
+evaluate (val) -> activate -> infer на ``fixtures/windows/ready.json`` -> внутрипроцессный e2e
+(``serve --source fixture``). Каждый шаг — команда ``ms-trend`` в текущем процессе; повторный
+запуск на неизменных входах не меняет артефакты (производные манифесты игнорируют время создания,
+``train`` переиспользует уже существующую версию). Первая ошибка останавливает цепочку.
 
-* Real data (``--workdir .``, the default): outputs in the usual places. The split must already be
-  frozen and committed (``split freeze --check``); this command never freezes it.
-* Real data with another ``--workdir`` (clean-room, ``make docker-train``): every output goes under
-  the workdir; the committed ``manifests/`` are only read. The frozen split is copied in (never
-  over an existing file), and at the end the rebuilt manifests and model are compared with the
-  committed ones and ``manifests/reproduce-reference.json`` into ``<workdir>/reproduce-check.json``;
-  a difference fails the run after the file is written.
-* ``--fixtures``: copies ``fixtures/raw/sample_minutes.csv`` into the scratch ``--workdir``, freezes
-  the fixture split there, and also runs ``evaluate --final`` against a journal in the workdir.
-  A workdir left from other configs fails on its frozen split; ``make reproduce-part1 FIXTURES=1``
-  removes it first.
+* Реальные данные (``--workdir .``, по умолчанию): результаты пишутся в штатные каталоги. Сплит
+  должен быть уже заморожен и закоммичен (``split freeze --check``); команда сама его не морозит.
+* Реальные данные с отдельным ``--workdir`` (чистая сборка, ``make docker-train``): все результаты
+  пишутся внутрь ``workdir``; закоммиченные ``manifests/`` только читаются. Замороженный сплит
+  копируется туда (без перезаписи существующего файла), а в конце пересобранные манифесты и модель
+  сверяются с закоммиченными и ``manifests/reproduce-reference.json`` с записью отчёта в
+  ``<workdir>/reproduce-check.json``; расхождение завершает запуск с ошибкой после записи файла.
+* ``--fixtures``: копирует ``fixtures/raw/sample_minutes.csv`` во временный ``--workdir``,
+  замораживает там фикстурный сплит и дополнительно прогоняет ``evaluate --final`` с журналом в
+  ``workdir``. Каталог, оставшийся от других конфигов, упадёт на проверке замороженного сплита;
+  ``make reproduce-part1 FIXTURES=1`` предварительно его очищает.
 """
 
 from __future__ import annotations
@@ -57,8 +56,8 @@ DEFAULT_FIXTURE_WORKDIR: Final = Path("build/reproduce-part1")
 COMMITTED_MANIFESTS: Final = Path("manifests")
 REFERENCE_FILE: Final = "reproduce-reference.json"
 CHECK_FILE: Final = "reproduce-check.json"
-# fields that legitimately change on a rebuild: times, commit, upstream manifest digests (they hash
-# files that carry times) and the class shares added to the committed label definition by hand
+# поля, которые легитимно меняются при пересборке: метки времени, коммит, хеши вышестоящих
+# манифестов (они хешируют файлы со временем) и ручные доли классов в label-definition
 _VOLATILE_KEYS: Final = frozenset(
     {
         "created_at",
@@ -75,12 +74,12 @@ _EXPECTED_OK_RESULTS: Final = 3
 
 
 class StepFailedError(MarketScreenerError):
-    """A reproduce step exited non-zero."""
+    """Шаг воспроизведения завершился с ненулевым кодом возврата."""
 
 
 def run_cli(args: list[str]) -> tuple[int, str]:
-    """Run ``ms-trend <args>`` in this process; return ``(exit code, stdout)``."""
-    from ms_trend.cli import app  # noqa: PLC0415  # cli imports this module's package
+    """Выполнить ``ms-trend <args>`` в текущем процессе; вернуть ``(код выхода, stdout)``."""
+    from ms_trend.cli import app  # noqa: PLC0415  # cli импортирует пакет этого модуля
 
     buffer = io.StringIO()
     code = 0
@@ -111,7 +110,7 @@ def _environment(values: dict[str, str]) -> Iterator[None]:
 
 
 class _Runner:
-    """Runs and counts steps; stops at the first failure."""
+    """Запускает и считает шаги; останавливается на первой ошибке."""
 
     def __init__(self) -> None:
         self.count = 0
@@ -129,7 +128,7 @@ class _Runner:
 
 
 def seed_frozen_split(target: Path, committed: Path) -> None:
-    """Copy the committed frozen split to ``target`` unless a file is already there."""
+    """Скопировать закоммиченный замороженный сплит в ``target``, если его там ещё нет."""
     if target.exists():
         return
     if not committed.is_file():
@@ -161,13 +160,13 @@ def _field(document: object, name: str) -> object:
 def compare_with_committed(
     work: Path, version: str, names: list[tuple[str, bool]], committed: Path
 ) -> dict[str, Any]:
-    """Rebuilt manifests and model against the committed ones; ``"pass"`` holds the verdict.
+    """Сверить пересобранные манифесты и модель с закоммиченными; итог в ключе ``"pass"``.
 
-    ``names``: ``(path under manifests/, gating)``. A gating manifest must equal the committed
-    one with ``_VOLATILE_KEYS`` removed; the others are reported only (float outputs such as the
-    feature matrix may differ in the last bit across CPU architectures). The model is held
-    against ``reproduce-reference.json``: val macro-F1 within its tolerance gates, the model file
-    hash is reported (LightGBM float accumulation differs across architectures).
+    ``names`` — пары ``(путь внутри manifests/, gating)``. Обязательный (gating) манифест должен
+    совпасть с закоммиченным после удаления ``_VOLATILE_KEYS``; остальные только репортятся
+    (вещественные выходы вроде матрицы фич могут отличаться на последний бит на разных CPU). Модель
+    сверяется с ``reproduce-reference.json``: val macro-F1 в допуске влияет на итог, а хеш файла
+    модели только фиксируется (накопление float в LightGBM зависит от архитектуры).
     """
     items: list[dict[str, object]] = []
     for name, gating in names:
@@ -234,7 +233,7 @@ def _write_check(work: Path, report: dict[str, Any]) -> None:
 
 
 def run_reproduce_part1(*, raw_dir: Path, workdir: Path | None, fixtures: bool) -> int:  # noqa: PLR0915
-    """Run the chain; return the number of steps. See the module docstring."""
+    """Выполнить цепочку и вернуть число шагов. Подробности в докстринге модуля."""
     work = workdir if workdir is not None else (DEFAULT_FIXTURE_WORKDIR if fixtures else Path())
     if fixtures and work == Path():
         msg = "--fixtures needs a scratch --workdir, not the repository root"
@@ -258,7 +257,7 @@ def run_reproduce_part1(*, raw_dir: Path, workdir: Path | None, fixtures: bool) 
         raw = work / "raw"
         raw.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(FIXTURE_CSV, raw / FIXTURE_CSV.name)
-        (reports / "test-access-log.json").unlink(missing_ok=True)  # scratch journal: one entry
+        (reports / "test-access-log.json").unlink(missing_ok=True)  # временный журнал: одна запись
     if isolated:
         seed_frozen_split(split_manifest, COMMITTED_MANIFESTS / "split-manifest.json")
     universe_args = ["--no-universe"] if fixtures else ["--universe", str(universe)]

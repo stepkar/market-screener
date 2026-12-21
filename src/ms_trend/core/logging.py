@@ -1,4 +1,4 @@
-"""Logging setup."""
+"""Настройка логирования."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ _HANDLER_NAME = "ms_trend_stream"
 
 
 def configure_logging(level: str = "INFO") -> None:
-    """Configure the root logger; safe to call repeatedly."""
+    """Настроить корневой логгер; безопасно вызывать повторно."""
     root = logging.getLogger()
     root.setLevel(level.upper())
     for handler in root.handlers:

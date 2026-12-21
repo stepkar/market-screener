@@ -1,4 +1,4 @@
-"""MarketBars schema: the only table shape models and features may consume."""
+"""Схема MarketBars: единственная табличная форма, которую могут принимать фичи и модели."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ if TYPE_CHECKING:
     from collections.abc import Collection, Mapping
 
 MARKET_BARS_DTYPES: Final[Mapping[str, str]] = {
-    "timestamp": "datetime64[*, UTC]",  # any resolution (pandas infers it)
+    "timestamp": "datetime64[*, UTC]",  # любое разрешение (pandas выводит его сам)
     "symbol": "string",
     **dict.fromkeys(DS_COLUMNS, "float64"),
 }
@@ -59,12 +59,12 @@ def _check_dtypes(df: pd.DataFrame) -> None:
 
 
 def validate_market_bars(df: pd.DataFrame, *, allow_extra: Collection[str] = ()) -> pd.DataFrame:
-    """Validate the MarketBars contract and return ``df`` unchanged (no copy).
+    """Проверить контракт MarketBars и вернуть ``df`` без изменений (без копирования).
 
-    Any datetime resolution is accepted (pandas 3 infers it). Checks in order:
-    forbidden columns (``LeakageError``), duplicate columns, missing columns, unexpected columns,
-    dtypes, NaT / empty symbols, unique and sorted ``(symbol, timestamp)``.
-    Value consistency (OHLC) is not checked here.
+    Допускается любое разрешение datetime (pandas 3 выводит его сам). Порядок проверок:
+    запрещённые колонки (``LeakageError``), дубликаты колонок, недостающие колонки, лишние колонки,
+    типы данных, NaT / пустые тикеры, уникальность и сортировка по ``(symbol, timestamp)``.
+    Согласованность значений (OHLC) здесь не проверяется.
     """
     _check_columns(df, allow_extra)
     _check_dtypes(df)

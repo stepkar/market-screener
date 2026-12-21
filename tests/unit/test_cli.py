@@ -1,4 +1,4 @@
-"""Tests for the ms-trend CLI."""
+"""Тесты CLI ms-trend."""
 
 from __future__ import annotations
 

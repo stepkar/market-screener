@@ -1,26 +1,28 @@
-"""Online paper trading (F5b): the offline rules on windows that arrive from an API.
+"""Онлайн paper trading: оффлайн-правила на окнах, поступающих из API.
 
-Pure Python/numpy, no I/O, thread-safe. Two differences from the offline replay
-(``evaluation.paper_trade``), both forced by the delivery delay of minutes:
+Чистый Python/numpy, без I/O, потокобезопасный. От оффлайн-симуляции
+(``evaluation.paper_trade``) два отличия — оба продиктованы задержкой доставки в минуты:
 
-* **Entry timing.** A signal did not exist before its envelope was received, so it is held over
-  the first bar whose OPEN is at or after the receive time ``r`` (``ceil(r / 60 s)``), never over
-  ``t + 1``. Offline that bar is ``t + 1 + delay`` with ``delay`` = the observed delivery delay.
-* **Bookkeeping is incremental.** Prices come from the READY windows themselves: per symbol
-  ``ts -> (open, close)``; a later window overwrites the same ``ts`` (the API revises the last
-  candle, the latest revision wins; an older window never overwrites a newer revision). A bar is
-  *booked* exactly once, when it is settled: ``ts < last_ts - 60 s`` (the last candle of the
-  latest window may still change, and a return needs the next open). Booking adds the bar to
-  running totals (per symbol, per minute, trades, exposure) and drops it, so memory is bounded and
-  the PnL is cumulative over the whole run, with the right previous position for the entry cost.
-  A signal always exists before its entry bar opens, so a bar's position is final when booked.
+* **Момент входа.** Сигнал не существовал до получения его конверта, поэтому позиция
+  держится на первом баре, чей OPEN >= времени приёма ``r`` (``ceil(r / 60 s)``), а не
+  на ``t + 1``. В оффлайне это ``t + 1 + delay`` с фактическим ``delay`` доставки.
+* **Инкрементальный учёт.** Цены берутся из самих READY-окон: на символ хранится
+  ``ts -> (open, close)``; более позднее окно перезаписывает тот же ``ts`` (API уточняет
+  последнюю свечу, побеждает последняя ревизия; старое окно не перетирает новое). Бар
+  *фиксируется* ровно один раз, когда устаканился: ``ts < last_ts - 60 s`` (последняя
+  свеча свежего окна ещё может измениться, а для доходности нужен следующий open). При
+  фиксации бар добавляется к накопительным итогам (по символу, по минуте, сделки,
+  экспозиция) и удаляется, так что память ограничена, а PnL накапливается за весь прогон
+  с корректной прошлой позицией для комиссии входа. Сигнал всегда появляется до открытия
+  бара входа, поэтому при фиксации позиция на баре уже окончательная.
 
-Rules shared with the offline engine: one unit per symbol, ``BUY_HOLD +1 / SELL_HOLD -1 /
-NEUTRAL 0``, open-to-open bar returns (a bar without a contiguous next bar is closed at its
-close), cost per side on every position change (flat after a break), simple returns summed,
-equal-weight portfolio over the symbols that have a booked bar at a minute. A ``NO_SIGNAL`` or a
-missing signal is flat. Per-minute portfolio terms older than ``keep_ms`` are folded into
-scalars; a symbol that books a bar older than that after the fold is averaged on its own.
+Правила, общие с оффлайн-движком: один юнит на символ, ``BUY_HOLD +1 / SELL_HOLD -1 /
+NEUTRAL 0``, доходности open-to-open (бар без смежного следующего закрывается по своему
+close), комиссия за сторону на каждую смену позиции (после разрыва позиция плоская),
+простое суммирование доходностей, равновесный портфель по символам с зафиксированным
+баром в данную минуту. ``NO_SIGNAL`` или отсутствие сигнала — вне рынка. Поминутные
+портфельные агрегаты старше ``keep_ms`` сворачиваются в скаляры; если символ фиксирует
+бар старше порога уже после свёртки, он усредняется сам по себе.
 """
 
 # ruff: noqa: RUF001
@@ -59,13 +61,13 @@ __all__ = [
 
 
 def default_cost_bps() -> float:
-    """Total cost per side of the offline main rows (fee plus slippage of the frozen config)."""
+    """Суммарные издержки за сторону из оффлайн-конфига (комиссия + проскальзывание)."""
     fields = PaperTradeConfig.model_fields
     return float(fields["fee_bps"].default) + float(fields["slippage_bps"].default)
 
 
 def entry_bar(receive_ts_ms: int) -> int:
-    """Open time of the first bar whose open is at or after ``receive_ts_ms``."""
+    """Время открытия первого бара с OPEN >= ``receive_ts_ms``."""
     return -(-receive_ts_ms // BAR_MS) * BAR_MS
 
 
@@ -75,20 +77,20 @@ def _r(x: float, digits: int = 3) -> float:
 
 @dataclass(slots=True)
 class _Book:
-    """One symbol: unbooked bars, the booked tail (context of the next bar) and running totals."""
+    """Состояние одного символа: незафиксированные бары, хвост контекста и итоги."""
 
-    bars: dict[int, tuple[float, float, int]]  # ts -> (open, close, window end of the revision)
+    bars: dict[int, tuple[float, float, int]]  # ts -> (open, close, конец окна ревизии)
     booked_ts: int | None = None
     prev_pos: int = 0
     prev_ts: int | None = None
-    net: float = 0.0  # fraction, summed
+    net: float = 0.0  # доля, накопленная сумма
     trades: int = 0
     settled: int = 0
     exposed: int = 0
 
 
 class OnlinePaperTrader:
-    """Prices and signals of a live run; :meth:`report` is the paper trading state."""
+    """Цены и сигналы живого прогона; :meth:`report` отдаёт текущее состояние paper trading."""
 
     def __init__(
         self,
@@ -107,10 +109,10 @@ class OnlinePaperTrader:
         self._source = source
         self._lock = threading.Lock()
         self._books: dict[str, _Book] = {}
-        # symbol -> entry bar -> (window end of the signal, signal); the newest window wins
+        # symbol -> бар входа -> (конец окна сигнала, сигнал); побеждает более новое окно
         self._signals: dict[str, dict[int, tuple[int, int]]] = {}
         self._seen: dict[str, set[int]] = {}
-        # minute -> [net, gross, cost, symbols]; older minutes are folded into _fold
+        # минута -> [net, gross, cost, число символов]; старые минуты сворачиваются в _fold
         self._minute: dict[int, list[float]] = {}
         self._fold = [0.0, 0.0, 0.0]
         self._bars_seen = 0
@@ -119,7 +121,7 @@ class OnlinePaperTrader:
 
     @property
     def symbols(self) -> int:
-        """Symbols that have at least one price bar."""
+        """Число символов хотя бы с одним баром цен."""
         with self._lock:
             return len(self._books)
 
@@ -130,12 +132,11 @@ class OnlinePaperTrader:
         opens: npt.ArrayLike,
         closes: npt.ArrayLike,
     ) -> bool:
-        """Store the bars of a window (``window_end_ts`` = OPEN of its last bar), book settled ones.
+        """Сохранить бары окна (``window_end_ts`` = OPEN последнего бара) и зафиксировать готовые.
 
-        A bar already booked is not touched, and a bar stored from a window that ends later is
-        not overwritten by this (older) window. Returns ``False`` (nothing stored) for a
-        non-finite or non-positive price, a shape mismatch, or a new symbol beyond
-        :data:`MAX_SYMBOLS`.
+        Уже зафиксированный бар не трогается, а бар из более позднего окна не перетирается
+        этим (более старым) окном. Возвращает ``False`` (ничего не сохранено) при неконечной
+        или неположительной цене, несовпадении форм или превышении лимита :data:`MAX_SYMBOLS`.
         """
         o = np.asarray(opens, dtype=np.float64)
         c = np.asarray(closes, dtype=np.float64)
@@ -173,15 +174,15 @@ class OnlinePaperTrader:
         *,
         terminal: bool = True,
     ) -> bool:
-        """Register the signal of a window received at ``receive_ts_ms`` (``0`` = flat).
+        """Зарегистрировать сигнал окна, полученный в ``receive_ts_ms`` (``0`` = вне рынка).
 
-        Only a terminal outcome (OK, NO_SIGNAL, DUPLICATE) counts: ``terminal=False`` (a
-        transient failure such as UNCLOSED_BAR or MODEL_*) registers nothing and does not mark
-        the window, so a later OK of the same window still gets its entry. The first terminal
-        receipt of a window counts (a re-delivery does not move the entry). When two windows map
-        to the same entry bar, the one with the later ``window_end_ts`` wins. Returns ``False``
-        for a transient or repeated window, a late signal (its entry bar is already booked), or
-        a symbol beyond :data:`MAX_SYMBOLS`.
+        Учитывается только терминальный исход (OK, NO_SIGNAL, DUPLICATE): ``terminal=False``
+        (временный сбой вроде UNCLOSED_BAR или MODEL_*) ничего не записывает и не помечает
+        окно, так что последующий OK того же окна получит свой вход. Засчитывается первый
+        терминальный приём окна (повторная доставка не двигает вход). Если два окна попадают
+        на один бар входа, побеждает более поздний ``window_end_ts``. Возвращает ``False``
+        для временного/повторного окна, запоздавшего сигнала (бар входа уже зафиксирован)
+        или символа сверх :data:`MAX_SYMBOLS`.
         """
         if signal not in (-1, 0, 1):
             msg = "signal must be -1, 0 or 1"
@@ -212,9 +213,9 @@ class OnlinePaperTrader:
         return True
 
     def report(self, now_ms: int) -> dict[str, Any]:
-        """JSON-ready state: portfolio and per-symbol PnL (bps), trades, current positions.
+        """JSON-готовое состояние: портфельный и посимвольный PnL (bps), сделки, позиции.
 
-        The state is copied under the lock and the arrays are built outside of it.
+        Снимок состояния копируется под локом, а массивы собираются уже вне лока.
         """
         now_bar = now_ms // BAR_MS * BAR_MS
         with self._lock:
@@ -227,7 +228,7 @@ class OnlinePaperTrader:
                 for symbol, slots in sorted(self._signals.items())
                 if now_bar in slots and slots[now_bar][1] != 0
             }
-            # entry slots not booked yet (a booked bar drops its slot)
+            # слоты входа, ещё не зафиксированные (при фиксации бара слот удаляется)
             signals = sum(len(slots) for slots in self._signals.values())
         if isinstance(state, dict):
             core = state
@@ -247,10 +248,10 @@ class OnlinePaperTrader:
             "positions": positions,
         }
 
-    # --- internals --------------------------------------------------------------------------
+    # --- внутренние методы ------------------------------------------------------------------
 
     def _settle(self, symbol: str, book: _Book) -> None:
-        """Book every settled bar of ``book`` in time order (caller holds the lock)."""
+        """Зафиксировать все готовые бары из ``book`` по порядку времени (под локом)."""
         if not book.bars:
             return
         limit = max(book.bars) - BAR_MS

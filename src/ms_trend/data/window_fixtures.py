@@ -1,15 +1,15 @@
-"""Deterministic DS window fixtures and JSONL replays (architecture 11.2-11.4).
+"""Детерминированные фикстуры окон DS и JSONL-реплеи.
 
-Clean windows are runs of consecutive minutes of one symbol: strict 60_000 ms steps,
-and no minute covered by ``defects.json``. A catalog entry covers its ``timestamp_ms``;
-``stale_run`` covers ``length`` minutes and ``gap`` covers ``missing_minutes`` (those
-minutes are already absent). Misaligned extra rows are skipped and do not split a run
-whose on-grid neighbors are still 60_000 ms apart.
+Чистые окна — серии подряд идущих минут одного инструмента: строго шаг 60_000 мс и ни одной
+минуты, попавшей в ``defects.json``. Запись каталога покрывает свой ``timestamp_ms``;
+``stale_run`` покрывает ``length`` минут, а ``gap`` — ``missing_minutes`` (эти минуты уже
+отсутствуют). Внешаговые дополнительные строки пропускаются и не разрывают серию, если соседи
+на минутной сетке по-прежнему отстоят на 60_000 мс.
 
-Timestamps are the CSV timestamps (never rewritten). The shared clock is
-``NOW_MS = ready.windowEndTimestamp + 60_000``. ``ready`` is the earliest BTCUSDT
-clean 64-minute window with end ``E`` such that a clean BTCUSDT window ends at
-``NOW - 10 min`` and at least two clean ETHUSDT windows end within 120 s of ``NOW``.
+Таймстемпы берутся из CSV без перезаписи. Общее время —
+``NOW_MS = ready.windowEndTimestamp + 60_000``. ``ready`` — самое раннее чистое 64-минутное окно
+BTCUSDT с концом ``E``, такое что чистое окно BTCUSDT заканчивается в ``NOW - 10 min``, а у
+ETHUSDT есть минимум два чистых окна, заканчивающихся в пределах 120 с от ``NOW``.
 """
 
 from __future__ import annotations
@@ -67,7 +67,7 @@ _NOTE_DUPLICATE_LEAD: Final = (
     "`duplicate_a` then `duplicate_b`, same task `direction_state` and the same model: "
     "duplicate_b returns the stored result and is not republished."
 )
-# Literal architecture §11.3 / §11.4 wording (Cyrillic is intentional).
+# Дословные формулировки спецификации (кириллица намеренная).
 _NOTE_DUPLICATE_113: Final = (
     "ключ идемпотентности уже обработан: возвращаем сохранённый результат, повторно не публикуем"
 )
@@ -92,12 +92,12 @@ class _Window:
 
     @property
     def start_ms(self) -> int:
-        """Timestamp of the oldest minute."""
+        """Таймстемп самой старой минуты."""
         return self.rows[0].timestamp_ms
 
     @property
     def end_ms(self) -> int:
-        """Timestamp of the newest minute."""
+        """Таймстемп самой новой минуты."""
         return self.rows[-1].timestamp_ms
 
 
@@ -113,7 +113,7 @@ class _Item:
     features: tuple[tuple[float, ...], ...]
 
     def to_dict(self) -> dict[str, object]:
-        """§11.2 item object, alias field order."""
+        """Объект item в порядке алиасов полей контракта."""
         return {
             "symbol": self.symbol,
             "state": self.state,
@@ -154,9 +154,9 @@ class _Anchor:
 
 
 def generate_window_fixtures(raw_csv: Path, out_dir: Path) -> None:
-    """Write ``windows/`` and ``streams/`` under ``out_dir``.
+    """Записать ``windows/`` и ``streams/`` в ``out_dir``.
 
-    ``defects.json`` is read from the same directory as ``raw_csv``.
+    ``defects.json`` читается из того же каталога, где лежит ``raw_csv``.
     """
     minutes = _load_minutes(raw_csv)
     covered = _covered_timestamps(raw_csv.with_name("defects.json"))
@@ -240,7 +240,7 @@ def _select_anchor(btc: list[_Window], eth: list[_Window]) -> _Anchor:
     for ready in btc:
         now_ms = ready.end_ms + MINUTE_MS
         stale = btc_by_end.get(now_ms - _STALE_LAG_MS)
-        unclosed = btc_by_end.get(now_ms)  # opens at NOW, closes at NOW + 1 min
+        unclosed = btc_by_end.get(now_ms)  # открывается в NOW, закрывается в NOW + 1 мин
         eth_ends = sorted(end for end in eth_by_end if _is_fresh_closed(now_ms, end))
         dup_ends = sorted(
             end for end in btc_by_end if end != ready.end_ms and _is_fresh_closed(now_ms, end)
@@ -265,7 +265,7 @@ def _select_anchor(btc: list[_Window], eth: list[_Window]) -> _Anchor:
 
 
 def _is_fresh_closed(now_ms: int, end_ms: int) -> bool:
-    """Last bar closed (``now >= end + 1 min``) and not stale (``now - end <= max staleness``)."""
+    """Последний бар закрыт (``now >= end + 1 мин``) и не устарел (``now - end <= max``)."""
     return MINUTE_MS <= now_ms - end_ms <= _MAX_STALENESS_MS
 
 
@@ -326,7 +326,7 @@ def _with_value(item: _Item, value: float) -> _Item:
 
 
 def _break_high(item: _Item) -> _Item:
-    """Lower the first high so it is strictly below ``max(open, close)``."""
+    """Опустить первый high строго ниже ``max(open, close)``."""
     rows = [list(row) for row in item.features]
     row = rows[0]
     open_at = DS_COLUMNS.index("open")
@@ -423,7 +423,7 @@ def _specs(anchor: _Anchor) -> tuple[_Spec, ...]:
 
 
 def _payload(spec: _Spec) -> dict[str, object]:
-    """Envelope dict. NaN/Inf skip the model: it rejects them before NON_FINITE exists."""
+    """Словарь конверта. NaN/Inf обходят модель: она отклоняет их раньше проверки NON_FINITE."""
     body: dict[str, object] = {
         "contractVersion": _CONTRACT_VERSION,
         "timeframe": Timeframe.M1.value,

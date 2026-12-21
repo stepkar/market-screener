@@ -1,10 +1,10 @@
-"""Run log: ``runs/<run_id>/`` holds what one ``train`` / ``evaluate`` run did (architecture §13).
+"""Журнал запусков: ``runs/<run_id>/`` хранит всё, что сделал прогон ``train`` / ``evaluate``.
 
-A run directory has ``run.json`` (kind, time, git sha, environment, config hashes, inputs, outputs,
-a metrics summary) and the files the run produced for it (``evaluation.json``, ``evaluation.md``).
-Reports refer to the ``run_id``. The directory is written under a temporary name and renamed, so
-a failed run leaves no half-written ``runs/<run_id>/``; callers write it only at the very end of a
-successful run.
+Каталог запуска содержит ``run.json`` (тип, время, git sha, окружение, хеши конфигов, входы,
+выходы, сводку метрик) и файлы, созданные прогоном (``evaluation.json``, ``evaluation.md``).
+Отчёты ссылаются на ``run_id``. Запись идёт через временный каталог с атомарным переименованием,
+поэтому упавший запуск не оставляет недописанный ``runs/<run_id>/``; вызывающий код пишет журнал
+только в самом конце успешного прогона.
 """
 
 from __future__ import annotations
@@ -32,12 +32,12 @@ _TMP_PREFIX: Final = ".tmp-"
 
 
 def canonical_text(document: object) -> str:
-    """Canonical JSON text (sorted keys, 2-space indent, trailing newline)."""
+    """Канонический JSON (сортировка ключей, отступ 2 пробела, перевод строки в конце)."""
     return json.dumps(document, sort_keys=True, indent=2, ensure_ascii=False) + "\n"
 
 
 def make_run_id(kind: str, document: Mapping[str, Any], moment: dt.datetime) -> str:
-    """``<kind>-<yyyymmddThhmmssZ>-<hash8>``; the hash is that of the run document."""
+    """``<kind>-<yyyymmddThhmmssZ>-<hash8>``, где хеш считается от документа запуска."""
     digest = hashlib.sha256(canonical_text(dict(document)).encode("utf-8")).hexdigest()
     return f"{kind}-{moment.astimezone(dt.UTC):%Y%m%dT%H%M%SZ}-{digest[:_ID_HASH]}"
 
@@ -50,12 +50,12 @@ def write_run(
     files: Mapping[str, str] | Callable[[str], Mapping[str, str]] | None = None,
     now: dt.datetime | None = None,
 ) -> tuple[str, Path]:
-    """Write ``runs_dir/<run_id>/`` with ``run.json`` and ``files``; return ``(run_id, path)``.
+    """Записать ``runs_dir/<run_id>/`` с ``run.json`` и ``files``; вернуть ``(run_id, path)``.
 
-    ``files`` may be a function of the final run id (reports quote it). ``document`` holds the
-    run's own facts (config hashes, inputs, outputs, metrics); the run id, kind, time, code
-    version and environment are added here. A directory that exists already (same second, same
-    document) gets a numeric suffix: run directories are never overwritten.
+    ``files`` может быть функцией от итогового ``run_id`` (он указывается внутри отчётов).
+    ``document`` содержит факты самого запуска (хеши конфигов, входы, выходы, метрики); ``run_id``,
+    тип, время, версия кода и окружение добавляются здесь. Если каталог уже существует (та же
+    секунда и тот же документ), добавляется числовой суффикс — существующие запуски не затираются.
     """
     moment = now if now is not None else dt.datetime.now(dt.UTC)
     if moment.tzinfo is None:
@@ -95,7 +95,7 @@ def write_run(
 
 
 def read_run(path: Path) -> dict[str, Any]:
-    """``run.json`` of a run directory."""
+    """Прочитать ``run.json`` из каталога запуска."""
     try:
         data = json.loads((path / RUN_FILE).read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:

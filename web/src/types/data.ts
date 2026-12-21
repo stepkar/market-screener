@@ -372,7 +372,7 @@ export interface RxReceivedResponse {
   }[];
 }
 
-// ---- W1: paper trading (web/public/data/paper.json, copied from reports/paper-trading.json) ----
+// ---- Эмуляция торгов (web/public/data/paper.json, копия reports/paper-trading.json) ----
 
 export interface PaperMetrics {
   cost_bps: number;
@@ -403,7 +403,7 @@ export interface PaperPaired {
   total_diff_bps: number | null;
 }
 
-/** delay -> strategy -> cost -> value */
+/** задержка -> стратегия -> издержки -> значение */
 export type PaperByDelay<T> = Record<string, Record<string, Record<string, T>>>;
 
 export interface PaperPart {
@@ -434,7 +434,7 @@ export interface PaperData {
   parts: Record<"val" | "test", PaperPart>;
 }
 
-// ---- W2: live worker status (/live/status, /live/recent, /live/paper) ----
+// ---- Статус онлайн-воркера (/live/status, /live/recent, /live/paper) ----
 
 export interface LiveAgeStats {
   n: number;
@@ -508,7 +508,7 @@ export interface LiveBundle {
   status: LiveStatus | null;
   recent: LiveRecentItem[];
   paper: LivePaper | null;
-  /** false until the first /live fetch round has finished */
+  /** false до завершения первого цикла запросов /live */
   loaded: boolean;
   checkedAt: string | null;
 }

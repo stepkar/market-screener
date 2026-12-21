@@ -1,1 +1,1 @@
-"""Window sources, history, and result publishers."""
+"""Источники окон, запись истории и публикаторы результатов."""

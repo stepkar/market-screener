@@ -1,9 +1,9 @@
-"""Inference on a window file: ``ms-trend infer --window fixtures/windows/ready.json``.
+"""Инференс на одном файле окна: ``ms-trend infer --window fixtures/windows/ready.json``.
 
-Runs the same ``Pipeline`` the service runs (validator, idempotency, features, model head,
-result contract) over one DS envelope and returns the ``ms-result.v1`` of every item, in item
-order. Nothing is published; the state store lives in memory unless a path is given, so repeating
-the command gives the same answer instead of ``DUPLICATE``.
+Прогоняет один DS-конверт через тот же ``Pipeline``, что работает в сервисе (валидатор,
+идемпотентность, фичи, голова модели, контракт результата), и возвращает ``ms-result.v1`` для
+каждого элемента в исходном порядке. Публикация не выполняется; хранилище состояния держится в
+памяти, если путь не задан явно, поэтому повторный запуск даёт тот же ответ вместо ``DUPLICATE``.
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class InferRequest:
-    """One envelope, the artifacts to serve it with and the clock to judge staleness by."""
+    """Один конверт, каталог артефактов для инференса и часы для проверки свежести."""
 
     window: Path
     artifacts_dir: Path
@@ -49,10 +49,10 @@ def _symbols_of(document: object) -> tuple[str, ...]:
 
 
 def run_infer(request: InferRequest) -> list[MsResult]:
-    """``ms-result.v1`` of every item of the envelope in ``request.window``.
+    """Вернуть ``ms-result.v1`` для каждого элемента конверта из ``request.window``.
 
-    ``DataValidationError`` when the file is unreadable or the pipeline gives no result for the
-    envelope (envelope-level rejection); item-level problems are ``NO_SIGNAL`` results.
+    Бросает ``DataValidationError``, если файл не читается или пайплайн отклонил весь конверт;
+    ошибки на уровне отдельных элементов возвращаются как результаты ``NO_SIGNAL``.
     """
     try:
         raw = request.window.read_text(encoding="utf-8")

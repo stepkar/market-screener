@@ -1,4 +1,4 @@
-"""Label sensitivity: train-only cut, determinism, UTC-day stability, report."""
+"""Чувствительность разметки: срез только по train, детерминизм, стабильность по дням, отчёт."""
 
 from __future__ import annotations
 
@@ -21,9 +21,9 @@ from ms_trend.research.label_sensitivity import (
 if TYPE_CHECKING:
     from pathlib import Path
 
-DAY0 = 20_000  # a UTC day number
+DAY0 = 20_000  # номер дня UTC
 T0 = DAY0 * DAY_MS
-END = T0 + 4 * DAY_MS  # train = days 0..3; day 2 has no data (like 16.10); days 4, 5 are the future
+END = T0 + 4 * DAY_MS  # train = дни 0..3; в дне 2 нет данных; дни 4 и 5 — будущее
 PRESENT_DAYS = (0, 1, 3, 4, 5)
 GRID = SensitivityGrid(horizons=(3, 5), ks=(0.3,), rhos=(0.6,), min_durations=(2, 3))
 BASE = DirectionStateLabelerConfig(kind="direction_state", vol_window=10, delta_min_bps=1.0)
@@ -60,7 +60,7 @@ def test_deterministic_and_days_skip_the_gap() -> None:
     second = run_grid(clean, BASE, GRID, train_end_ms=END)
     pd.testing.assert_frame_equal(first, second)
     assert len(first) == 4
-    assert (first["days_used"] == 3).all()  # day 2 (no data) is skipped, not a zero day
+    assert (first["days_used"] == 3).all()  # пустой день 2 пропускается, а не идёт как нулевой
     assert first["day_min_side"].gt(0).all()
     assert (first[["sell", "neutral", "buy"]].sum(axis=1).round(4) == 1.0).all()
 
@@ -82,7 +82,7 @@ def test_horizon_availability_cuts_the_tail() -> None:
     clean = make_clean(3, 1.0)
     table = run_grid(clean, BASE, SensitivityGrid((3,), (0.3,), (0.6,), (2,)), train_end_ms=END)
     n_rows = int(table["rows"].iloc[0])
-    # only train rows enter; the last H+m-1 = 4 bars per symbol are purged (label not yet known)
+    # входят только строки train; последние H+m-1 = 4 бара по тикеру убраны (метка не готова)
     assert n_rows == 3 * (3 * 1440 - 4)
     assert table["defined"].iloc[0] < n_rows
 

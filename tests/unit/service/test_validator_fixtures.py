@@ -1,4 +1,4 @@
-"""Validator vs. fixtures/windows/EXPECTED.md (the table is parsed, not hardcoded)."""
+"""Сверка валидатора с fixtures/windows/EXPECTED.md (таблица парсится, не хардкодится)."""
 
 from __future__ import annotations
 
@@ -70,7 +70,7 @@ def run(
 
 
 def _verdict(fixture: str, item: int, seen: set[WindowKey]) -> WindowVerdict:
-    if fixture == "duplicate_b":  # needs duplicate_a processed first
+    if fixture == "duplicate_b":  # требует предварительной обработки duplicate_a
         run(
             make_validator(seen=seen),
             (FIXTURES / "windows" / "duplicate_a.json").read_bytes(),

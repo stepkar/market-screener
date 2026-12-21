@@ -33,7 +33,7 @@ optuna.db
 .ipynb_checkpoints/
 *.ipynb_checkpoints
 
-# local, not part of the project
+# локальные файлы, не относятся к проекту
 /ablation.log
 *.code-workspace
 /reports/dev/

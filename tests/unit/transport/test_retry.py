@@ -1,4 +1,4 @@
-"""Retry policy: backoff envelope, budget, Retry-After, classification."""
+"""Политика ретраев: backoff, бюджет времени, Retry-After и классификация статусов."""
 
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ class FakeTime:
 
 
 class Flaky:
-    """Fails with the given errors in order, then returns ``"ok"``."""
+    """Падает с заданными ошибками по очереди, затем возвращает ``"ok"``."""
 
     def __init__(self, *errors: Exception) -> None:
         self.errors = list(errors)
@@ -53,7 +53,7 @@ def test_two_failures_then_success_within_backoff_envelope() -> None:
     policy = RetryPolicy(base_delay_s=0.5, max_delay_s=8.0)
     assert run(fn, policy, clock, rand=0.0) == "ok"
     assert fn.calls == 3
-    assert clock.sleeps == [0.5, 1.0]  # rand=0 -> no jitter reduction
+    assert clock.sleeps == [0.5, 1.0]  # rand=0 — без уменьшения джиттером
 
 
 def test_full_jitter_scales_delay() -> None:

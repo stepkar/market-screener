@@ -1,4 +1,4 @@
-"""Shared fixtures: real ``MsResult`` objects and a settings factory for the transport tests."""
+"""Общие фикстуры: реальные ``MsResult`` и фабрика настроек для тестов транспорта."""
 
 from __future__ import annotations
 
@@ -56,7 +56,7 @@ def make_settings(tmp_path: Path, artifacts: Path) -> Callable[..., ServiceSetti
 def replay(
     make_settings: Callable[..., ServiceSettings],
 ) -> Callable[[str], tuple[Pipeline, FixtureSource, StateStore]]:
-    """``replay("contour.jsonl") -> (pipeline, source, store)`` over a ReplayClock."""
+    """``replay("contour.jsonl") -> (pipeline, source, store)`` поверх ReplayClock."""
 
     def build(name: str) -> tuple[Pipeline, FixtureSource, StateStore]:
         settings = make_settings()
@@ -77,7 +77,7 @@ def replay(
 
 @pytest.fixture
 def as_no_signal() -> Callable[[MsResult, str], MsResult]:
-    """``as_no_signal(ok_result, "MODEL_ERROR")``: same window and processing_id, NO_SIGNAL."""
+    """``as_no_signal(ok_result, "MODEL_ERROR")``: то же окно и processing_id, но NO_SIGNAL."""
 
     def convert(result: MsResult, reason: str) -> MsResult:
         data = result.model_dump(mode="json")
@@ -91,7 +91,7 @@ def as_no_signal() -> Callable[[MsResult, str], MsResult]:
 def results(
     replay: Callable[[str], tuple[Pipeline, FixtureSource, StateStore]],
 ) -> list[MsResult]:
-    """The ten OK results of ``ready_sequence.jsonl`` (distinct processing ids)."""
+    """Десять OK-результатов из ``ready_sequence.jsonl`` с разными processing_id."""
     pipeline, source, _ = replay("ready_sequence.jsonl")
     out: list[MsResult] = []
     for line in source.read():
@@ -102,14 +102,14 @@ def results(
     return out
 
 
-# --- API client fakes ---------------------------------------------------------------------
+# --- Заглушки API-клиента -----------------------------------------------------------------
 
-WINDOW_END_MS = 1_767_230_520_000  # windowEnd of fixtures/windows/ready.json
+WINDOW_END_MS = 1_767_230_520_000  # windowEnd из fixtures/windows/ready.json
 BAR_MS = 60_000
 
 
 def api_envelope(end_ms: int = WINDOW_END_MS, symbols: tuple[str, ...] = ("BTCUSDT",)) -> str:
-    """Envelope of ``ready.json`` re-stamped so every window ends at ``end_ms`` (bar open)."""
+    """Конверт ``ready.json`` с пересчитанным концом каждого окна на ``end_ms`` (open бара)."""
     base = json.loads((ROOT / "fixtures" / "windows" / "ready.json").read_text("utf-8"))
     template = base["items"][0]
     items = []
@@ -126,10 +126,9 @@ def api_envelope(end_ms: int = WINDOW_END_MS, symbols: tuple[str, ...] = ("BTCUS
 
 
 class FakeApi:
-    """``httpx.MockTransport`` handler: pops scripted answers, then serves ``default``.
+    """Обработчик для ``httpx.MockTransport``: отдаёт сценарий, затем ``default``.
 
-    A scripted entry is an ``httpx.Response``, an exception to raise, or a callable
-    ``request -> Response``.
+    Элемент сценария — ``httpx.Response``, исключение или функция ``request -> Response``.
     """
 
     def __init__(self, default: str | None = None) -> None:

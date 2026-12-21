@@ -1,4 +1,4 @@
-"""Run log: unique directories, atomic writes, no half-written run."""
+"""Журнал запусков: уникальные каталоги, атомарная запись, отсутствие битых запусков."""
 
 from __future__ import annotations
 

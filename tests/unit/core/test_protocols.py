@@ -1,4 +1,4 @@
-"""Tests for core.protocols."""
+"""Тесты для core.protocols."""
 
 from __future__ import annotations
 
@@ -157,7 +157,7 @@ class Empty:
 
 
 class MissingMethod:
-    """Has everything a Model needs except ``save``."""
+    """Реализует всё требуемое для Model, кроме ``save``."""
 
     task = Task.DIRECTION_STATE
     classes_ = (0, 1)

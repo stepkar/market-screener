@@ -1,12 +1,12 @@
-"""Independent re-count of the raw data against ``audit.json`` (S1.3).
+"""Независимый пересчёт сырых данных для сверки с ``audit.json``.
 
-Pure pandas/numpy; does NOT import ``ms_trend`` (the point is an independent implementation).
-Reads the raw CSV files only; nothing is written.
+Чистый pandas/numpy, без импорта ``ms_trend`` (смысл именно в независимой реализации).
+Только читает сырые CSV-файлы, ничего не записывает.
 
     python notebooks/audit_crosscheck.py --raw-dir <raw dir> --audit-json data/interim/audit.json \
         --universe manifests/universe-v1.json --brief-ref
 
-Prints a table ``metric | audit.json | independent | delta`` and exits 1 on any mismatch.
+Выводит таблицу ``metric | audit.json | independent | delta`` и возвращает код 1 при расхождении.
 """
 
 from __future__ import annotations
@@ -44,7 +44,7 @@ GAP_BINS = {
 }
 FLAT_CLOSE_SYMBOL_SHARE = 0.5
 
-# Reference numbers: temp/BRIEF.md section 2 (an earlier independent pass of 9 Dec).
+# Эталонные числа из более раннего независимого прохода от 9 декабря.
 BRIEF_REF: dict[str, Any] = {
     "rows": 8_184_077,
     "files": 5698,
@@ -81,7 +81,7 @@ Value = int | float | str | None
 
 @dataclass
 class Metric:
-    """One table row; ``audit`` is None when audit.json has no counterpart."""
+    """Одна строка таблицы; ``audit`` равен None, если в audit.json нет соответствующего поля."""
 
     name: str
     audit: Value
@@ -89,11 +89,11 @@ class Metric:
     reference: Value = None
 
 
-# ------------------------------------------------------------------ loading
+# ------------------------------------------------------------------ загрузка
 
 
 def load_frame(raw_dir: Path) -> tuple[pd.DataFrame, int]:
-    """Concatenate all CSV files under ``raw_dir`` (read-only); returns frame and file count."""
+    """Объединяет все CSV из ``raw_dir`` (только чтение); возвращает DataFrame и число файлов."""
     paths = sorted(p for p in raw_dir.rglob("*.csv") if p.is_file())
     parts = [pd.read_csv(p, dtype={"symbol": str}) for p in paths]
     frame = pd.concat(parts, ignore_index=True) if parts else pd.DataFrame()
@@ -109,11 +109,11 @@ def _day(day_index: int) -> str:
     return (dt.date(1970, 1, 1) + dt.timedelta(days=int(day_index))).isoformat()
 
 
-# ------------------------------------------------------------------ independent counts
+# ------------------------------------------------------------------ независимый подсчёт
 
 
 def independent(frame: pd.DataFrame, n_files: int) -> dict[str, Any]:  # noqa: PLR0915
-    """Recompute the headline numbers from raw rows with plain pandas."""
+    """Пересчитывает основные метрики по сырым строкам на чистом pandas."""
     out: dict[str, Any] = {"files": n_files, "rows": len(frame)}
     df = pd.DataFrame(
         {
@@ -130,7 +130,7 @@ def independent(frame: pd.DataFrame, n_files: int) -> dict[str, Any]:  # noqa: P
     out["signal_neg"] = int((df["signal_barrier"] == -1).sum())
     out["rd_nan"] = int(df["rd_value"].isna().sum())
 
-    # period and days
+    # период и дни
     out["first_ts"] = int(df["ts"].min())
     out["last_ts"] = int(df["ts"].max())
     df["day"] = df["ts"] // DAY_MS
@@ -147,10 +147,10 @@ def independent(frame: pd.DataFrame, n_files: int) -> dict[str, Any]:  # noqa: P
     out["symbols_last_day"] = int(per_day.loc[max(days)])
     out["symbol_days"] = int(df[["sym", "day"]].drop_duplicates().shape[0])
 
-    # misaligned
+    # невыровненные метки времени
     out["misaligned"] = int((df["ts"] % MINUTE_MS != 0).sum())
 
-    # duplicates (signal_barrier is ignored when comparing copies)
+    # дубликаты (при сравнении копий signal_barrier игнорируется)
     keys = ["sym", "ts"]
     size = df.groupby(keys).size().rename("n")
     distinct = df.drop_duplicates([*keys, *VALUE_COLUMNS]).groupby(keys).size().rename("u")
@@ -160,7 +160,7 @@ def independent(frame: pd.DataFrame, n_files: int) -> dict[str, Any]:  # noqa: P
     full = both[both["u"] == 1]
     out["dup_rows"] = int((full["n"] - 1).sum() + conflicting["n"].sum())
 
-    # OHLC on raw rows with a timestamp
+    # проверки OHLC по сырым строкам с валидной меткой времени
     o, h, low, c, vol = (df[k] for k in ("open", "high", "low", "close", "volume"))
     price_nan = df[PRICES].isna().any(axis=1)
     finite = ~price_nan & np.isfinite(df[PRICES]).all(axis=1)
@@ -172,7 +172,7 @@ def independent(frame: pd.DataFrame, n_files: int) -> dict[str, Any]:  # noqa: P
     out["price_non_positive"] = int(non_positive.sum())
     out["ohlc_rows"] = int((violation & finite).sum())
 
-    # grid: aligned, de-duplicated, sorted by (symbol, ts)
+    # сетка: выровненные, без дубликатов, отсортированы по (symbol, ts)
     grid = df[df["ts"] % MINUTE_MS == 0].drop_duplicates(keys).sort_values(keys)
     out["grid_rows"] = len(grid)
     same = (grid["sym"] == grid["sym"].shift()).to_numpy()
@@ -187,7 +187,7 @@ def independent(frame: pd.DataFrame, n_files: int) -> dict[str, Any]:  # noqa: P
     day_16 = (_first_of(out["first_ts"], 16)) if out["first_ts"] else 0
     out["gap_day_16"] = int(((lengths == DAY_MS // MINUTE_MS) & (starts == day_16)).sum())
 
-    # segments: a new one starts at each symbol change or gap
+    # сегменты: новый начинается при смене символа или разрыве
     new_segment = ~same | gap_mask
     seg_id = np.cumsum(new_segment)
     seg_len = pd.Series(seg_id).value_counts().to_numpy()
@@ -195,7 +195,7 @@ def independent(frame: pd.DataFrame, n_files: int) -> dict[str, Any]:  # noqa: P
     out["segment_median"] = float(np.median(seg_len))
     out["segments_short"] = int((seg_len < SHORT_SEGMENT).sum())
 
-    # coverage and liquidity per symbol
+    # покрытие и ликвидность по символам
     g = grid.groupby("sym")
     first = g["ts"].min()
     last = g["ts"].max()
@@ -215,7 +215,7 @@ def independent(frame: pd.DataFrame, n_files: int) -> dict[str, Any]:  # noqa: P
     out["flat_ohlc_runs"], out["flat_ohlc_rows"] = _runs(grid, PRICES, contiguous)
     out["stale_runs"], out["stale_rows"] = _runs(grid, VALUE_COLUMNS, contiguous)
 
-    # first/last day per symbol, for listings
+    # первый и последний день по каждому символу (для листингов)
     out["first_day_by_symbol"] = (first // DAY_MS).astype(int).to_dict()
     out["last_day_by_symbol"] = (last // DAY_MS).astype(int).to_dict()
     out["_df"] = df
@@ -223,7 +223,7 @@ def independent(frame: pd.DataFrame, n_files: int) -> dict[str, Any]:  # noqa: P
 
 
 def _runs(grid: pd.DataFrame, columns: list[str], contiguous: np.ndarray) -> tuple[int, int]:
-    """Runs (>= MIN_RUN rows) of consecutive minutes with identical values in ``columns``."""
+    """Серии (>= MIN_RUN строк) подряд идущих минут с одинаковыми значениями в ``columns``."""
     values = grid[columns].to_numpy(dtype=np.float64)
     same = np.zeros(len(values), dtype=bool)
     same[1:] = (values[1:] == values[:-1]).all(axis=1)
@@ -234,7 +234,7 @@ def _runs(grid: pd.DataFrame, columns: list[str], contiguous: np.ndarray) -> tup
 
 
 def _gap_bins(lengths: np.ndarray) -> dict[str, int]:
-    """Gap counts by missing-minute length bin (same bins as BRIEF §2)."""
+    """Количество разрывов по корзинам длительности в пропущенных минутах."""
     bins = {
         key: int(((lengths >= lo) & (lengths <= hi)).sum()) for key, (lo, hi) in GAP_BINS.items()
     }
@@ -243,14 +243,14 @@ def _gap_bins(lengths: np.ndarray) -> dict[str, int]:
 
 
 def _first_of(first_ts: int, day_of_month: int) -> int:
-    """ms of 00:00 UTC on ``day_of_month`` of the month of ``first_ts``."""
+    """Метка времени (мс) для 00:00 UTC числа ``day_of_month`` в месяце ``first_ts``."""
     start = dt.datetime.fromtimestamp(first_ts / 1000, tz=dt.UTC)
     target = start.replace(day=day_of_month, hour=0, minute=0, second=0, microsecond=0)
     return int(target.timestamp() * 1000)
 
 
 def independent_universe(df: pd.DataFrame, manifest: dict[str, Any]) -> tuple[set[str], int]:
-    """Re-select the universe from train rows only; returns symbols and their full-period rows."""
+    """Отбирает universe только по train; возвращает символы и число их строк за весь период."""
     period = manifest["period"]
     train_start = _parse_iso(period["train_start"])
     train_end = _parse_iso(period["train_end"])
@@ -268,7 +268,7 @@ def independent_universe(df: pd.DataFrame, manifest: dict[str, Any]) -> tuple[se
 
 
 def extra_facts(df: pd.DataFrame) -> list[tuple[str, str]]:
-    """Facts without an audit.json counterpart (independent recount only)."""
+    """Дополнительные факты, которых нет в audit.json (только независимый пересчёт)."""
     facts: list[tuple[str, str]] = []
     all_days = sorted(int(d) for d in df["day"].unique())
     day_set = set(all_days)
@@ -336,7 +336,7 @@ def extra_facts(df: pd.DataFrame) -> list[tuple[str, str]]:
 
 
 def _return_facts(df: pd.DataFrame) -> list[tuple[str, str]]:
-    """1-minute return volatility and the rd_value lead, on contiguous minutes only."""
+    """Волатильность минутных доходностей и опережение rd_value (только по смежным минутам)."""
     grid = df.drop_duplicates(["sym", "ts"]).sort_values(["sym", "ts"]).reset_index(drop=True)
     same = grid["sym"].eq(grid["sym"].shift())
     cont = same & grid["ts"].diff().eq(MINUTE_MS)
@@ -364,7 +364,7 @@ def _parse_iso(text: str) -> int:
     return int(dt.datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp() * 1000)
 
 
-# ------------------------------------------------------------------ audit.json side
+# ------------------------------------------------------------------ сторона audit.json
 
 
 def _sum(symbols: dict[str, Any], getter: Callable[[dict[str, Any]], int]) -> int:
@@ -380,7 +380,7 @@ def _gap_lengths(audit: dict[str, Any]) -> list[tuple[str, int, int]]:
 
 
 def _audit_segments(audit: dict[str, Any]) -> list[int]:
-    """Segment lengths in rows derived from audit.json gap items and first/last timestamps."""
+    """Длины сегментов (в строках) по разрывам и крайним меткам времени из audit.json."""
     lengths: list[int] = []
     for s in audit["symbols"].values():
         cov = s["coverage"]
@@ -396,7 +396,7 @@ def _audit_segments(audit: dict[str, Any]) -> list[int]:
 
 
 def from_audit(audit: dict[str, Any]) -> dict[str, Any]:
-    """Same keys as :func:`independent`, read from ``audit.json``."""
+    """Тот же набор ключей, что и в :func:`independent`, но собранный из ``audit.json``."""
     sym = audit["symbols"]
     lst = audit["listings"]
     out: dict[str, Any] = {
@@ -461,7 +461,7 @@ def from_audit(audit: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-# ------------------------------------------------------------------ table
+# ------------------------------------------------------------------ таблица
 
 
 def build_metrics(
@@ -471,7 +471,7 @@ def build_metrics(
     *,
     brief: bool = False,
 ) -> list[Metric]:
-    """Pair audit.json and independent numbers into table rows."""
+    """Сопоставляет метрики из audit.json и независимого подсчёта в строки таблицы."""
     a = from_audit(audit)
     i = indep
     pairs: list[tuple[str, str]] = [
@@ -549,7 +549,7 @@ def _differs(a: Value, b: Value) -> bool:
 
 
 def delta(a: Value, b: Value) -> str:
-    """Printable difference: number for numeric pairs, ``=``/``!=`` for text."""
+    """Отформатированная разница: число для числовых пар, ``=``/``!=`` для строк."""
     if isinstance(a, str) or isinstance(b, str):
         return "=" if a == b else "!="
     diff = float(b) - float(a)
@@ -569,7 +569,7 @@ def _fmt(value: Value) -> str:
 
 
 def render(metrics: list[Metric]) -> tuple[str, int]:
-    """Markdown table and the number of mismatching rows (audit vs independent)."""
+    """Markdown-таблица и количество расходящихся строк (audit против независимого расчёта)."""
     show_ref = any(m.reference is not None for m in metrics)
     head = "| metric | audit.json | independent | delta |" + (
         " BRIEF §2 | delta to BRIEF |" if show_ref else ""

@@ -1,17 +1,18 @@
-"""Error analysis of the 1m direction model: ``ms-trend research error-analysis`` (plan S3.6).
+"""Анализ ошибок 1m-модели направления: ``ms-trend research error-analysis``.
 
-Two sources, never mixed in one number:
+Два источника данных, которые никогда не смешиваются в одном числе:
 
-* **test** is read from the saved ``evaluation.json`` of the journaled final run only (the
-  ceiling of two journaled test accesses is spent; this module has no way to open the test part).
-  Its numbers are copied into the analysis as they are.
-* **val** is scored again by the active model: the same rows as ``evaluate`` (universe symbols, the
-  rows that have all ``k`` window positions), the same five predictors. New cuts that the test
-  report does not have (error types by regime, hour, distance to the nearest true state change)
-  exist on val only. Val is the part the head was tuned on, so its numbers are optimistic.
+* **test** берётся исключительно из сохранённого ``evaluation.json`` журналированного финального
+  прогона (лимит обращений к test исчерпан; этот модуль не открывает тестовую часть). Его числа
+  копируются в анализ без изменений.
+* **val** повторно прогоняется активной моделью на тех же строках, что и в ``evaluate`` (символы
+  universe, строки со всеми ``k`` позициями окна), с теми же пятью предикторами. Новые разрезы,
+  которых нет в тестовом отчёте (типы ошибок по режимам, часам, расстоянию до ближайшей истинной
+  смены состояния), строятся только на val. Так как голова подбиралась на val, его числа
+  оптимистичны.
 
-``run_error_analysis`` writes the analysis JSON, the figures and the Markdown text; the figures and
-the text are pure functions of the analysis dict (``error_figures``, ``error_text``).
+``run_error_analysis`` сохраняет JSON анализа, графики и Markdown-отчёт; графики и текст —
+чистые функции от словаря анализа (``error_figures``, ``error_text``).
 """
 
 from __future__ import annotations
@@ -62,7 +63,7 @@ RD_VARIANTS: Final = ("rd_lag_1", "rd_lag_2", "rd_lag_5", "no_rd", "no_rd_time")
 
 @dataclass(frozen=True)
 class ErrorAnalysisRequest:
-    """Inputs of :func:`run_error_analysis`."""
+    """Входные параметры :func:`run_error_analysis`."""
 
     config: Path
     paths: DataPaths
@@ -81,7 +82,7 @@ class ErrorAnalysisRequest:
 
 @dataclass(frozen=True, eq=False)
 class ValScores:
-    """Row-aligned val predictions of the five predictors and the labels of every cut."""
+    """Построчно выровненные val-предсказания пяти предикторов и метки каждого разреза."""
 
     version: str
     horizon: int
@@ -96,11 +97,11 @@ class ValScores:
     symbols: int
 
 
-# ------------------------------------------------------------------ pure metrics
+# ------------------------------------------------------------------ чистые метрики
 
 
 def confusion(y: npt.NDArray[Any], pred: npt.NDArray[Any]) -> list[list[int]]:
-    """3x3 counts, rows = true class, columns = predicted (order SELL_HOLD, NEUTRAL, BUY_HOLD)."""
+    """Матрица 3x3: строки = истинный класс, столбцы = прогноз (SELL_HOLD, NEUTRAL, BUY_HOLD)."""
     cells = (np.asarray(y, dtype=np.int64) + 1) * 3 + (np.asarray(pred, dtype=np.int64) + 1)
     return [[int(v) for v in row] for row in np.bincount(cells, minlength=9).reshape(3, 3)]
 
@@ -110,11 +111,11 @@ def _ratio(num: int, den: int) -> float | None:
 
 
 def error_types(cm: list[list[int]]) -> dict[str, Any]:
-    """Error types of a confusion matrix; ``event`` = BUY_HOLD or SELL_HOLD.
+    """Типы ошибок по матрице ошибок; ``event`` = BUY_HOLD или SELL_HOLD.
 
-    ``hit`` / ``miss`` / ``wrong_sign`` are shares of the true event rows (they sum to 1);
-    ``false_alarm`` is the share of true NEUTRAL rows predicted as an event. ``neutral_share`` is
-    the part of all errors that confuses NEUTRAL with an event (miss + false alarm).
+    ``hit`` / ``miss`` / ``wrong_sign`` — доли истинных event-строк (в сумме дают 1);
+    ``false_alarm`` — доля истинных NEUTRAL-строк, предсказанных как event; ``neutral_share`` —
+    доля всех ошибок, где путаются NEUTRAL и event (miss + false alarm).
     """
     sell, neutral, buy = cm
     event_rows = sum(sell) + sum(buy)
@@ -147,12 +148,12 @@ def error_types(cm: list[list[int]]) -> dict[str, Any]:
 def boundary_distance(
     y: npt.NDArray[Any], groups: npt.NDArray[np.int64]
 ) -> tuple[npt.NDArray[np.int64], npt.NDArray[np.bool_]]:
-    """Rows to the nearest true state change of the same contiguous run, and its side.
+    """Расстояние в строках до ближайшей истинной смены состояния в том же отрезке и её сторона.
 
-    A change sits between rows ``p - 1`` and ``p`` (``y[p] != y[p-1]`` inside one run). A row
-    ``i >= p`` is ``i - p`` rows after it, a row ``i < p`` is ``p - 1 - i`` rows before it. Returns
-    ``(distance, after)``: the smaller of the two distances (a tie counts as after) and whether
-    the nearest change lies behind the row. A run without a change gets ``_NONE_DISTANCE``.
+    Смена находится между строками ``p - 1`` и ``p`` (``y[p] != y[p-1]`` внутри отрезка). Строка
+    ``i >= p`` отстоит на ``i - p`` после смены, строка ``i < p`` — на ``p - 1 - i`` до неё.
+    Возвращает ``(distance, after)``: меньшее из двух расстояний (при равенстве считается after) и
+    признак того, что ближайшая смена позади. Отрезки без смен получают ``_NONE_DISTANCE``.
     """
     n = len(y)
     index = np.arange(n, dtype=np.int64)
@@ -182,7 +183,7 @@ def _bucket_names(edges: list[int]) -> list[str]:
 
 
 def boundary_order(horizon: int) -> list[str]:
-    """Display order of the boundary cut keys."""
+    """Порядок отображения ключей разреза по границам состояний."""
     names = _bucket_names(_edges(horizon))
     return [
         *[f"{side} {name}" for side in ("after", "before") for name in names],
@@ -194,7 +195,7 @@ def boundary_order(horizon: int) -> list[str]:
 def boundary_keys(
     y: npt.NDArray[Any], groups: npt.NDArray[np.int64], horizon: int
 ) -> tuple[npt.NDArray[Any], list[str]]:
-    """Per-row cut key (side and distance bucket) and the keys in display order."""
+    """Построчный ключ разреза (сторона и бакет расстояния) и порядок отображения ключей."""
     distance, after = boundary_distance(y, groups)
     edges = _edges(horizon)
     names = _bucket_names(edges)
@@ -220,9 +221,9 @@ def segment_errors(
     keys: npt.NDArray[Any],
     order: list[str],
 ) -> list[dict[str, Any]]:
-    """Per segment: rows, error types of the model, macro-F1 of the model and of rule-based.
+    """По сегментам: число строк, типы ошибок модели, macro-F1 модели и rule-based.
 
-    Every row falls into exactly one segment, so the row counts add up to ``len(y)``.
+    Каждая строка попадает ровно в один сегмент, поэтому суммы по сегментам дают ``len(y)``.
     """
     total = len(y)
     wrong_all = int(np.count_nonzero(y != model))
@@ -256,11 +257,11 @@ def segment_errors(
     return rows
 
 
-# ------------------------------------------------------------------ val scoring
+# ------------------------------------------------------------------ скоринг на val
 
 
 def score_val(request: ErrorAnalysisRequest) -> ValScores:
-    """Score the model and its baselines on val (the rows of ``evaluate`` on val)."""
+    """Прогнать модель и бейзлайны на val (те же строки, что в ``evaluate`` на val)."""
     task, split_cfg, labeler = load_task(
         request.config, split_config=request.split_config, labeler_config=request.labeler_config
     )
@@ -330,14 +331,14 @@ def score_val(request: ErrorAnalysisRequest) -> ValScores:
     )
 
 
-# ------------------------------------------------------------------ analysis
+# ------------------------------------------------------------------ анализ
 
 
 _CLASS_NAMES: Final = {-1: "SELL_HOLD", 0: "NEUTRAL", 1: "BUY_HOLD"}
 
 
 def analyse_val(val: ValScores) -> dict[str, Any]:
-    """Tables of the val part: predictors, error types, every cut, reliability."""
+    """Таблицы по val: предикторы, типы ошибок, все разрезы, reliability."""
     y, model, rule = val.y, val.predictions["model"], val.predictions["rule_based"]
     n = len(y)
     cuts = {
@@ -382,7 +383,7 @@ def _segments(period: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def read_test_report(path: Path, model_version: str) -> dict[str, Any]:
-    """The numbers of the journaled final run, copied from its ``evaluation.json``."""
+    """Числа журналированного финального прогона, скопированные из ``evaluation.json``."""
     doc = json.loads(path.read_text(encoding="utf-8"))
     if not doc.get("final") or doc.get("part") != "test":
         msg = f"{path} is not the report of the final test evaluation"
@@ -459,7 +460,7 @@ def read_test_report(path: Path, model_version: str) -> dict[str, Any]:
 
 
 def read_ablation(path: Path | None) -> dict[str, Any] | None:
-    """Ablation rows (val) with the share of the reference gain over rule-based each one keeps."""
+    """Строки ablation (val) с долей выигрыша reference над rule-based, оставшейся у варианта."""
     if path is None or not path.is_file():
         return None
     doc = json.loads(path.read_text(encoding="utf-8"))
@@ -505,7 +506,7 @@ def build_analysis(
     journal_entries: int | None,
     journal_models: tuple[str, ...] = (),
 ) -> dict[str, Any]:
-    """The whole analysis; the journal numbers are those of the test accesses (None: no log)."""
+    """Собрать полный словарь анализа; счётчики журнала относятся к обращениям к test."""
     return {
         "analysis_version": ANALYSIS_VERSION,
         "model": val.version,
@@ -518,11 +519,11 @@ def build_analysis(
     }
 
 
-# ------------------------------------------------------------------ orchestration
+# ------------------------------------------------------------------ оркестрация
 
 
 def default_evaluation_json(runs_dir: Path) -> Path:
-    """The newest ``runs/evaluate-final-*/evaluation.json`` (run ids sort by their UTC stamp)."""
+    """Самый свежий ``runs/evaluate-final-*/evaluation.json`` (id прогонов идут по UTC-метке)."""
     found = sorted(runs_dir.glob("evaluate-final-*/evaluation.json"))
     if not found:
         msg = f"no final evaluation under {runs_dir}: run `ms-trend evaluate --final` first"
@@ -531,7 +532,7 @@ def default_evaluation_json(runs_dir: Path) -> Path:
 
 
 def run_error_analysis(request: ErrorAnalysisRequest) -> dict[str, Any]:
-    """Write ``out_json``, the figures and ``out_md``; return the analysis dict."""
+    """Записать ``out_json``, графики и ``out_md``; вернуть словарь анализа."""
     from ms_trend.research.error_figures import write_figures  # noqa: PLC0415
     from ms_trend.research.error_text import render_error_analysis  # noqa: PLC0415
 

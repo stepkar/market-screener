@@ -1,8 +1,9 @@
-"""Manifest of a derived dataset (architecture section 4.4): inputs and outputs by SHA-256.
+"""Манифест производного датасета: входные и выходные файлы по SHA-256.
 
-Shared by every derived dataset (clean bars, sampler index, labels, features). The manifest
-records what a dataset was built from (``inputs``), how (``params``, ``code_version``), what it
-contains (``outputs``) and what was dropped (``excluded`` by reason).
+Единый формат для всех производных датасетов (clean bars, индекс сэмплера, разметка, признаки).
+Манифест фиксирует, из чего собран датасет (``inputs``), с какими параметрами и версией кода
+(``params``, ``code_version``), какие файлы созданы (``outputs``) и сколько строк отброшено по
+каждой причине (``excluded``).
 """
 
 from __future__ import annotations
@@ -27,7 +28,7 @@ class _Frozen(BaseModel):
 
 
 class DerivedInput(_Frozen):
-    """One input file (raw CSV or upstream derived file)."""
+    """Один входной файл (сырой CSV или файл вышестоящего производного датасета)."""
 
     name: str
     sha256: str
@@ -35,7 +36,7 @@ class DerivedInput(_Frozen):
 
 
 class DerivedOutput(_Frozen):
-    """One output file; ``path`` is relative to the dataset directory (POSIX separators)."""
+    """Один выходной файл; ``path`` указан относительно каталога датасета (POSIX-разделители)."""
 
     path: str
     role: str
@@ -44,7 +45,7 @@ class DerivedOutput(_Frozen):
 
 
 class DerivedManifest(_Frozen):
-    """Derived dataset manifest, version 1."""
+    """Манифест производного датасета, версия 1."""
 
     manifest_version: Literal[1]
     name: str
@@ -59,7 +60,7 @@ class DerivedManifest(_Frozen):
 
 
 def sha256_file(path: Path) -> str:
-    """Hex SHA-256 of a file, read in 1 MiB chunks."""
+    """Hex SHA-256 файла, читается чанками по 1 МиБ."""
     digest = hashlib.sha256()
     with path.open("rb") as handle:
         while chunk := handle.read(_CHUNK_BYTES):
@@ -68,13 +69,13 @@ def sha256_file(path: Path) -> str:
 
 
 def derived_manifest_json(manifest: DerivedManifest) -> str:
-    """Canonical JSON text: sorted keys, 2-space indent, trailing newline."""
+    """Каноничный JSON: отсортированные ключи, отступ 2 пробела, перевод строки в конце."""
     data = manifest.model_dump(mode="json")
     return json.dumps(data, sort_keys=True, indent=2, ensure_ascii=False) + "\n"
 
 
 def read_derived_manifest(path: Path) -> DerivedManifest:
-    """Load and validate a derived manifest."""
+    """Загрузить и провалидировать манифест производного датасета."""
     try:
         return DerivedManifest.model_validate_json(path.read_text(encoding="utf-8"))
     except (OSError, ValueError, ValidationError) as exc:
@@ -87,10 +88,10 @@ def _volatile_free(manifest: DerivedManifest) -> str:
 
 
 def write_derived_manifest(manifest: DerivedManifest, out: Path) -> bool:
-    """Atomically write ``manifest``; return False when an equal manifest is already there.
+    """Атомарно записать ``manifest``; вернуть False, если на диске уже такой же.
 
-    ``created_at`` and ``code_version`` do not count when comparing, so a repeated run on the
-    same inputs leaves the file (and the git tree) untouched.
+    ``created_at`` и ``code_version`` при сравнении игнорируются, чтобы повторный прогон на тех же
+    входных данных не трогал файл (и рабочее дерево git).
     """
     if out.exists():
         existing = read_derived_manifest(out)
@@ -111,7 +112,7 @@ def write_derived_manifest(manifest: DerivedManifest, out: Path) -> bool:
 
 
 def verify_outputs(manifest: DerivedManifest, directory: Path) -> None:
-    """Raise ``DataValidationError`` when an output file is missing or its SHA-256 differs."""
+    """Бросить ``DataValidationError``, если выходной файл отсутствует или его SHA-256 не совпал."""
     problems: list[str] = []
     for output in manifest.outputs:
         path = directory / output.path

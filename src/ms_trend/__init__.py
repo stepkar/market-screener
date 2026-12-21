@@ -1,4 +1,4 @@
-"""Market trend direction and reversal screening."""
+"""Скрининг направления и разворотов рыночного тренда."""
 
 from importlib.metadata import PackageNotFoundError, version
 

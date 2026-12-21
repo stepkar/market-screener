@@ -1,4 +1,4 @@
-"""Paper trading engine: golden PnL, timing (no lookahead), costs, gaps, report text."""
+"""Движок paper trading: эталонный PnL, тайминг (без lookahead), издержки, разрывы, отчёт."""
 
 from __future__ import annotations
 
@@ -61,7 +61,7 @@ def _bars(  # noqa: PLR0913
     skip: set[int] | None = None,
     base: int = 0,
 ) -> pd.DataFrame:
-    """Bars at minutes 0..n-1 (minutes in ``skip`` are absent: a gap)."""
+    """Бары на минутах 0..n-1 (минуты из ``skip`` пропущены — образуют разрыв)."""
     n = len(opens)
     closes = closes or opens
     keep = [i for i in range(n) if i not in (skip or set())]
@@ -90,13 +90,13 @@ def test_golden_hand_computed_pnl() -> None:
     runs = simulate(ctx, {"model": _SIGNALS}, (0,))
     run = runs[0]["model"]
     assert run.pos.tolist() == [0, 1, 1, 0, -1, -1, 0, 1]
-    # entries/flips/exits: b1 1, b3 1, b4 1, b6 1, b7 entry 1 + exit at the end of the data 1
+    # входы/развороты/выходы: b1 1, b3 1, b4 1, b6 1, b7 вход 1 + выход в конце ряда 1
     assert run.units.tolist() == [0, 1, 0, 1, 1, 0, 1, 2]
     assert run.changes.sum() == 5
     out = summarize(ctx, runs, _cfg())
     m = out["results"]["0"]["model"]
     assert m["10"]["total_bps"] == pytest.approx(2140.0, abs=1e-6)
-    # gross .1 + .1 + .02 = .22, costs 6 units x 10 bps = .006
+    # грязный PnL .1 + .1 + .02 = .22, издержки 6 ед. x 10 б.п. = .006
     assert m["0"]["total_bps"] == pytest.approx(2200.0, abs=1e-6)
     assert m["10"]["trades"] == 3
     assert m["10"]["hit_rate_pct"] == pytest.approx(100.0, abs=1e-6)
@@ -108,7 +108,7 @@ def test_golden_hand_computed_pnl() -> None:
 
 
 def test_golden_hit_rate_counts_round_trip_cost() -> None:
-    # gross of the three trades: 1000, 1000 and 200 bps; round trip at 150 bps per side = 300
+    # грязный PnL трёх сделок: 1000, 1000 и 200 б.п.; круг при 150 б.п. на сторону = 300
     bars = _bars(_OPENS, _CLOSES)
     ctx = prepare_bars(bars)
     runs = simulate(ctx, {"model": _SIGNALS}, (0,))
@@ -133,13 +133,13 @@ def test_no_lookahead_prices_at_and_before_t_do_not_move_pos_at_t(delay: int) ->
     sig = rng.integers(-1, 2, n).astype(np.int8)
     base = simulate(prepare_bars(_bars(list(price[:-1]), list(price[1:]))), {"m": sig}, (delay,))
     shocked = price.copy()
-    shocked[: t + 1] *= rng.uniform(0.5, 2.0, t + 1)  # open and close of bars <= t
+    shocked[: t + 1] *= rng.uniform(0.5, 2.0, t + 1)  # open и close баров <= t
     ctx2 = prepare_bars(_bars(list(shocked[:-1]), list(shocked[1:])))
     other = simulate(ctx2, {"m": sig}, (delay,))
     assert not np.allclose(prepare_bars(_bars(list(price[:-1]), list(price[1:]))).ret, ctx2.ret)
     np.testing.assert_array_equal(base[delay]["m"].pos, other[delay]["m"].pos)
     np.testing.assert_array_equal(base[delay]["m"].units, other[delay]["m"].units)
-    # nor do prices after t: positions are a function of the signals only
+    # цены после t тоже не влияют: позиции зависят только от сигналов
     future = price.copy()
     future[t + 1 :] *= 3.0
     ctx3 = prepare_bars(_bars(list(future[:-1]), list(future[1:])))
@@ -188,15 +188,15 @@ def test_flip_costs_twice_one_side() -> None:
 
 
 def test_gap_closes_position_and_blocks_entry_across_it() -> None:
-    # minute 3 missing: bars 0,1,2 | 4,5,6
+    # минута 3 пропущена: бары 0, 1, 2 | 4, 5, 6
     bars = _bars([100.0, 101.0, 102.0, 0.0, 104.0, 105.0, 106.0], skip={3})
     ctx = prepare_bars(bars)
     assert ctx.last.tolist() == [False, False, True, False, False, True]
     sig = np.ones(6, dtype=np.int8)
     pos = positions_from_signals(ctx, sig, 0)
-    # no position at the first bar after the gap (its signal bar is not contiguous with it)
+    # нет позиции на первом баре после разрыва (его бар сигнала не смежен с ним)
     assert pos.tolist() == [0, 1, 1, 0, 1, 1]
-    # closed at close of bar index 2 (return close/open - 1), exit cost charged there
+    # закрытие по close бара с индексом 2 (доходность close/open - 1), там же комиссия выхода
     run = costs_of(ctx, pos)
     assert run.units.tolist() == [0, 1, 1, 0, 1, 1]
     assert ctx.ret[2] == pytest.approx(102.0 / 102.0 - 1.0)
@@ -249,7 +249,7 @@ def _panel(seed: int = 0, n: int = 400) -> tuple[pd.DataFrame, pd.DataFrame]:
     for sym in ("AAA", "BBB"):
         price = 100.0 * np.exp(np.cumsum(rng.normal(0, 0.001, n + 1)))
         frames.append(_bars(list(price[:-1]), list(price[1:]), symbol=sym, base=1_790_000_000_000))
-        step = rng.integers(0, 3, n)  # label persists for a few bars
+        step = rng.integers(0, 3, n)  # метка держится несколько баров подряд
         label = np.repeat(rng.integers(-1, 2, n // 4 + 1), 4)[:n]
         preds.append(
             pd.DataFrame(
@@ -267,7 +267,7 @@ def _panel(seed: int = 0, n: int = 400) -> tuple[pd.DataFrame, pd.DataFrame]:
 
 
 def test_flat_is_exactly_zero_and_oracle_beats_model_on_a_toy_series() -> None:
-    # the label is the sign of the next bar return: perfect foresight
+    # метка равна знаку доходности следующего бара: идеальный оракул
     n = 60
     rng = np.random.default_rng(1)
     price = 100.0 * np.exp(np.cumsum(rng.normal(0, 0.002, n + 1)))
@@ -275,7 +275,7 @@ def test_flat_is_exactly_zero_and_oracle_beats_model_on_a_toy_series() -> None:
     ctx = prepare_bars(bars)
     ret = ctx.ret
     label = np.zeros(n, dtype=np.int8)
-    label[:-1] = np.sign(ret[1:]).astype(np.int8)  # signal at t = the sign of bar t+1's return
+    label[:-1] = np.sign(ret[1:]).astype(np.int8)  # сигнал на t = знак доходности бара t+1
     model = rng.integers(-1, 2, n).astype(np.int8)
     runs = simulate(ctx, {"model": model, "oracle_label": label}, (0,))
     res = summarize(ctx, runs, _cfg())["results"]["0"]
@@ -359,8 +359,8 @@ def test_markdown_numbers_exist_in_json_and_disclaimer_present() -> None:
     assert f"{pair['block_minutes']} minutes" in md
     assert "missing signal = flat" in md.lower()
     text = md.replace(DISCLAIMER, "")
-    text = re.sub(r"`[^`\n]*`", "", text)  # code spans
-    text = re.sub(r"\]\([^)]*\)", "]", text)  # link targets
+    text = re.sub(r"`[^`\n]*`", "", text)  # фрагменты кода
+    text = re.sub(r"\]\([^)]*\)", "]", text)  # адреса ссылок
     text = _DATE.sub("", text)
     numbers: list[float] = []
     _json_numbers(report, numbers)
@@ -440,7 +440,7 @@ def _write_preds(path: Path, first_minute: int, seed: int) -> None:
 
 
 class _Synthetic:
-    """Synthetic clean bars and two parts (``val`` 00-06h, ``test`` 06-12h of one day)."""
+    """Синтетические чистые бары и две части (``val`` 00–06ч, ``test`` 06–12ч одного дня)."""
 
     def __init__(self, tmp_path: Path) -> None:
         self.tmp = tmp_path
@@ -497,7 +497,7 @@ def test_run_paper_trade_end_to_end_writes_outputs(tmp_path: Path) -> None:
         "equity_val.png",
     ]
     assert DISCLAIMER in (tmp_path / "out" / "r.md").read_text(encoding="utf-8")
-    assert run_paper_trade(syn.request("val")) == report  # deterministic
+    assert run_paper_trade(syn.request("val")) == report  # детерминированность
     with pytest.raises(ConfigError, match="unknown part"):
         run_paper_trade(syn.request("nope"))
     no_rule = run_paper_trade(syn.request("val", rule_based=False))
@@ -526,7 +526,7 @@ def test_changed_rules_discard_saved_parts_with_a_warning(
     pytest.importorskip("matplotlib")
     syn = _Synthetic(tmp_path)
     old = run_paper_trade(syn.request("val"))
-    syn.write_config(fee=5)  # other fee (same total): another config hash
+    syn.write_config(fee=5)  # другая комиссия при той же сумме -> другой хэш конфига
     with caplog.at_level("WARNING", logger="ms_trend.research.paper_trade"):
         new = run_paper_trade(syn.request("test"))
     assert sorted(new["parts"]) == ["test"]

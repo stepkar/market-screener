@@ -1,4 +1,4 @@
-"""Direction-state labels: golden hand-computed cases, priorities, causality, determinism."""
+"""Метки направления: ручные эталоны, приоритеты причин, каузальность, детерминизм."""
 
 from __future__ import annotations
 
@@ -29,12 +29,12 @@ from ms_trend.labels.direction_state import (
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-T0 = 1_767_225_600_000  # 2026-01-01T00:00:00Z, open time of the first minute
+T0 = 1_767_225_600_000  # 2026-01-01T00:00:00Z, время открытия первой минуты
 R = UndefinedReason
 
 
 def make_cfg(**overrides: Any) -> DirectionStateLabelerConfig:
-    """Golden configuration: H=3, W=3, m=2 (everything else default)."""
+    """Эталонная конфигурация: H=3, W=3, m=2 (остальное по умолчанию)."""
     params: dict[str, Any] = {"horizon": 3, "vol_window": 3, "min_duration": 2}
     params.update(overrides)
     return DirectionStateLabelerConfig(kind="direction_state", **params)
@@ -49,7 +49,7 @@ def make_frame(  # noqa: PLR0913
     int_timestamps: bool = False,
     symbol: str = "AAA",
 ) -> pd.DataFrame:
-    """Clean-like frame; ``gaps[i] = k`` skips k minutes before row i (ts only)."""
+    """Фрейм в формате clean; ``gaps[i] = k`` пропускает k минут перед строкой i (только ts)."""
     n = len(closes)
     ts = np.empty(n, dtype=np.int64)
     current = T0
@@ -84,20 +84,20 @@ def reason_list(result: pd.DataFrame) -> list[str | None]:
     return [None if pd.isna(v) else str(v) for v in result["reason"]]
 
 
-# a flat start (sigma = 0, delta = 5 bps), a 2 % per bar climb, then a flat top
+# плоский старт (sigma = 0, delta = 5 б.п.), рост по 2% за бар, затем плоское плато
 GOLDEN_CLOSES = [100, 100, 100, 100, 102, 104, 106, 106, 106, 106, 106]
 
 
-# ------------------------------------------------------------------ hand-computed intermediates
+# ------------------------------------------------------------------ ручные промежуточные
 
 
 def test_rolling_sigma_uses_w_returns_from_w_plus_one_closes() -> None:
-    # returns: r1 = ln 2, r2 = ln 1.1, r3 = r4 = 0. At row 4 with W=3 the window is r2..r4.
+    # доходности: r1 = ln 2, r2 = ln 1.1, r3 = r4 = 0. В строке 4 при W=3 окно — r2..r4.
     log_close = np.log(np.array([100.0, 200.0, 220.0, 220.0, 220.0]))
     a = math.log(1.1)
-    expected = a * math.sqrt(2) / 3  # std([a, 0, 0]) with ddof = 0
+    expected = a * math.sqrt(2) / 3  # std([a, 0, 0]) при ddof = 0
     assert rolling_sigma(log_close, np.array([4]), 3)[0] == pytest.approx(expected, rel=1e-12)
-    # W=2 at row 4: returns r3, r4 = 0; W=4 at row 4 adds r1 = ln 2.
+    # W=2 в строке 4: r3, r4 = 0; W=4 добавляет r1 = ln 2.
     assert rolling_sigma(log_close, np.array([4]), 2)[0] == 0.0
     r = [math.log(2), a, 0.0, 0.0]
     mean = sum(r) / 4
@@ -120,7 +120,7 @@ def test_rolling_sigma_chunking_does_not_change_values(monkeypatch: pytest.Monke
 
 def test_rolling_sigma_needs_exactly_w_plus_one_closes() -> None:
     log_close = np.log(np.array([100.0, 110.0, 110.0, 110.0]))
-    # row 3 is the first row with W=3: closes 0..3, returns r1..r3 = ln 1.1, 0, 0
+    # строка 3 — первая с W=3: close 0..3, доходности r1..r3 = ln 1.1, 0, 0
     assert rolling_sigma(log_close, np.array([3]), 3)[0] == pytest.approx(
         math.log(1.1) * math.sqrt(2) / 3, rel=1e-12
     )
@@ -136,7 +136,7 @@ def test_horizon_paths_are_j_from_1_to_h_and_last_is_r() -> None:
     )
 
 
-# ------------------------------------------------------------------ golden labels (H=3, W=3, m=2)
+# ------------------------------------------------------------------ эталонные метки (H=3, W=3, m=2)
 
 
 def test_golden_climb_then_flat() -> None:
@@ -150,58 +150,58 @@ def test_golden_climb_then_flat() -> None:
 
 
 def test_mirrored_prices_give_sell_hold() -> None:
-    mirrored = [10_000 / c for c in GOLDEN_CLOSES]  # ln C flips sign, so p_j and r_t flip
+    mirrored = [10_000 / c for c in GOLDEN_CLOSES]  # ln C меняет знак -> p_j и r_t меняют знак
     result = build_direction_labels(make_frame(mirrored), make_cfg())
     assert label_list(result) == [None, None, None, -1, -1, -1, 0, 0, None, None, None]
 
 
 def test_deadband_scales_with_volatility() -> None:
-    # r1 = ln 1.1 inside the sigma window of t=3: sigma = ln(1.1)*sqrt(2)/3, delta = 0.0389
+    # r1 = ln 1.1 в окне sigma для t=3: sigma = ln(1.1)*sqrt(2)/3, delta = 0.0389
     closes = [100, 110, 110, 110, 112, 113, 113.3]
     delta = 0.5 * math.log(1.1) * math.sqrt(2) / 3 * math.sqrt(3)
-    assert math.log(113.3 / 110) < delta  # the move is real but inside the deadband
+    assert math.log(113.3 / 110) < delta  # движение есть, но внутри мёртвой зоны
 
     def label_at_3(cfg: DirectionStateLabelerConfig) -> int | None:
         return label_list(build_direction_labels(make_frame(closes), cfg))[3]
 
     assert label_at_3(make_cfg(min_duration=1)) == 0
-    assert label_at_3(make_cfg(min_duration=1, k=0.01)) == 1  # delta = max(0.0008, 5 bps)
+    assert label_at_3(make_cfg(min_duration=1, k=0.01)) == 1  # delta = max(0.0008, 5 б.п.)
 
 
 def test_delta_min_floor_is_in_basis_points() -> None:
-    closes = [100, 100, 100, 100, 100.01, 100.02, 100.03]  # r = 3 bps, sigma = 0
+    closes = [100, 100, 100, 100, 100.01, 100.02, 100.03]  # r = 3 б.п., sigma = 0
     cfg = make_cfg(min_duration=1)
-    assert label_list(build_direction_labels(make_frame(closes), cfg))[3] == 0  # 3 < 5 bps
+    assert label_list(build_direction_labels(make_frame(closes), cfg))[3] == 0  # 3 < 5 б.п.
     low = make_cfg(min_duration=1, delta_min_bps=2.0)
-    assert label_list(build_direction_labels(make_frame(closes), low))[3] == 1  # 3 >= 2 bps
+    assert label_list(build_direction_labels(make_frame(closes), low))[3] == 1  # 3 >= 2 б.п.
 
 
 def test_flat_window_sigma_zero_is_allowed() -> None:
     closes = [100.0] * 7
     result = build_direction_labels(make_frame(closes), make_cfg(min_duration=1))
-    assert label_list(result)[3] == 0  # r = 0 < delta_min, never an error / NaN
+    assert label_list(result)[3] == 0  # r = 0 < delta_min, никогда не ошибка / NaN
 
 
 def test_shot_and_revert_fails_the_share_of_path() -> None:
-    # p = (+2.96 %, 0, +0.5 %): r >= delta but only 2 of 3 steps are strictly positive
+    # p = (+2.96%, 0, +0.5%): r >= delta, но строго положительны только 2 из 3 шагов
     closes = [100, 100, 100, 100, 103, 100, 100.5]
     assert label_list(build_direction_labels(make_frame(closes), make_cfg(min_duration=1)))[3] == 0
-    relaxed = make_cfg(min_duration=1, rho=0.6)  # 2/3 >= 0.6; the zero step is not counted
+    relaxed = make_cfg(min_duration=1, rho=0.6)  # 2/3 >= 0.6; нулевой шаг не засчитывается
     assert label_list(build_direction_labels(make_frame(closes), relaxed))[3] == 1
 
 
 def test_drawdown_against_direction_fails_alpha() -> None:
-    # p = (+2.96 %, -0.10 %, +0.99 %): r >= delta, 2/3 positive; min p = -10 bps
+    # p = (+2.96%, -0.10%, +0.99%): r >= delta, 2/3 положительных; min p = -10 б.п.
     closes = [100, 100, 100, 100, 103, 99.9, 101]
     base = {"min_duration": 1, "rho": 0.6}
-    tight = make_cfg(**base, alpha=0.5)  # allowed drawdown 0.5 * 5 bps = 2.5 bps
+    tight = make_cfg(**base, alpha=0.5)  # допустимая просадка 0.5 * 5 б.п. = 2.5 б.п.
     assert label_list(build_direction_labels(make_frame(closes), tight))[3] == 0
-    loose = make_cfg(**base, alpha=3.0)  # 15 bps
+    loose = make_cfg(**base, alpha=3.0)  # 15 б.п.
     assert label_list(build_direction_labels(make_frame(closes), loose))[3] == 1
 
 
 def test_share_threshold_is_not_float_fuzzy() -> None:
-    # H=10, steps j=1..10 give p > 0 exactly 7 times (the other three are exact zeros)
+    # H=10, на шагах j=1..10 ровно 7 раз p > 0 (остальные три — точные нули)
     closes = [100.0] * 4 + [101, 100, 101, 100, 100, 102, 103, 104, 105, 106]
     cfg = make_cfg(horizon=10, min_duration=1)
     assert label_list(build_direction_labels(make_frame(closes), cfg))[3] == 1  # 7/10 >= 0.7
@@ -209,7 +209,7 @@ def test_share_threshold_is_not_float_fuzzy() -> None:
     assert label_list(build_direction_labels(make_frame(closes), strict))[3] == 0
 
 
-# ------------------------------------------------------------------ timing
+# ------------------------------------------------------------------ тайминг
 
 
 def test_label_available_ts_is_close_of_bar_t_plus_h_plus_m_minus_1() -> None:
@@ -220,12 +220,12 @@ def test_label_available_ts_is_close_of_bar_t_plus_h_plus_m_minus_1() -> None:
     assert str(result["label_available_ts"].dtype) == "datetime64[ms, UTC]"
     row3 = result.iloc[3]
     assert row3["timestamp"].value // 1_000_000 == T0 + 3 * MINUTE_MS
-    # ts_t + (H + m) * 60 000 = T0 + 8 min = open of bar 8 = close of bar t+H+m-1 = 7
+    # ts_t + (H + m) * 60 000 = T0 + 8 мин = open бара 8 = close бара t+H+m-1 = 7
     assert row3["label_available_ts"].value // 1_000_000 == 1_767_226_080_000
     bar7_close = T0 + 7 * MINUTE_MS + MINUTE_MS
     assert row3["label_available_ts"].value // 1_000_000 == bar7_close
     delta = (result["label_available_ts"] - result["timestamp"]).unique()
-    assert list(delta) == [pd.Timedelta(minutes=5)]  # defined for undefined bars too
+    assert list(delta) == [pd.Timedelta(minutes=5)]  # задано и для неопределённых баров
 
 
 def test_availability_matches_config_lag() -> None:
@@ -253,11 +253,11 @@ def test_integer_millisecond_timestamps_are_kept_as_integers() -> None:
     assert label_list(result) == [None, None, None, 1, 1, 1, 0, 0, None, None, None]
 
 
-# ------------------------------------------------------------------ segments
+# ------------------------------------------------------------------ сегменты
 
 
 def _two_segments() -> pd.DataFrame:
-    # segment 0: rows 0..6 around 1000, then 5 missing minutes, segment 1: rows 7..16 around 100
+    # сегмент 0: строки 0..6 около 1000, пропуск 5 минут, сегмент 1: строки 7..16 около 100
     seg0 = [1000, 1000, 1000, 1000, 1010, 1020, 1030]
     seg1 = [100, 100, 100, 100, 101, 102, 103, 103, 103, 103]
     return make_frame(seg0 + seg1, segments=[0] * 7 + [1] * 10, gaps={7: 5})
@@ -267,14 +267,14 @@ def test_gap_in_the_middle_of_the_horizon_and_neither_sigma_nor_horizon_cross() 
     cfg = make_cfg(min_duration=1)
     result = build_direction_labels(_two_segments(), cfg)
     reasons = reason_list(result)
-    assert reasons[3] is None  # t+3 = 6 is the last row of segment 0
-    assert reasons[4:7] == [R.GAP_IN_HORIZON] * 3  # horizon reaches into segment 1
-    assert reasons[7:10] == [R.VOL_WARMUP] * 3  # 7 closes before, but another segment
+    assert reasons[3] is None  # t+3 = 6 — последняя строка сегмента 0
+    assert reasons[4:7] == [R.GAP_IN_HORIZON] * 3  # горизонт заходит в сегмент 1
+    assert reasons[7:10] == [R.VOL_WARMUP] * 3  # до этого 7 баров, но из другого сегмента
     assert reasons[14:17] == [R.TAIL_NO_FUTURE] * 3
     alone = build_direction_labels(
         make_frame([100, 100, 100, 100, 101, 102, 103, 103, 103, 103]), cfg
     )
-    # segment 1 is labelled exactly as if segment 0 did not exist
+    # сегмент 1 размечается точно так же, будто сегмента 0 не было
     assert label_list(result)[7:] == label_list(alone)
     assert reason_list(result)[7:] == reason_list(alone)
     assert label_list(result)[10] == 1
@@ -282,14 +282,14 @@ def test_gap_in_the_middle_of_the_horizon_and_neither_sigma_nor_horizon_cross() 
 
 
 def test_timestamp_gap_breaks_even_when_segment_id_repeats() -> None:
-    frame = make_frame([100.0] * 12, gaps={7: 3})  # all segment 0, but a 3-minute hole
+    frame = make_frame([100.0] * 12, gaps={7: 3})  # везде segment 0, но дыра в 3 минуты
     reasons = reason_list(build_direction_labels(frame, make_cfg(min_duration=1)))
     assert reasons[3] is None
     assert reasons[4:7] == [R.GAP_IN_HORIZON] * 3
     assert reasons[7:10] == [R.VOL_WARMUP] * 3
 
 
-# ------------------------------------------------------------------ priority of reasons
+# ------------------------------------------------------------------ приоритет причин
 
 
 def test_priority_warmup_before_tail() -> None:
@@ -298,7 +298,7 @@ def test_priority_warmup_before_tail() -> None:
 
 
 def test_priority_tail_before_gap() -> None:
-    # segment 0 has 5 rows, then a one-row segment 1 at the end of the file: t+H > last row
+    # сегмент 0 из 5 строк, затем однострочный сегмент 1 в конце файла: t+H > последней строки
     frame = make_frame([100.0] * 6, segments=[0] * 5 + [1], gaps={5: 2})
     assert reason_list(build_direction_labels(frame, make_cfg()))[3:5] == [R.TAIL_NO_FUTURE] * 2
 
@@ -307,9 +307,9 @@ def test_priority_gap_before_stale_and_stale_window_is_t_to_t_plus_h() -> None:
     closes = [100.0] * 8 + [100.0] * 8
     frame = make_frame(closes, segments=[0] * 8 + [1] * 8, gaps={8: 3}, stale={7})
     reasons = reason_list(build_direction_labels(frame, make_cfg()))
-    assert reasons[3] is None  # horizon 3..6 is clean
-    assert reasons[4] == R.STALE_IN_HORIZON  # horizon 4..7 holds row 7
-    assert reasons[5:8] == [R.GAP_IN_HORIZON] * 3  # reaches the next segment first
+    assert reasons[3] is None  # горизонт 3..6 чистый
+    assert reasons[4] == R.STALE_IN_HORIZON  # в горизонт 4..7 попадает строка 7
+    assert reasons[5:8] == [R.GAP_IN_HORIZON] * 3  # раньше упирается в следующий сегмент
     own = make_frame([100.0] * 8, stale={4})
     assert reason_list(build_direction_labels(own, make_cfg()))[3:5] == [R.STALE_IN_HORIZON] * 2
 
@@ -321,13 +321,13 @@ def test_stale_inside_the_sigma_window_does_not_make_a_label_undefined() -> None
 
 
 def test_censored_series_at_the_edge_is_na_with_duration_reason() -> None:
-    # only t=3 is defined (n=7), BUY of length 1 < m=2 touches <NA> on both sides
+    # определена только t=3 (n=7), BUY длины 1 < m=2 граничит с <NA> с обеих сторон
     result = build_direction_labels(make_frame([100, 100, 100, 100, 102, 104, 106]), make_cfg())
     assert label_list(result)[3] is None
     assert reason_list(result)[3] == R.DURATION_CENSORED
 
 
-# ------------------------------------------------------------------ duration filter on arrays
+# ------------------------------------------------------------------ фильтр длительности
 
 
 def _filter(labels: list[int], defined: list[bool], block: list[int], m: int) -> Any:
@@ -340,18 +340,18 @@ def _filter(labels: list[int], defined: list[bool], block: list[int], m: int) ->
 def test_short_interior_series_becomes_neutral() -> None:
     labels = [0, 1, 0, -1, -1, 0, 1, 1, 1]
     out, censored = _filter(labels, [True] * 9, [0] * 9, 3)
-    assert out == [0, 0, 0, 0, 0, 0, 1, 1, 1]  # the series at the end has length 3 = m
+    assert out == [0, 0, 0, 0, 0, 0, 1, 1, 1]  # серия в конце имеет длину 3 = m
     assert not any(censored)
 
 
 def test_short_series_at_array_edge_is_censored_interior_is_neutral() -> None:
     out, censored = _filter([1, 0, 0, -1, 0], [True] * 5, [0] * 5, 2)
     assert censored == [True, False, False, False, False]
-    assert out == [1, 0, 0, 0, 0]  # the interior SELL of length 1 is flipped
+    assert out == [1, 0, 0, 0, 0]  # внутренняя серия SELL длины 1 сброшена в 0
 
 
 def test_na_breaks_a_series_and_makes_both_halves_censored() -> None:
-    labels = [1, 1, 1, 1, 1]  # the <NA> row carries a value too and must not glue the halves
+    labels = [1, 1, 1, 1, 1]  # строка с <NA> тоже хранит значение и не должна склеивать части
     out, censored = _filter(labels, [True, True, False, True, True], [0] * 5, 3)
     assert censored == [True, True, False, True, True]
     assert out == labels
@@ -377,13 +377,13 @@ def test_min_duration_one_changes_nothing_and_empty_input_is_ok() -> None:
     assert _filter([], [], [], 3) == ([], [])
 
 
-# ------------------------------------------------------------------ reference implementation
+# ------------------------------------------------------------------ эталонная реализация
 
 
 def reference_labels(  # noqa: PLR0912
     frame: pd.DataFrame, cfg: DirectionStateLabelerConfig
 ) -> tuple[list[int | None], list[str | None]]:
-    """Straight loops over Arch. §5.1 (no numpy tricks), used only to cross-check."""
+    """Прямые циклы по формулам разметки (без трюков numpy), только для перекрёстной проверки."""
     ts = [int(v.value // 1_000_000) for v in frame["timestamp"]]
     seg = [int(v) for v in frame["segment_id"]]
     close = [float(v) for v in frame["close"]]
@@ -449,7 +449,7 @@ def random_frame(seed: int, n: int = 400) -> pd.DataFrame:
     for _ in range(n):
         move = rng.choice([0.0, 0.0, 0.002, -0.002, 0.006, -0.006, 0.02, -0.02, 0.0003])
         price *= math.exp(move)
-        closes.append(round(price, 4))  # quoted prices: equal prices are equal floats
+        closes.append(round(price, 4))  # котируемые цены: равные цены — равные float
     segments: list[int] = []
     gaps: dict[int, int] = {}
     current = 0
@@ -498,10 +498,10 @@ def test_random_paths_exercise_every_class_and_reason() -> None:
         )
     assert {-1, 0, 1} <= labels
     assert {r.value for r in UNDEFINED_REASONS} <= {r for r in reasons if r}
-    assert flipped > 0  # the duration filter turns real BUY/SELL bars into NEUTRAL
+    assert flipped > 0  # фильтр длительности переводит короткие BUY/SELL в NEUTRAL
 
 
-# ------------------------------------------------------------------ causality / availability
+# ------------------------------------------------------------------ каузальность / доступность
 
 
 @pytest.mark.parametrize(
@@ -513,7 +513,7 @@ def test_label_depends_only_on_bars_up_to_t_plus_h_plus_m_minus_1(
     cfg = make_cfg(**overrides)
     frame = random_frame(3, n=90)
     full = build_direction_labels(frame, cfg)
-    lag = cfg.horizon + cfg.min_duration  # rows 0..t+H+m-1
+    lag = cfg.horizon + cfg.min_duration  # строки 0..t+H+m-1
     for t in range(len(frame)):
         part = build_direction_labels(frame.iloc[: t + lag].reset_index(drop=True), cfg)
         assert label_list(part)[t] == label_list(full)[t], t
@@ -521,16 +521,16 @@ def test_label_depends_only_on_bars_up_to_t_plus_h_plus_m_minus_1(
 
 
 def test_one_bar_less_of_future_can_change_the_label() -> None:
-    # the lag is tight: with H+m-2 rows after t the climb at t=3 is still unknown
+    # лаг точен: при H+m-2 строках после t рост на t=3 ещё не подтверждён
     cfg = make_cfg()
     frame = make_frame(GOLDEN_CLOSES)
     full = build_direction_labels(frame, cfg)
     short = build_direction_labels(frame.iloc[: 3 + cfg.horizon + cfg.min_duration - 1], cfg)
     assert label_list(full)[5] == 1
-    assert label_list(short)[5] != 1  # row 5 needs rows up to 5+H+m-1 = 9
+    assert label_list(short)[5] != 1  # строке 5 нужны строки до 5+H+m-1 = 9
 
 
-# ------------------------------------------------------------------ poisoning and determinism
+# ------------------------------------------------------------------ отравление и детерминизм
 
 
 def test_only_close_segment_stale_and_time_are_read() -> None:
@@ -583,11 +583,11 @@ def test_no_python_loop_over_bars() -> None:
     started = time.perf_counter()
     result = build_direction_labels(frame, cfg)
     elapsed = time.perf_counter() - started
-    assert elapsed < 120.0, elapsed  # generous: a per-bar Python loop needs many minutes here
+    assert elapsed < 120.0, elapsed  # с запасом: цикл по барам в Python шёл бы много минут
     assert set(label_list(result)) >= {-1, 0, 1}
 
 
-# ------------------------------------------------------------------ input checks, wrapper
+# ------------------------------------------------------------------ проверки входа и обёртка
 
 
 def test_empty_frame_gives_empty_labels() -> None:

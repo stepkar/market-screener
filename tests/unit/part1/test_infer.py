@@ -1,4 +1,4 @@
-"""``infer`` and the pipeline with a ``DirectionHead``: ms-result.v1, parity, fail-closed."""
+"""``infer`` и пайплайн с ``DirectionHead``: формат ms-result.v1, паритет, fail-closed."""
 
 from __future__ import annotations
 
@@ -62,13 +62,13 @@ def _variant(
     postprocess: dict[str, Any] | None = None,
     schema_patch: dict[str, Any] | None = None,
 ) -> Path:
-    """The trained model re-exported with another post-processing or a tampered schema."""
+    """Переэкспорт обученной модели с другим постпроцессингом или изменённой схемой."""
     source = part1.work / "artifacts/direction_state/1m" / part1.version
     loaded = load_artifact(source)
     schema = json.loads((source / "feature-schema.json").read_text(encoding="utf-8"))
     if schema_patch:
         schema.update(schema_patch)
-        schema["schema_hash"] = schema_hash(schema)  # a consistent file this code cannot rebuild
+        schema["schema_hash"] = schema_hash(schema)  # валидный файл, несовместимый с кодом
     label = json.loads((source / "label-definition.json").read_text(encoding="utf-8"))
     path = write_direction_artifact(
         tmp / "artifacts",
@@ -99,7 +99,7 @@ def test_infer_prints_a_valid_ms_result(part1: Part1) -> None:
 
 
 def test_infer_matches_the_offline_row(part1: Part1, tmp_path: Path) -> None:
-    """Window through the pipeline equals the stored-feature row through ``predict_matrix``."""
+    """Окно через пайплайн совпадает с сохранёнными признаками через ``predict_matrix``."""
     window = json.loads(READY.read_text(encoding="utf-8"))["items"][0]
     end = int(window["windowEndTimestamp"])
     features = pd.read_parquet(
@@ -113,7 +113,7 @@ def test_infer_matches_the_offline_row(part1: Part1, tmp_path: Path) -> None:
     source = load_artifact(artifacts / "direction_state/1m" / part1.version)
     tuned_k = source.manifest.postprocess["k"]
     assert isinstance(tuned_k, int)
-    if tuned_k > available:  # the ready window sits early in the fixture's feature rows
+    if tuned_k > available:  # окно ready расположено в начале таблицы признаков фикстуры
         clipped = {**source.manifest.postprocess, "k": available}
         artifacts = _variant(part1, tmp_path, postprocess=clipped)
     [result] = _results(_infer(artifacts)[1])
@@ -142,7 +142,7 @@ def test_infer_matches_the_offline_row(part1: Part1, tmp_path: Path) -> None:
 def test_off_grid_window_end_is_no_signal(part1: Part1, tmp_path: Path) -> None:
     document = json.loads(READY.read_text(encoding="utf-8"))
     item = document["items"][0]
-    item["windowStartTimestamp"] -= 1  # earlier: the bar is closed, only the grid is off
+    item["windowStartTimestamp"] -= 1  # раньше срока: бар закрыт, сбита только сетка
     item["windowEndTimestamp"] -= 1
     window = tmp_path / "off_grid.json"
     window.write_text(json.dumps(document), encoding="utf-8")

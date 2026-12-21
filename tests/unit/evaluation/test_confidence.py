@@ -1,4 +1,4 @@
-"""Golden tests for reliability, abstention share and threshold sweep (hand-derived)."""
+"""Эталонные тесты калибровки, доли воздержаний и прохода по порогам (расчёт вручную)."""
 
 from __future__ import annotations
 
@@ -29,9 +29,9 @@ PROBA = np.array(
         [0.5, 0.25, 0.25],
     ]
 )
-# argmax (ties -> lower code): -1 -1 0 0 0 0 1 1 0 -1
-# confidence:                  .5 .8 .5 .8 .5 1. .5 .8 .5 .5
-# correct:                      Y  Y  N  Y  Y  Y  N  Y  N  N
+# argmax (ничья -> меньший код): -1 -1 0 0 0 0 1 1 0 -1
+# уверенность:                   .5 .8 .5 .8 .5 1. .5 .8 .5 .5
+# верно:                          +  +  -  +  +  +  -  +  -  -
 ARGMAX = np.array([-1, -1, 0, 0, 0, 0, 1, 1, 0, -1])
 
 
@@ -39,7 +39,7 @@ def test_reliability_bins_and_ece() -> None:
     r = reliability(Y_TRUE, PROBA, n_bins=10)
     assert r.n_bins == 10
     counts = [b.count for b in r.bins]
-    # conf .5 -> bin 5 (6 rows), conf .8 -> bin 8 (3 rows), conf 1.0 -> last bin 9 (1 row)
+    # conf .5 -> бин 5 (6 строк), conf .8 -> бин 8 (3 строки), conf 1.0 -> последний бин 9 (1)
     assert counts == [0, 0, 0, 0, 0, 6, 0, 0, 3, 1]
     b5, b8, b9 = r.bins[5], r.bins[8], r.bins[9]
     assert b5.mean_confidence == pytest.approx(0.5)
@@ -56,8 +56,8 @@ def test_reliability_bins_and_ece() -> None:
 
 
 def test_reliability_other_bin_count() -> None:
-    # 2 bins: [0,.5) and [.5,1]; conf .5 and above all in bin 1 (10 rows): acc 6/10 = .6
-    # mean conf = (6*.5 + 3*.8 + 1.0) / 10 = 0.64 -> ECE = |.6 - .64| = .04
+    # 2 бина: [0, .5) и [.5, 1]; все 10 строк (conf >= .5) в бине 1: accuracy = 6/10 = .6
+    # средняя уверенность = (6*.5 + 3*.8 + 1.0) / 10 = 0.64 -> ECE = |.6 - .64| = .04
     r = reliability(Y_TRUE, PROBA, n_bins=2)
     assert [b.count for b in r.bins] == [0, 10]
     assert r.bins[1].accuracy == pytest.approx(0.6)
@@ -66,7 +66,7 @@ def test_reliability_other_bin_count() -> None:
 
 
 def test_reliability_tie_goes_to_lower_code_and_validation() -> None:
-    # row [0.5, 0, 0.5]: argmax tie -> -1; true -1 -> correct, conf .5 in bin 1 of 2
+    # [0.5, 0, 0.5]: ничья argmax -> -1; факт -1 -> верно, conf .5 попадает в бин 1 из 2
     r = reliability(np.array([-1]), np.array([[0.5, 0.0, 0.5]]), n_bins=2)
     assert r.bins[1].accuracy == 1.0
     with pytest.raises(ValueError, match="n_bins"):
@@ -88,9 +88,9 @@ def test_abstention_share() -> None:
 
 
 def test_threshold_sweep_tau_zero_equals_argmax_metrics() -> None:
-    # pred = argmax. Confusion: true -1 [2,1,0]; true 0 [0,3,1]; true 1 [1,1,1].
+    # прогноз = argmax. Матрица: факт -1 [2,1,0]; факт 0 [0,3,1]; факт 1 [1,1,1].
     # F1: -1: 2/3; 0: P=3/5, R=3/4 -> 2/3; 1: P=1/2, R=1/3 -> 2/5. macro = 26/45
-    # balanced acc = (2/3 + 3/4 + 1/3) / 3 = 7/12
+    # balanced accuracy = (2/3 + 3/4 + 1/3) / 3 = 7/12
     p = threshold_sweep(Y_TRUE, PROBA, [0.0])[0]
     assert p.abstain_share == 0.0
     assert p.coverage == 1.0
@@ -102,9 +102,9 @@ def test_threshold_sweep_tau_zero_equals_argmax_metrics() -> None:
 
 
 def test_threshold_sweep_mid_threshold() -> None:
-    # tau=.6: conf<.6 (six rows with conf .5) -> NEUTRAL. pred = [0,-1,0,0,0,0,0,1,0,0]
-    # confusion: -1: [1,2,0]; 0: [0,4,0]; 1: [0,2,1]. col sums 1, 8, 1.
-    # F1: -1: P=1,R=1/3 -> .5; 0: P=.5,R=1 -> 2/3; 1: P=1,R=1/3 -> .5. macro = 5/9; bal = 5/9
+    # tau=.6: conf<.6 (6 строк с conf .5) -> NEUTRAL. прогноз = [0,-1,0,0,0,0,0,1,0,0]
+    # матрица: -1: [1,2,0]; 0: [0,4,0]; 1: [0,2,1]. суммы столбцов: 1, 8, 1.
+    # F1: -1: P=1, R=1/3 -> .5; 0: P=.5, R=1 -> 2/3; 1: P=1, R=1/3 -> .5. macro=5/9; bal=5/9
     p = threshold_sweep(Y_TRUE, PROBA, [0.6])[0]
     assert p.abstain_share == pytest.approx(0.6)
     assert p.coverage == pytest.approx(0.4)
@@ -113,7 +113,7 @@ def test_threshold_sweep_mid_threshold() -> None:
 
 
 def test_threshold_sweep_above_one_abstains_everything() -> None:
-    # all NEUTRAL: class 0: P=.4, R=1 -> F1 4/7; others 0 -> macro 4/21; balanced = 1/3
+    # все NEUTRAL: класс 0: P=.4, R=1 -> F1=4/7; остальные 0 -> macro=4/21; balanced=1/3
     p = threshold_sweep(Y_TRUE, PROBA, [1.01])[0]
     assert p.abstain_share == 1.0
     assert p.coverage == 0.0
@@ -122,7 +122,7 @@ def test_threshold_sweep_above_one_abstains_everything() -> None:
 
 
 def test_threshold_equal_to_confidence_is_not_abstained() -> None:
-    # rule is conf < tau: tau=.5 keeps rows with conf exactly .5
+    # правило conf < tau: при tau=.5 строки с conf ровно .5 не отсеиваются
     p = threshold_sweep(Y_TRUE, PROBA, [0.5])[0]
     assert p.abstain_share == 0.0
 
@@ -138,11 +138,11 @@ def test_threshold_sweep_order_and_validation() -> None:
 
 
 def test_reliability_bin_edges_are_float_safe() -> None:
-    # 0.58 * 100 = 57.99999999999999 (floor would give bin 57); 0.58 is the lower edge of bin 58
+    # 0.58 * 100 = 57.99999999999999 (floor дал бы бин 57), но 0.58 — нижняя граница бина 58
     r = reliability(np.array([-1]), np.array([[0.58, 0.42, 0.0]]), n_bins=100)
     assert r.bins[58].count == 1
     assert r.bins[57].count == 0
-    # exact edge 0.5 with 10 bins -> bin 5; confidence 1.0 -> last (closed) bin
+    # точная граница 0.5 при 10 бинах -> бин 5; уверенность 1.0 -> последний (замкнутый) бин
     r10 = reliability(np.array([-1, 0]), np.array([[0.5, 0.5, 0.0], [0.0, 1.0, 0.0]]))
     assert [b.count for b in r10.bins][5] == 1
     assert [b.count for b in r10.bins][9] == 1

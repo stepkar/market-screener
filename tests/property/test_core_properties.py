@@ -1,4 +1,4 @@
-"""Property-based tests for core."""
+"""Property-based тесты ядра."""
 
 from __future__ import annotations
 

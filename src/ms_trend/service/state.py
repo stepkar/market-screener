@@ -1,19 +1,20 @@
-"""Idempotency state: processed keys and their stored results (architecture 11.4).
+"""Состояние идемпотентности: обработанные ключи и их сохранённые результаты.
 
-SQLite (stdlib), one connection guarded by a lock, so FastAPI sync endpoints may call the store
-from worker threads. File databases run in WAL mode with ``synchronous=FULL``: a result that was
-acknowledged is durable, which is what restart-safe idempotency needs.
+SQLite (stdlib), одно соединение под блокировкой, чтобы синхронные эндпоинты FastAPI могли
+обращаться к хранилищу из рабочих потоков. Файловые БД работают в режиме WAL с
+``synchronous=FULL``: подтверждённый результат сохраняется на диск, что гарантирует
+идемпотентность при перезапусках.
 
-Key format (decision, ambiguous in the plan): ``sha256`` hex of
-``symbol|timeframe|window_end_ts_ms|task|model_version`` where ``window_end_ts_ms`` is the integer
-Unix timestamp in milliseconds exactly as in the payload. Fail-closed: a text part containing the
-separator ``|`` is rejected (``ValueError``) instead of being escaped, because two different
-tuples must never share a key.
+Формат ключа: ``sha256`` в hex от ``symbol|timeframe|window_end_ts_ms|task|model_version``, где
+``window_end_ts_ms`` — целая Unix-метка времени в миллисекундах ровно как в payload. В режиме
+fail-closed текстовая часть с разделителем ``|`` отклоняется (``ValueError``) вместо
+экранирования, чтобы два разных кортежа никогда не дали один ключ.
 
-``processing_id`` is ``uuid5(PROCESSING_NAMESPACE, key)``; it is a pure function of the key.
+``processing_id`` вычисляется как ``uuid5(PROCESSING_NAMESPACE, key)`` — чистая функция ключа.
 
-Every storage failure (unwritable or corrupt file, lock timeout, newer schema, closed store) is a
-:class:`StateError`; callers decide how to degrade, the store never returns a guess.
+Любой сбой хранилища (недоступный или повреждённый файл, таймаут блокировки, более новая схема,
+закрытая БД) превращается в :class:`StateError`; стратегию деградации выбирает вызывающий код,
+хранилище никогда не возвращает догадок.
 """
 
 from __future__ import annotations
@@ -64,28 +65,28 @@ CREATE TABLE IF NOT EXISTS processed (
     created_at TEXT NOT NULL
 )
 """
-_SELECT: Final = f"SELECT {', '.join(_COLUMNS)} FROM processed WHERE idempotency_key = ?"  # noqa: S608 # constant column list
+_SELECT: Final = f"SELECT {', '.join(_COLUMNS)} FROM processed WHERE idempotency_key = ?"  # noqa: S608 # константный список колонок
 _INSERT: Final = (
-    f"INSERT OR IGNORE INTO processed ({', '.join(_COLUMNS)}) "  # noqa: S608 # constant column list
+    f"INSERT OR IGNORE INTO processed ({', '.join(_COLUMNS)}) "  # noqa: S608 # константный список колонок
     f"VALUES ({', '.join('?' for _ in _COLUMNS)})"
 )
 
 
 class StateError(MarketScreenerError):
-    """The idempotency store is unusable (I/O, corruption, lock timeout, schema mismatch)."""
+    """Хранилище идемпотентности недоступно (I/O, повреждение, таймаут блокировки, схема)."""
 
 
 def idempotency_key(
     symbol: str, timeframe: str, window_end_ts_ms: int, task: Task | str, model_version: str
 ) -> str:
-    """Stable key: ``sha256(symbol|timeframe|window_end_ts_ms|task|model_version)`` (hex)."""
+    """Стабильный ключ: ``sha256(symbol|timeframe|window_end_ts_ms|task|model_version)`` (hex)."""
     if isinstance(window_end_ts_ms, bool) or not isinstance(window_end_ts_ms, int):
         msg = "window_end_ts_ms must be an integer"
-        raise ValueError(msg)  # value-level contract
+        raise ValueError(msg)  # контракт на уровне значений
     parts = (symbol, timeframe, str(window_end_ts_ms), str(task), model_version)
     if not all(isinstance(p, str) for p in parts):
         msg = "key parts must be strings"
-        raise ValueError(msg)  # value-level contract
+        raise ValueError(msg)  # контракт на уровне значений
     if any(_SEPARATOR in p for p in parts):
         msg = f"key parts must not contain {_SEPARATOR!r}"
         raise ValueError(msg)
@@ -93,13 +94,13 @@ def idempotency_key(
 
 
 def processing_id(key: str) -> str:
-    """Deterministic ``processing_id`` of an idempotency key."""
+    """Детерминированный ``processing_id`` по ключу идемпотентности."""
     return str(uuid.uuid5(PROCESSING_NAMESPACE, key))
 
 
 @dataclass(frozen=True, slots=True)
 class StoredResult:
-    """One persisted result; ``result_json`` is the exact serialized ``ms-result.v1``."""
+    """Один сохранённый результат; ``result_json`` — точная сериализация ``ms-result.v1``."""
 
     idempotency_key: str
     processing_id: str
@@ -120,7 +121,7 @@ def _iso(value: dt.datetime) -> str:
 
 
 class StateStore:
-    """Thread-safe SQLite store of processed idempotency keys."""
+    """Потокобезопасное SQLite-хранилище обработанных ключей идемпотентности."""
 
     def __init__(self, path: Path | Literal[":memory:"]) -> None:
         self._lock = threading.RLock()
@@ -176,7 +177,7 @@ class StateStore:
         return self._conn
 
     def get(self, key: str) -> StoredResult | None:
-        """Stored result of ``key`` or ``None``."""
+        """Сохранённый результат по ключу ``key`` или ``None``."""
         with self._lock:
             conn = self._connection()
             try:
@@ -189,7 +190,7 @@ class StateStore:
         return StoredResult(*row)
 
     def has(self, key: str) -> bool:
-        """Whether ``key`` was stored."""
+        """Есть ли ``key`` в хранилище."""
         with self._lock:
             conn = self._connection()
             try:
@@ -201,7 +202,7 @@ class StateStore:
                 raise StateError(msg) from exc
         return row is not None
 
-    def put_if_absent(  # noqa: PLR0913 # one column per keyword
+    def put_if_absent(  # noqa: PLR0913 # по одному keyword-аргументу на колонку
         self,
         key: str,
         *,
@@ -214,7 +215,7 @@ class StateStore:
         result_json: str,
         created_at: dt.datetime,
     ) -> bool:
-        """Atomically store a result; ``True`` iff this call inserted it (the winner)."""
+        """Атомарно сохранить результат; ``True``, если запись вставил именно этот вызов."""
         values = (
             key,
             processing_id,
@@ -236,17 +237,18 @@ class StateStore:
             return cursor.rowcount == 1
 
     def iter_results(self, batch_size: int = 500) -> Iterator[StoredResult]:
-        """Every stored result, oldest first (insertion order), read in batches.
+        """Все сохранённые результаты от старых к новым (в порядке вставки), батчами.
 
-        The lock is held per batch only, so writers are not blocked for a whole scan. Rows
-        inserted during the scan may or may not be seen.
+        Блокировка удерживается только на чтение одного батча, чтобы не блокировать писателей
+        на всё сканирование. Строки, вставленные в процессе обхода, могут попасть или не попасть
+        в выдачу.
         """
         if batch_size < 1:
             msg = "batch_size must be >= 1"
             raise ValueError(msg)
         last_rowid = 0
         select = (
-            f"SELECT rowid, {', '.join(_COLUMNS)} FROM processed "  # noqa: S608 # constant column list
+            f"SELECT rowid, {', '.join(_COLUMNS)} FROM processed "  # noqa: S608 # константный список колонок
             "WHERE rowid > ? ORDER BY rowid LIMIT ?"
         )
         while True:
@@ -264,7 +266,7 @@ class StateStore:
                 yield StoredResult(*row[1:])
 
     def close(self) -> None:
-        """Close the database; later calls raise :class:`StateError`. Idempotent."""
+        """Закрыть БД; последующие вызовы бросают :class:`StateError`. Идемпотентно."""
         with self._lock:
             conn, self._conn = self._conn, None
             if conn is not None:

@@ -1,4 +1,4 @@
-"""`ms-trend split freeze` and `ms-trend evaluate --final` (S2.3)."""
+"""Команды `ms-trend split freeze` и `ms-trend evaluate --final`."""
 
 from __future__ import annotations
 
@@ -105,7 +105,7 @@ def test_freeze_writes_the_manifest(ws: Workspace) -> None:
     assert "OK written" in result.output
     m = read_split_manifest(ws.out)
     assert m.boundaries.mode == "fractions"
-    assert m.fold_unit == "time"  # fixtures span < 6 UTC days
+    assert m.fold_unit == "time"  # фикстуры короче 6 суток UTC
     assert m.n_folds == len(m.folds) == 5
     assert m.universe_symbols is None
     kept = sum(p.counts.examples for p in m.parts.values())

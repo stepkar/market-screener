@@ -1,13 +1,14 @@
-"""Window sampler over ``clean-v1`` (Arch. §6.2, §7).
+"""Оконный сэмплер поверх ``clean-v1``.
 
-An example is ``(symbol, t)``: the window is the ``window`` consecutive 1-minute rows
-``t-63..t`` (``t`` = last row). Valid only if the whole window lies in ONE ``segment_id``
-(and the timestamps are really consecutive minutes) and no row has ``stale_run``.
-``outlier`` is a whole-file flag and is neither a feature nor a filter here.
+Пример задаётся парой ``(symbol, t)``: окно состоит из ``window`` подряд идущих 1-минутных строк
+``t-63..t`` (``t`` — последняя строка). Окно валидно, только если целиком лежит внутри одного
+``segment_id`` (таймстемпы идут строго с шагом в минуту) и ни одна строка не помечена
+``stale_run``. Флаг ``outlier`` рассчитывается по всему файлу и здесь не используется ни как
+признак, ни как фильтр.
 
-Arrays: ``SymbolWindows.view`` is a zero-copy ``(rows-w+1, w, 6)`` view
-(``sliding_window_view``); ``positions`` index the valid windows in it.
-Only ``gather`` copies (batch on demand).
+Массивы: ``SymbolWindows.view`` — zero-copy view формы ``(rows-w+1, w, 6)``
+(``sliding_window_view``); ``positions`` хранит индексы валидных окон в нём.
+Копирование происходит только в ``gather`` (батч по требованию).
 """
 
 from __future__ import annotations
@@ -33,39 +34,39 @@ Array = np.ndarray[Any, Any]
 
 
 class SampleExclusion(StrEnum):
-    """Why a candidate window end ``t`` is not an example (one reason, priority order)."""
+    """Причина, по которой кандидат ``t`` не стал примером (одна причина, в порядке приоритета)."""
 
-    WARMUP = "warmup"  # fewer than window-1 rows before t in the file
-    SEGMENT_BREAK = "segment_break"  # window spans a segment boundary / non-consecutive minutes
-    STALE_RUN = "stale_run"  # some window row has stale_run
+    WARMUP = "warmup"  # меньше window-1 строк до t в файле
+    SEGMENT_BREAK = "segment_break"  # окно пересекает границу сегмента / пропуск минут
+    STALE_RUN = "stale_run"  # хотя бы одна строка окна имеет stale_run
 
 
 @dataclass(frozen=True)
 class SymbolWindows:
-    """Valid windows of one symbol. ``end_rows``/``timestamps`` are aligned with ``positions``."""
+    """Валидные окна одного инструмента. ``end_rows``/``timestamps`` выровнены с ``positions``."""
 
     symbol: str
     window: int
     values: Array  # (rows, 6) float64, C-contiguous
-    view: Array  # (rows-w+1, w, 6), zero-copy view of ``values``
-    positions: Array  # int64 indices into ``view`` (window start row == position)
+    view: Array  # (rows-w+1, w, 6), zero-copy view поверх ``values``
+    positions: Array  # int64-индексы в ``view`` (начальная строка окна == position)
     end_rows: Array  # positions + w - 1
-    timestamps: Array  # int64 ms of t
+    timestamps: Array  # int64 ms для t
     segment_ids: Array  # int32
-    exclusions: Mapping[str, int]  # reason -> number of candidate ends
+    exclusions: Mapping[str, int]  # причина -> число отброшенных кандидатов
 
     def __len__(self) -> int:
         return int(self.positions.size)
 
     def gather(self, which: Array | None = None) -> Array:
-        """Copy windows into ``(n, w, 6)`` float64; ``which`` indexes into the valid list."""
+        """Скопировать окна в ``(n, w, 6)`` float64; ``which`` индексирует валидные окна."""
         pos = self.positions if which is None else self.positions[which]
         return np.ascontiguousarray(self.view[pos])
 
 
 @dataclass(frozen=True)
 class SampleIndex:
-    """All symbols' valid windows."""
+    """Валидные окна по всем инструментам."""
 
     window: int
     symbols: Mapping[str, SymbolWindows]
@@ -81,7 +82,7 @@ class SampleIndex:
         return total
 
     def frame(self) -> pd.DataFrame:
-        """Index table ``(symbol, timestamp, end_row, segment_id)`` sorted by symbol, time."""
+        """Индексная таблица ``(symbol, timestamp, end_row, segment_id)`` по symbol и времени."""
         parts = [
             pd.DataFrame(
                 {
@@ -116,12 +117,12 @@ def _timestamps_ms(symbol: str, frame: pd.DataFrame) -> Array:
     if pd.api.types.is_datetime64_any_dtype(column):
         return np.asarray(pd.DatetimeIndex(column).as_unit("ms").asi8, dtype=np.int64)
     if pd.api.types.is_integer_dtype(column):
-        return np.asarray(column.to_numpy(), dtype=np.int64)  # epoch ms
+        return np.asarray(column.to_numpy(), dtype=np.int64)  # мс с начала эпохи
     raise DataValidationError(f"{symbol}: timestamp must be datetime64 (UTC) or int64 ms")
 
 
 def sample_symbol(symbol: str, frame: pd.DataFrame, window: int = LOOKBACK_STEPS) -> SymbolWindows:
-    """Index valid windows of one ``clean-v1`` symbol frame (rows must be time-ordered)."""
+    """Проиндексировать валидные окна фрейма ``clean-v1`` (строки отсортированы по времени)."""
     if window < 1:
         raise DataValidationError("window must be >= 1")
     _check_columns(symbol, frame)
@@ -170,7 +171,7 @@ def sample_symbol(symbol: str, frame: pd.DataFrame, window: int = LOOKBACK_STEPS
 def build_sample_index(
     clean: Mapping[str, pd.DataFrame], window: int = LOOKBACK_STEPS
 ) -> SampleIndex:
-    """Sampler over ``read_clean`` output."""
+    """Собрать индекс окон поверх результата ``read_clean``."""
     return SampleIndex(
         window=window,
         symbols={s: sample_symbol(s, clean[s], window) for s in sorted(clean)},

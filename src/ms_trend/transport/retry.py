@@ -1,9 +1,10 @@
-"""Retry with exponential backoff and jitter for result publishing (architecture 11.7).
+"""Повторы с экспоненциальным backoff и джиттером для публикации результатов.
 
-``call_with_retry`` is HTTP-agnostic: the publisher turns a retryable failure into
-:class:`RetryableError` and a non-retryable one into :class:`PublishError`. Time and randomness are
-injected, so tests never sleep. The total time budget (``max_elapsed_s``) is never exceeded by a
-sleep: when the next sleep does not fit, the call gives up instead.
+``call_with_retry`` не привязан к HTTP: публикатор превращает временный сбой в
+:class:`RetryableError`, а фатальный — в :class:`PublishError`. Время и генератор случайных
+чисел внедряются, поэтому тесты не ждут в ``sleep``. Общий бюджет времени (``max_elapsed_s``)
+никогда не превышается ожиданием: если следующая пауза не укладывается в остаток, попытки
+прекращаются.
 """
 
 from __future__ import annotations
@@ -30,9 +31,9 @@ _HTTP_SERVER_MAX: Final = 599
 
 
 class RetryableError(MarketScreenerError):
-    """A publish attempt failed in a way that may succeed later.
+    """Попытка публикации сорвалась, но повтор может оказаться успешным.
 
-    ``retry_after_s`` is the receiver's hint (``Retry-After`` seconds) or ``None``.
+    ``retry_after_s`` — подсказка получателя (секунды из ``Retry-After``) или ``None``.
     """
 
     def __init__(self, message: str, retry_after_s: float | None = None) -> None:
@@ -41,15 +42,15 @@ class RetryableError(MarketScreenerError):
 
 
 class FatalPublishError(PublishError):
-    """The receiver rejected the result for good (non-retryable HTTP status)."""
+    """Получатель окончательно отклонил результат (неповторяемый HTTP-статус)."""
 
 
 class RetryExhaustedError(PublishError):
-    """Retryable failures used up the attempts or the time budget."""
+    """Временные ошибки исчерпали число попыток или бюджет времени."""
 
 
 def classify_status(code: int) -> Literal["ok", "retry", "fatal"]:
-    """2xx ok; 429 and 5xx retry; everything else (other 4xx, 1xx, 3xx) is fatal."""
+    """2xx — ok; 429 и 5xx — retry; всё остальное (прочие 4xx, 1xx, 3xx) — fatal."""
     if _HTTP_OK_MIN <= code <= _HTTP_OK_MAX:
         return "ok"
     if code == _HTTP_TOO_MANY or _HTTP_SERVER_MIN <= code <= _HTTP_SERVER_MAX:
@@ -59,7 +60,7 @@ def classify_status(code: int) -> Literal["ok", "retry", "fatal"]:
 
 @dataclass(frozen=True, slots=True)
 class RetryPolicy:
-    """Backoff parameters. ``jitter`` is the random fraction of each delay (1.0 = full jitter)."""
+    """Параметры backoff. ``jitter`` — случайная доля задержки (1.0 = полный джиттер)."""
 
     max_attempts: int = 5
     max_elapsed_s: float = 30.0
@@ -81,7 +82,7 @@ class RetryPolicy:
             raise ValueError(msg)
 
     def backoff(self, attempt: int, rand: float) -> float:
-        """Delay after the ``attempt``-th failure (1-based): capped exponential, jittered."""
+        """Задержка после ``attempt``-й неудачи (с 1): ограниченный экспоненциальный backoff."""
         ceiling = min(self.max_delay_s, self.base_delay_s * 2.0 ** (attempt - 1))
         return ceiling * (1.0 - self.jitter * rand)
 
@@ -94,10 +95,10 @@ def call_with_retry[T](
     monotonic: Callable[[], float] = time.monotonic,
     rand: Callable[[], float] = random.random,
 ) -> T:
-    """Call ``fn`` until it returns, retrying :class:`RetryableError` per ``policy``.
+    """Вызывать ``fn`` до успеха, повторяя при :class:`RetryableError` по политике ``policy``.
 
-    :class:`PublishError` from ``fn`` propagates at once (not retryable). When attempts or the
-    time budget run out, :class:`RetryExhaustedError` is raised, chained to the last failure.
+    :class:`PublishError` из ``fn`` пробрасывается сразу (без повторов). Когда исчерпаны попытки
+    или бюджет времени, выбрасывается :class:`RetryExhaustedError` с привязкой к последней ошибке.
     """
     started = monotonic()
     attempt = 0
@@ -124,7 +125,7 @@ def call_with_retry[T](
 def _next_delay(
     policy: RetryPolicy, exc: RetryableError, attempt: int, remaining: float, rand: float
 ) -> float | None:
-    """Seconds to sleep, or ``None`` when the budget does not allow another attempt."""
+    """Секунды ожидания или ``None``, если остаток бюджета не позволяет новую попытку."""
     if remaining <= 0:
         return None
     hint = exc.retry_after_s

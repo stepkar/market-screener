@@ -1,7 +1,8 @@
-"""``ms-trend train | evaluate | infer | reproduce``: thin commands over the part-1 pipeline.
+"""``ms-trend train | evaluate | infer | reproduce``: тонкие CLI-команды пайплайна части 1.
 
-The logic lives in ``train.py``, ``evaluate.py``, ``infer.py`` and ``reproduce.py``; this module
-only turns options into requests and errors into exit code 1. ``cli.py`` registers the commands.
+Вся логика вынесена в ``train.py``, ``evaluate.py``, ``infer.py`` и ``reproduce.py``; этот модуль
+лишь преобразует опции в объекты запросов, а ошибки — в код выхода 1. Команды регистрируются в
+``cli.py``.
 """
 
 from __future__ import annotations
@@ -67,13 +68,13 @@ def _fail(exc: Exception) -> typer.Exit:
 
 
 def _existing(explicit: Path | None, default: Path) -> Path | None:
-    """``explicit`` if given, else ``default`` when it exists, else ``None`` (not verified)."""
+    """``explicit``, если задан; иначе ``default``, если файл существует; иначе ``None``."""
     if explicit is not None:
         return explicit
     return default if default.is_file() else None
 
 
-def _paths(  # noqa: PLR0913  # one value per CLI option
+def _paths(  # noqa: PLR0913  # по одному значению на CLI-опцию
     config: Path,
     split_config: Path | None,
     labeler_config: Path | None,
@@ -121,7 +122,7 @@ _TAKEN_NAMES: Final = frozenset(
 
 
 def _compare_models(values: list[str] | None) -> tuple[CompareModel, ...]:
-    """Parse ``--compare NAME=MODEL:CONFIG`` options; names must be new and distinct."""
+    """Разобрать опции ``--compare NAME=MODEL:CONFIG``; имена должны быть уникальными и новыми."""
     out: list[CompareModel] = []
     for value in values or []:
         name, _, rest = value.partition("=")
@@ -133,7 +134,7 @@ def _compare_models(values: list[str] | None) -> tuple[CompareModel, ...]:
     return tuple(out)
 
 
-def train_command(  # noqa: PLR0913, PLR0917  # one CLI option per parameter
+def train_command(  # noqa: PLR0913, PLR0917  # по одной CLI-опции на параметр
     config: ConfigOption = DEFAULT_CONFIG,
     split_config: SplitConfigOption = None,
     labeler_config: LabelerConfigOption = None,
@@ -163,7 +164,7 @@ def train_command(  # noqa: PLR0913, PLR0917  # one CLI option per parameter
         ),
     ] = "prior_shift",
 ) -> None:
-    """Train the direction model and its baselines on train/val; write artifacts and a run log."""
+    """Обучить модель направления и бейзлайны на train/val; записать артефакты и журнал запуска."""
     try:
         paths = _paths(
             config,
@@ -212,7 +213,7 @@ def train_command(  # noqa: PLR0913, PLR0917  # one CLI option per parameter
         )
 
 
-def evaluate_command(  # noqa: PLR0913, PLR0917  # one CLI option per parameter
+def evaluate_command(  # noqa: PLR0913, PLR0917  # по одной CLI-опции на параметр
     final: Annotated[
         bool, typer.Option("--final", help="Evaluate on the frozen test period and journal it.")
     ] = False,
@@ -245,7 +246,7 @@ def evaluate_command(  # noqa: PLR0913, PLR0917  # one CLI option per parameter
         ),
     ] = None,
 ) -> None:
-    """Score the model against the baselines: on val, or with --final on the frozen test part."""
+    """Оценить модель против бейзлайнов: на val или, с ``--final``, на замороженном test."""
     if not model:
         typer.echo("--model is required", err=True)
         raise typer.Exit(code=1)
@@ -322,7 +323,7 @@ def infer_command(
     ] = None,
     max_staleness_s: Annotated[float, typer.Option(min=1.0, help="Staleness limit.")] = 900.0,
 ) -> None:
-    """Print the ms-result.v1 of every item of a window file, using the active model."""
+    """Вывести ms-result.v1 для каждого элемента файла окна, используя активную модель."""
     stamp = now
     if stamp is not None and stamp.tzinfo is None:
         stamp = stamp.replace(tzinfo=dt.UTC)
@@ -362,7 +363,7 @@ def reproduce_part1(
         bool, typer.Option("--fixtures", help="Run on fixtures/raw in a scratch workdir.")
     ] = False,
 ) -> None:
-    """data -> labels -> features -> split check -> train -> evaluate -> activate -> infer."""
+    """data -> labels -> features -> проверка сплита -> train -> evaluate -> activate -> infer."""
     try:
         steps = run_reproduce_part1(raw_dir=raw_dir, workdir=workdir, fixtures=fixtures)
     except (MarketScreenerError, ValueError, OSError) as exc:

@@ -1,4 +1,4 @@
-"""Version-control helpers."""
+"""Хелперы для работы с системой контроля версий."""
 
 from __future__ import annotations
 
@@ -12,10 +12,10 @@ _GIT_TIMEOUT_S: Final = 5.0
 
 
 def git_sha() -> str:
-    """Return the git HEAD commit of the source tree, or ``"unknown"``."""
+    """Вернуть SHA коммита git HEAD для дерева исходников или ``"unknown"``."""
     try:
-        proc = subprocess.run(  # fixed argv, no user input
-            ["git", "rev-parse", "HEAD"],  # noqa: S607  # git from PATH is intended
+        proc = subprocess.run(  # фиксированный argv, без пользовательского ввода
+            ["git", "rev-parse", "HEAD"],  # noqa: S607  # запуск git из PATH намеренный
             capture_output=True,
             text=True,
             check=False,

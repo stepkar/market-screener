@@ -1,4 +1,4 @@
-"""feature-schema.json: generated from the code, stable hash, committed copy has not drifted."""
+"""feature-schema.json: генерация из кода, стабильный хэш, актуальность в репозитории."""
 
 from __future__ import annotations
 
@@ -66,7 +66,7 @@ def test_hash_is_the_sha256_of_the_canonical_body_and_stable() -> None:
     assert first["schema_hash"] == hashlib.sha256(canonical.encode()).hexdigest()
     assert schema_hash(first) == first["schema_hash"]
     shuffled = dict(reversed(list(first.items())))
-    assert schema_hash(shuffled) == first["schema_hash"]  # key order does not matter
+    assert schema_hash(shuffled) == first["schema_hash"]  # порядок ключей не влияет
 
 
 def test_hash_is_the_same_in_a_fresh_interpreter() -> None:
@@ -145,7 +145,7 @@ def test_math_fingerprint_follows_the_maths_not_only_the_names(
     assert math_fingerprint(FeatureSetConfig(groups=GROUP_ORDER[:-1])) == base["math_fingerprint"]
     lagged = FeatureSetConfig(groups=GROUP_ORDER[:-1], rd_lag_bars=3)
     assert math_fingerprint(lagged) != base["math_fingerprint"]
-    monkeypatch.setattr(window, "EPS_SIGMA", 1e-2)  # same names, same CONSTANTS, other numbers
+    monkeypatch.setattr(window, "EPS_SIGMA", 1e-2)  # те же имена и константы, другие числа
     changed = build_feature_schema()
     assert [f["name"] for f in changed["features"]] == [f["name"] for f in base["features"]]
     assert changed["math_fingerprint"] != base["math_fingerprint"]

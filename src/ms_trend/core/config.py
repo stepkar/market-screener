@@ -1,4 +1,4 @@
-"""Configuration models and YAML loader."""
+"""Модели конфигурации и загрузчик YAML."""
 
 from __future__ import annotations
 
@@ -38,13 +38,13 @@ _FEATURE_GROUPS: Final = frozenset(
 
 
 class FrozenModel(BaseModel):
-    """Base class for config models: immutable, no unknown keys."""
+    """Базовый класс для моделей конфигов: неизменяемый, без лишних ключей."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
 
 class PathsConfig(FrozenModel):
-    """Filesystem locations."""
+    """Пути в файловой системе."""
 
     data_dir: Path = Path("data")
     artifacts_dir: Path = Path("artifacts")
@@ -53,7 +53,7 @@ class PathsConfig(FrozenModel):
 
 
 class ComputeConfig(FrozenModel):
-    """Thread budget."""
+    """Бюджет потоков."""
 
     total_threads: Annotated[int, Field(ge=1, le=256)] = 16
     parallel_folds: Annotated[int, Field(ge=1)] = 4
@@ -68,7 +68,7 @@ class ComputeConfig(FrozenModel):
 
 
 class BaseConfig(FrozenModel):
-    """Global settings shared by all tasks."""
+    """Глобальные настройки, общие для всех задач."""
 
     seed: Annotated[int, Field(ge=0)] = 42
     paths: PathsConfig = Field(default_factory=PathsConfig)
@@ -76,7 +76,7 @@ class BaseConfig(FrozenModel):
 
 
 class DirectionStateLabelerConfig(FrozenModel):
-    """Labels of the persistent direction state."""
+    """Параметры разметки устойчивого состояния направления."""
 
     kind: Literal["direction_state"]
     horizon: Annotated[int, Field(ge=1)] = 10
@@ -90,17 +90,17 @@ class DirectionStateLabelerConfig(FrozenModel):
 
     @property
     def availability_lag_bars(self) -> int:
-        """Bars after the label bar until the label is known."""
+        """Число баров после бара метки до момента, когда метка становится известна."""
         return self.horizon + self.min_duration - 1
 
     @property
     def purge_bars(self) -> int:
-        """Bars to purge between train and validation."""
+        """Число баров для purge между train и валидацией."""
         return self.availability_lag_bars
 
 
 class TurnLabelerConfig(FrozenModel):
-    """Labels of turn events."""
+    """Параметры разметки событий разворота."""
 
     kind: Literal["turn_detection"]
     k_before: Annotated[int, Field(ge=1)] = 3
@@ -115,12 +115,12 @@ class TurnLabelerConfig(FrozenModel):
 
     @property
     def availability_lag_bars(self) -> int:
-        """Bars after the label bar until the label is known."""
+        """Число баров после бара метки до момента, когда метка становится известна."""
         return self.k_after
 
     @property
     def purge_bars(self) -> int:
-        """Bars to purge between train and validation."""
+        """Число баров для purge между train и валидацией."""
         return self.detection_window + self.k_after
 
 
@@ -131,7 +131,7 @@ LabelerConfig = Annotated[
 
 
 class FeatureSetConfig(FrozenModel):
-    """Window feature set description."""
+    """Описание набора оконных фич."""
 
     name: str = "window_v1"
     version: str = "v1"
@@ -140,10 +140,10 @@ class FeatureSetConfig(FrozenModel):
     rd_lag_bars: Annotated[int, Field(ge=0)] = 0
     include_time: bool = False
     rd_mask_hours: Literal[24, 4] = 24
-    """The rd step is masked on rows whose open time is a multiple of this many hours (UTC).
+    """Шаг rd маскируется на свечах, чьё время открытия кратно этому числу часов (UTC).
 
-    24 is the 00:00 UTC reset only; 4 also masks the 04/08/12/16/20 UTC boundaries where the
-    customer reports rd jumps. Part of the feature schema only when it is not 24.
+    24 — только обнуление в 00:00 UTC; 4 — дополнительно маскирует границы 04/08/12/16/20 UTC,
+    где по данным заказчика бывают скачки rd. Входит в схему фич только при значении != 24.
     """
 
     @field_validator("groups")
@@ -170,7 +170,7 @@ class FeatureSetConfig(FrozenModel):
 
 
 class SplitConfig(FrozenModel):
-    """Walk-forward split parameters; fractions or absolute boundaries."""
+    """Параметры walk-forward сплита: доли или абсолютные границы по времени."""
 
     train_frac: Annotated[float, Field(gt=0.0, lt=1.0)] = 0.60
     val_frac: Annotated[float, Field(gt=0.0, lt=1.0)] = 0.15
@@ -205,7 +205,7 @@ class SplitConfig(FrozenModel):
 
 
 class PostprocessConfig(FrozenModel):
-    """Smoothing and confirmation of raw predictions."""
+    """Сглаживание и подтверждение сырых предсказаний."""
 
     smoothing: Literal["none", "mean", "ema"] = "ema"
     k: Annotated[int, Field(ge=1, le=_MAX_SMOOTHING_K)] = 5
@@ -221,17 +221,17 @@ class PostprocessConfig(FrozenModel):
 
 
 class ModelSpec(FrozenModel):
-    """Model description."""
+    """Описание модели."""
 
     kind: Annotated[str, Field(min_length=1)]
     name: str | None = None
     params: dict[str, JsonValue] = Field(default_factory=dict)
     train_stride: Annotated[int, Field(ge=1)] = 1
-    """Keep every ``train_stride``-th minute (absolute minute grid) of the train part only."""
+    """Оставлять каждую ``train_stride``-ю минуту (по абсолютной сетке минут) только в train."""
 
 
 class TaskConfig(FrozenModel):
-    """Full description of one (task, timeframe) training setup."""
+    """Полное описание конфигурации обучения для одной пары (task, timeframe)."""
 
     task: Task
     timeframe: Timeframe
@@ -264,13 +264,13 @@ class TaskConfig(FrozenModel):
 
     @property
     def purge_bars(self) -> int:
-        """Bars to purge between train and validation."""
+        """Число баров для purge между train и валидацией."""
         override = self.split.purge_bars
         return self.labeler.purge_bars if override is None else override
 
 
 class DecisionConfig(FrozenModel):
-    """Decision layer thresholds."""
+    """Пороги слоя принятия решений."""
 
     tau_direction: Annotated[float, Field(ge=0.0, le=1.0)] = 0.6
     tau_turn: Annotated[float, Field(ge=0.0, le=1.0)] = 0.6
@@ -291,7 +291,7 @@ class DecisionConfig(FrozenModel):
 
 
 class PaperTradePart(FrozenModel):
-    """One replayed period of the paper trading: UTC window ``[start, end)`` and its predictions."""
+    """Один прогоняемый период paper-трейдинга: UTC-окно ``[start, end)`` и его предсказания."""
 
     start: dt.datetime
     end: dt.datetime
@@ -309,7 +309,7 @@ class PaperTradePart(FrozenModel):
 
 
 class PaperTradeConfig(FrozenModel):
-    """Frozen rules of the offline paper trading (``configs/paper_trade.yaml``)."""
+    """Замороженные правила офлайн-эмуляции paper-трейдинга (``configs/paper_trade.yaml``)."""
 
     fee_bps: Annotated[float, Field(ge=0.0)] = 5.5
     slippage_bps: Annotated[float, Field(ge=0.0)] = 2.0
@@ -325,7 +325,7 @@ class PaperTradeConfig(FrozenModel):
 
     @property
     def default_cost_bps(self) -> float:
-        """Total cost per side of the main rows: fee plus slippage."""
+        """Суммарные издержки на сторону для основных строк: комиссия плюс проскальзывание."""
         return self.fee_bps + self.slippage_bps
 
     @model_validator(mode="after")
@@ -348,11 +348,12 @@ class PaperTradeConfig(FrozenModel):
 
 
 def load_symbols_file(path: Path) -> tuple[str, ...]:
-    """Instrument names from a universe file.
+    """Прочитать список тикеров из файла юниверса.
 
-    ``.json``: a list of names, or an object whose ``symbols`` (or ``universe``) is a list of
-    names or of objects with a ``symbol`` key. Any other suffix: text, names separated by commas
-    or newlines, ``#`` starts a comment. Order is kept; an empty result is an error.
+    ``.json``: список имён либо объект, у которого поле ``symbols`` (или ``universe``) содержит
+    список строк или объектов с ключом ``symbol``. Для прочих расширений — текст с разделителями
+    (запятые или переводы строк), ``#`` начинает комментарий. Порядок сохраняется; пустой список
+    считается ошибкой.
     """
     try:
         text = path.read_text(encoding="utf-8")
@@ -381,7 +382,7 @@ def load_symbols_file(path: Path) -> tuple[str, ...]:
 def _json_symbol_names(items: object, path: Path) -> tuple[str, ...]:
     if not isinstance(items, list):
         msg = f"symbols file {path}: expected a list or an object with 'symbols'"
-        raise ValueError(msg)  # value-level contract
+        raise ValueError(msg)  # контракт на уровне значения
     names: list[str] = []
     for item in items:
         name = item.get("symbol") if isinstance(item, dict) else item
@@ -411,7 +412,7 @@ _SECRET_PARAM_WORDS: Final = (
 
 
 class ServiceSettings(BaseSettings):
-    """Runtime service settings read from ``MS_*`` environment variables."""
+    """Рантайм-настройки сервиса из переменных окружения ``MS_*``."""
 
     model_config = SettingsConfigDict(
         env_prefix="MS_", frozen=True, extra="forbid", hide_input_in_errors=True
@@ -450,13 +451,13 @@ class ServiceSettings(BaseSettings):
     latency_budget_ms: Annotated[float, Field(gt=0.0)] = 100.0
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     log_format: Literal["json", "text"] = "json"
-    host: str = "0.0.0.0"  # noqa: S104  # service runs in a container and must bind all interfaces
+    host: str = "0.0.0.0"  # noqa: S104  # сервис работает в контейнере и слушает все интерфейсы
     port: Annotated[int, Field(ge=1, le=65535)] = 8000
 
     @model_validator(mode="before")
     @classmethod
     def _symbols_from_file(cls, data: object) -> object:
-        """``allowed_symbols_file`` fills ``allowed_symbols`` unless it is set explicitly."""
+        """``allowed_symbols_file`` заполняет ``allowed_symbols``, если он не задан явно."""
         if not isinstance(data, dict):
             return data
         file = data.get("allowed_symbols_file")
@@ -545,7 +546,7 @@ class ServiceSettings(BaseSettings):
         return self
 
     def check_source_auth(self) -> None:
-        """Raise ``ValueError`` when the credentials the ``source_auth`` mode needs are missing."""
+        """Бросить ``ValueError``, если не хватает учётных данных для режима ``source_auth``."""
         if self.source_auth == "basic" and not (self.source_user and self.source_password):
             msg = "source_user and source_password are required when source_auth is 'basic'"
             raise ValueError(msg)
@@ -554,7 +555,7 @@ class ServiceSettings(BaseSettings):
             raise ValueError(msg)
 
     def enabled_task_pairs(self) -> tuple[tuple[Task, Timeframe], ...]:
-        """Enabled ``(task, timeframe)`` pairs."""
+        """Включённые пары ``(task, timeframe)``."""
         return tuple(_parse_task_pair(item) for item in self.enabled_tasks)
 
 
@@ -571,7 +572,7 @@ def _parse_task_pair(item: str) -> tuple[Task, Timeframe]:
 
 
 def load_yaml(path: Path) -> dict[str, JsonValue]:
-    """Read a YAML file whose top level is a mapping."""
+    """Прочитать YAML-файл, верхний уровень которого — словарь."""
     try:
         text = path.read_text(encoding="utf-8")
     except OSError as exc:
@@ -593,7 +594,7 @@ def load_yaml(path: Path) -> dict[str, JsonValue]:
 def deep_merge(
     base: Mapping[str, JsonValue], override: Mapping[str, JsonValue]
 ) -> dict[str, JsonValue]:
-    """Merge ``override`` over ``base``: mappings merge recursively, everything else is replaced."""
+    """Слить ``override`` поверх ``base``: словари сливаются рекурсивно, остальное заменяется."""
     merged: dict[str, JsonValue] = {k: copy.deepcopy(v) for k, v in base.items()}
     for key, value in override.items():
         current = merged.get(key)
@@ -622,7 +623,7 @@ def _load_resolved(path: Path, chain: tuple[Path, ...]) -> dict[str, JsonValue]:
 
 
 def load_config[M: BaseModel](path: Path, schema: type[M]) -> M:
-    """Load a YAML config (following ``extends``) and validate it against ``schema``."""
+    """Загрузить YAML-конфиг (с учётом ``extends``) и провалидировать по ``schema``."""
     data = _load_resolved(path, ())
     try:
         return schema.model_validate(data)
@@ -632,7 +633,7 @@ def load_config[M: BaseModel](path: Path, schema: type[M]) -> M:
 
 
 def config_hash(model: BaseModel) -> str:
-    """Stable sha256 hex digest of a config model."""
+    """Стабильный sha256-хеш модели конфига в hex."""
     payload = json.dumps(model.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
@@ -649,4 +650,4 @@ CONFIG_SCHEMAS: Final[Mapping[str, type[BaseModel]]] = {
     "decision.yaml": DecisionConfig,
     "paper_trade.yaml": PaperTradeConfig,
 }
-"""Glob pattern (relative to ``configs/``) -> schema of every YAML in the repository."""
+"""Glob-паттерн (относительно ``configs/``) -> схема каждого YAML в репозитории."""

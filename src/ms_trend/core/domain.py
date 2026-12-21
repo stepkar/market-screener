@@ -1,4 +1,4 @@
-"""Internal domain objects."""
+"""Внутренние доменные объекты."""
 
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ _PROBA_TOL = 1e-6
 def _in_unit(value: object) -> bool:
     if isinstance(value, bool) or not isinstance(value, Real):
         msg = f"expected a real number, got {type(value).__name__}"
-        raise ValueError(msg)  # value-level contract, ValueError by spec
+        raise ValueError(msg)  # контракт на уровне значения, по спецификации ValueError
     number = float(value)
     return math.isfinite(number) and 0.0 <= number <= 1.0
 
@@ -40,7 +40,7 @@ def _in_unit(value: object) -> bool:
 def _require_real(name: str, value: object) -> None:
     if isinstance(value, bool) or not isinstance(value, Real):
         msg = f"{name} must be a real number, got {type(value).__name__}"
-        raise ValueError(msg)  # value-level contract, ValueError by spec
+        raise ValueError(msg)  # контракт на уровне значения, по спецификации ValueError
 
 
 def _require_utc(name: str, value: dt.datetime) -> None:
@@ -75,7 +75,7 @@ def _check_probabilities(names: tuple[str, ...], probabilities: Mapping[str, flo
 
 @dataclass(frozen=True, slots=True)
 class Prediction:
-    """Class prediction of one task."""
+    """Предсказание класса для одной задачи."""
 
     task: Task
     label: Label
@@ -88,7 +88,7 @@ class Prediction:
         classes = self.task.classes
         if not isinstance(self.label, classes):
             msg = f"label must be a {classes.__name__} for task {self.task.value}"
-            raise ValueError(msg)  # value-level contract, ValueError by spec
+            raise ValueError(msg)  # контракт на уровне значения, по спецификации ValueError
         names = class_names(classes)
         _check_probabilities(names, self.probabilities)
         if not _in_unit(self.confidence):
@@ -96,7 +96,7 @@ class Prediction:
             raise ValueError(msg)
         if self.raw_label is not None and not isinstance(self.raw_label, classes):
             msg = f"raw_label must be a {classes.__name__}"
-            raise ValueError(msg)  # value-level contract, ValueError by spec
+            raise ValueError(msg)  # контракт на уровне значения, по спецификации ValueError
         object.__setattr__(
             self,
             "probabilities",
@@ -106,11 +106,11 @@ class Prediction:
 
     @property
     def code(self) -> int:
-        """Integer code of the label."""
+        """Целочисленный код метки."""
         return int(self.label)
 
 
-def _check_result(  # noqa: PLR0913  # shared invariants of both result types
+def _check_result(  # noqa: PLR0913  # общие инварианты для обоих типов результата
     *,
     model_version: ModelVersion | None,
     task: Task,
@@ -150,7 +150,7 @@ def _check_result(  # noqa: PLR0913  # shared invariants of both result types
 
 
 def _coerce_floats(result: ModelResult | DecisionResult) -> None:
-    """Replace numpy scalars in ``price`` / ``latency_ms`` with builtin floats."""
+    """Привести numpy-скаляры в ``price`` и ``latency_ms`` к обычным Python ``float``."""
     if result.price is not None:
         object.__setattr__(result, "price", float(result.price))
     if result.latency_ms is not None:
@@ -159,7 +159,7 @@ def _coerce_floats(result: ModelResult | DecisionResult) -> None:
 
 @dataclass(frozen=True, slots=True)
 class ModelResult:
-    """Result of one model task for one symbol and window."""
+    """Результат одной модельной задачи для конкретного тикера и окна."""
 
     task: Task
     symbol: Symbol
@@ -194,7 +194,7 @@ class ModelResult:
 
 @dataclass(frozen=True, slots=True)
 class DecisionInput:
-    """One model output consumed by the decision layer."""
+    """Выход одной модели, поступающий на вход слоя принятия решений."""
 
     task: Task
     timeframe: Timeframe
@@ -231,7 +231,7 @@ class DecisionInput:
 
 @dataclass(frozen=True, slots=True)
 class DecisionResult:
-    """Result of the decision task; ``task`` is always ``DECISION``."""
+    """Результат задачи принятия решений; ``task`` всегда ``DECISION``."""
 
     symbol: Symbol
     timeframe: Timeframe
@@ -262,7 +262,7 @@ class DecisionResult:
 
     @property
     def task(self) -> Task:
-        """Always ``Task.DECISION``."""
+        """Всегда возвращает ``Task.DECISION``."""
         return Task.DECISION
 
 
@@ -292,10 +292,10 @@ def _prediction_to_json(pred: Prediction) -> dict[str, object]:
 
 
 def to_json_dict(result: ModelResult | DecisionResult) -> dict[str, object]:
-    """JSON-ready dict of a result; enum labels by name, timestamps ISO-8601 with ``Z``.
+    """Словарь результата для сериализации в JSON: метки по имени, время в ISO-8601 с ``Z``.
 
-    ``model.name`` is always ``task.value`` (the task identifies the model slot); ``model`` is
-    ``None`` only when neither a model version nor a feature schema hash is set.
+    ``model.name`` всегда равно ``task.value`` (задача задаёт слот модели); ``model`` равно
+    ``None`` только когда не заданы ни версия модели, ни хеш схемы фич.
     """
     model: dict[str, object] | None = None
     if result.model_version is not None or result.feature_schema_hash is not None:

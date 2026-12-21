@@ -1,4 +1,4 @@
-"""Outbox: idempotent enqueue, persistence, attempts, storage failures."""
+"""Outbox: идемпотентная постановка, персистентность, попытки, ошибки хранилища."""
 
 from __future__ import annotations
 
@@ -56,7 +56,7 @@ def test_persists_across_reopen(tmp_path: Path, results: list[MsResult]) -> None
         pending = again.pending()
         assert [i.processing_id for i in pending] == [results[1].processing_id]
         assert pending[0].payload_json == results[1].model_dump_json()
-        assert again.enqueue(results[0]) is False  # sent rows are remembered
+        assert again.enqueue(results[0]) is False  # отправленные строки запоминаются
 
 
 def test_mark_failed_increments_attempts_and_cleans_error(results: list[MsResult]) -> None:
@@ -87,7 +87,7 @@ def test_mark_sent_clears_error_and_unknown_id_is_ignored(results: list[MsResult
 def test_closed_outbox_raises(results: list[MsResult]) -> None:
     outbox = Outbox(":memory:")
     outbox.close()
-    outbox.close()  # idempotent
+    outbox.close()  # идемпотентный вызов
     for call in (
         lambda: outbox.enqueue(results[0]),
         outbox.pending,
@@ -207,7 +207,7 @@ def test_fatal_attempts_and_dead_rows(results: list[MsResult]) -> None:
         assert outbox.dead_count() == 0
         outbox.mark_dead(key)
         assert (outbox.pending_count(), outbox.dead_count(), outbox.pending()) == (0, 1, [])
-        outbox.mark_sent(key)  # delivered after all: no longer dead
+        outbox.mark_sent(key)  # в итоге доставлено: больше не в dead
         assert outbox.dead_count() == 0
 
 

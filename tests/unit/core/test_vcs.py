@@ -1,4 +1,4 @@
-"""git_sha helper."""
+"""Тесты хелпера git_sha."""
 
 from __future__ import annotations
 

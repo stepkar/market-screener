@@ -1,4 +1,4 @@
-"""Direction matrix: join of examples and features, stride grid, class weights (S3.3a)."""
+"""Матрица направления: джойн примеров и фичей, сетка шага, веса классов."""
 
 from __future__ import annotations
 
@@ -47,7 +47,7 @@ def _same_keys(left: pd.DataFrame, right: pd.DataFrame) -> bool:
     )
 
 
-# ------------------------------------------------------------------ the join
+# ------------------------------------------------------------------ объединение
 
 
 def test_rows_follow_the_examples_and_carry_the_stored_features(
@@ -101,7 +101,7 @@ def test_x_does_not_depend_on_the_labels(
     )
     other["label_available_ts"] = other["label_available_ts"] + 12_345
     matrix = load_feature_matrix(features_root, other, feature_config)
-    assert (matrix.labels != direction_matrix.labels).all()  # every label really changed
+    assert (matrix.labels != direction_matrix.labels).all()  # каждая метка реально изменилась
     assert np.array_equal(matrix.labels, other["label"].to_numpy())
     assert np.array_equal(matrix.X, direction_matrix.X)
 
@@ -148,7 +148,7 @@ def test_only_the_key_and_feature_columns_are_read(
     assert requested == [["symbol", "timestamp", *matrix.feature_names]] * 3
 
 
-# ------------------------------------------------------------------ loud failures
+# ------------------------------------------------------------------ явные ошибки
 
 
 def _bad_value(frame: pd.DataFrame, row: int, name: str, value: float) -> pd.DataFrame:
@@ -170,8 +170,8 @@ def _drop_row(frame: pd.DataFrame, row: int) -> pd.DataFrame:
     return pd.concat([frame.iloc[:row], frame.iloc[row + 1 :]], ignore_index=True)
 
 
-# mode -> (how the feature file of one symbol is broken, the error it must give); ``row`` is the
-# file row of an example, ``names`` the feature names
+# mode -> (как ломаем файл фичей одного символа, ожидаемая ошибка); ``row`` — строка
+# примера в файле, ``names`` — имена фичей
 BROKEN: dict[str, tuple[Callable[[pd.DataFrame, int, tuple[str, ...]], pd.DataFrame], str]] = {
     "missing_row": (lambda f, r, _n: _drop_row(f, r), "1 examples have no feature row"),
     "duplicate_row": (lambda f, r, _n: _duplicate_row(f, r), "not strictly increasing"),
@@ -294,7 +294,7 @@ def test_take_copies_the_chosen_rows(direction_matrix: DirectionMatrix) -> None:
     assert not np.shares_memory(part.X, direction_matrix.X)
 
 
-# ------------------------------------------------------------------ the stride grid
+# ------------------------------------------------------------------ сетка шага
 
 
 def test_the_stride_grid_is_absolute_minutes() -> None:
@@ -304,16 +304,16 @@ def test_the_stride_grid_is_absolute_minutes() -> None:
     assert (
         stride_mask(minutes * MINUTE_MS + 59_999, 3).tolist()
         == stride_mask(minutes * MINUTE_MS, 3).tolist()
-    )  # the seconds of a minute do not move it
+    )  # секунды внутри минуты сетку не сдвигают
 
 
 def test_symbols_with_different_starts_share_one_grid() -> None:
-    early = np.arange(7, 40, dtype=np.int64) * MINUTE_MS  # starts at minute 7
-    late = np.arange(11, 40, dtype=np.int64) * MINUTE_MS  # starts at minute 11
+    early = np.arange(7, 40, dtype=np.int64) * MINUTE_MS  # старт с 7-й минуты
+    late = np.arange(11, 40, dtype=np.int64) * MINUTE_MS  # старт с 11-й минуты
     kept_early = early[stride_mask(early, 3)] // MINUTE_MS
     kept_late = late[stride_mask(late, 3)] // MINUTE_MS
-    assert kept_early.tolist() == list(range(9, 40, 3))  # not 7, 10, 13 ...
-    assert kept_late.tolist() == list(range(12, 40, 3))  # not 11, 14, 17 ...
+    assert kept_early.tolist() == list(range(9, 40, 3))  # не 7, 10, 13 ...
+    assert kept_late.tolist() == list(range(12, 40, 3))  # не 11, 14, 17 ...
     common = set(range(11, 40))
     assert {m for m in kept_early if m in common} == {m for m in kept_late if m in common}
 
@@ -328,7 +328,7 @@ def test_stride_one_keeps_everything_and_bad_strides_are_errors() -> None:
         stride_mask(stamps.astype(np.float64), 3)
 
 
-# ------------------------------------------------------------------ class weights
+# ------------------------------------------------------------------ веса классов
 
 
 def test_balanced_class_weights_by_hand() -> None:
@@ -363,7 +363,7 @@ def test_row_weights_and_class_index() -> None:
     assert row_weights(y, weights, np.array([1.0, 2.0, 3.0, 4.0])).tolist() == [2.0, 1.0, 3.0, 4.0]
 
 
-# ------------------------------------------------------------------ input checks
+# ------------------------------------------------------------------ проверки входов
 
 
 @pytest.mark.parametrize("error", [ValueError, DataValidationError])

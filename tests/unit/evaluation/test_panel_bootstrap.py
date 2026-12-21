@@ -1,4 +1,4 @@
-"""Panel bootstrap: calendar blocks keep every symbol of a minute together."""
+"""Панельный бутстрэп: календарные блоки держат вместе все тикеры одной минуты."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ SYMBOLS = 3
 
 
 def _panel(minutes: int = 600) -> tuple[np.ndarray, np.ndarray]:
-    """Rows sorted by symbol then time, like an evaluation matrix: (timestamps, symbol code)."""
+    """Строки отсортированы по тикеру и времени, как в матрице оценки: (метки, код тикера)."""
     ts = np.tile(np.arange(minutes, dtype=np.int64) * MINUTE, SYMBOLS)
     return ts, np.repeat(np.arange(SYMBOLS), minutes)
 

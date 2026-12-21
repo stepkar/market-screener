@@ -3,7 +3,7 @@
     "schemas": {
       "HealthOut": {
         "additionalProperties": false,
-        "description": "Liveness payload.",
+        "description": "Ответ liveness-пробы.",
         "properties": {
           "status": {
             "title": "Status",
@@ -24,7 +24,7 @@
       "JsonValue": {},
       "ModelOut": {
         "additionalProperties": false,
-        "description": "One active model. ``manifest`` has no filesystem paths and no secrets.",
+        "description": "Одна активная модель. ``manifest`` очищен от путей ФС и секретов.",
         "properties": {
           "feature_schema_hash": {
             "title": "Feature Schema Hash",
@@ -62,7 +62,7 @@
       },
       "MsResult": {
         "additionalProperties": false,
-        "description": "Output message ``ms-result.v1``.",
+        "description": "Выходное сообщение ``ms-result.v1``.",
         "properties": {
           "generated_at": {
             "title": "Generated At",
@@ -177,7 +177,7 @@
       },
       "ReadyOut": {
         "additionalProperties": false,
-        "description": "Readiness payload. ``reasons`` never contains paths or secrets.",
+        "description": "Ответ readiness-пробы. Поле ``reasons`` никогда не содержит путей или секретов.",
         "properties": {
           "ready": {
             "title": "Ready",
@@ -199,7 +199,7 @@
         "type": "object"
       },
       "ReasonCode": {
-        "description": "Why no signal was produced.\n\nDeclaration order is the fixed validation order (architecture section 11.3):\nthe first failing check determines the code.",
+        "description": "Причина отсутствия сигнала.\n\nПорядок объявления задаёт фиксированный порядок проверок: первая не пройденная проверка\nопределяет итоговый код.",
         "enum": [
           "NOT_READY",
           "WARMUP",
@@ -221,7 +221,7 @@
       },
       "ResultInput": {
         "additionalProperties": false,
-        "description": "One input of a result; decision inputs carry the full model-output snapshot.",
+        "description": "Один вход результата; входы решения несут полный снимок выхода модели.",
         "properties": {
           "available_at": {
             "title": "Available At",
@@ -303,7 +303,7 @@
       },
       "ResultModelInfo": {
         "additionalProperties": false,
-        "description": "Model that produced the result.",
+        "description": "Модель, сформировавшая результат.",
         "properties": {
           "feature_schema_hash": {
             "anyOf": [
@@ -342,7 +342,7 @@
       },
       "ResultPrediction": {
         "additionalProperties": false,
-        "description": "Class prediction; labels are enum member names.",
+        "description": "Предсказание класса; метки — имена членов перечисления.",
         "properties": {
           "abstained": {
             "title": "Abstained",
@@ -395,7 +395,7 @@
         "type": "object"
       },
       "ResultStatus": {
-        "description": "Outcome of one inference.",
+        "description": "Исход одного инференса.",
         "enum": [
           "OK",
           "NO_SIGNAL"
@@ -404,7 +404,7 @@
         "type": "string"
       },
       "Task": {
-        "description": "Prediction task.",
+        "description": "Задача предсказания.",
         "enum": [
           "direction_state",
           "turn_detection",
@@ -414,7 +414,7 @@
         "type": "string"
       },
       "Timeframe": {
-        "description": "Supported bar aggregation timeframes.",
+        "description": "Поддерживаемые таймфреймы агрегации баров.",
         "enum": [
           "1m",
           "5m",
@@ -428,7 +428,7 @@
       },
       "WindowItemOut": {
         "additionalProperties": false,
-        "description": "Per item/task bookkeeping, in pipeline order.",
+        "description": "Метаданные обработки по элементу/задаче в порядке пайплайна.",
         "properties": {
           "duplicate": {
             "title": "Duplicate",
@@ -467,7 +467,7 @@
       },
       "WindowsOut": {
         "additionalProperties": false,
-        "description": "Synchronous inference response. Malformed payloads stay HTTP 200.",
+        "description": "Ответ синхронного инференса. На некорректный payload возвращается HTTP 200.",
         "properties": {
           "envelope_reason": {
             "anyOf": [
@@ -513,7 +513,7 @@
   "paths": {
     "/health": {
       "get": {
-        "description": "Process is up.",
+        "description": "Процесс запущен.",
         "operationId": "health",
         "responses": {
           "200": {
@@ -532,7 +532,7 @@
     },
     "/metrics": {
       "get": {
-        "description": "Prometheus text. ms_service_faults_total is the pipeline counter.",
+        "description": "Метрики в текстовом формате Prometheus. ms_service_faults_total берётся из пайплайна.",
         "operationId": "metrics",
         "responses": {
           "200": {
@@ -551,7 +551,7 @@
     },
     "/ready": {
       "get": {
-        "description": "200 when every enabled model is loaded and the state database answers SELECT 1.",
+        "description": "Возвращает 200, когда включённые модели загружены и БД состояния отвечает на SELECT 1.",
         "operationId": "ready",
         "responses": {
           "200": {
@@ -580,7 +580,7 @@
     },
     "/v1/models": {
       "get": {
-        "description": "Active models for the enabled 1m tasks. Empty when none are loaded.",
+        "description": "Активные модели для включённых 1m-задач. Пустой список, если ни одна не загружена.",
         "operationId": "list_models",
         "responses": {
           "200": {
@@ -603,7 +603,7 @@
     },
     "/v1/windows": {
       "post": {
-        "description": "Run the pipeline on the raw body. Bad JSON is SCHEMA_ERROR, not an HTTP error.",
+        "description": "Прогнать пайплайн по сырому телу. Битый JSON даёт SCHEMA_ERROR, а не HTTP-ошибку.",
         "operationId": "post_windows",
         "responses": {
           "200": {

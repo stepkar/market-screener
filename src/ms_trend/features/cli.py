@@ -1,4 +1,4 @@
-"""``ms-trend features`` commands."""
+"""Команды ``ms-trend features``."""
 
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ def _load_config(path: Path) -> FeatureSetConfig:
 
 
 @features_app.command("build")
-def features_build(  # noqa: PLR0913, PLR0917  # one CLI option per parameter
+def features_build(  # noqa: PLR0913, PLR0917  # по одной CLI-опции на параметр
     tf: Annotated[Literal["1m"], typer.Option(help="Timeframe.")] = "1m",
     config: Annotated[Path, typer.Option(help="Feature set YAML.")] = _DEFAULT_CONFIG,
     clean_dir: Annotated[
@@ -59,7 +59,7 @@ def features_build(  # noqa: PLR0913, PLR0917  # one CLI option per parameter
         int, typer.Option(min=1, help="Windows gathered per chunk.")
     ] = DEFAULT_CHUNK_SIZE,
 ) -> None:
-    """Build the offline feature matrix from clean-v1 (the same builder the service calls)."""
+    """Собрать оффлайн-матрицу фич из clean-v1 (тем же билдером, что и сервис)."""
     clean_manifest_path = clean_manifest
     if clean_manifest_path is None and clean_dir == _DEFAULT_CLEAN_DIR:
         if _DEFAULT_CLEAN_MANIFEST.is_file():
@@ -106,7 +106,7 @@ def features_schema(
     config: Annotated[Path, typer.Option(help="Feature set YAML.")] = _DEFAULT_CONFIG,
     out: Annotated[Path, typer.Option(help="Feature schema JSON.")] = _DEFAULT_SCHEMA,
 ) -> None:
-    """Write the feature schema generated from the code (needs no data)."""
+    """Записать схему фич, сгенерированную из кода (данные не нужны)."""
     try:
         schema = build_feature_schema(_load_config(config))
         written = write_feature_schema(schema, out)

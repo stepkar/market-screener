@@ -1,2 +1,2 @@
-"""research-only code (optuna, torch, catboost, xgboost, mlflow); \
-must never be imported by runtime packages"""
+"""Код только для исследований (optuna, torch, catboost, xgboost, mlflow); \
+не должен импортироваться из runtime-пакетов."""

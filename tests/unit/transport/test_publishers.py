@@ -1,4 +1,4 @@
-"""Publishers: file, null, HTTP (MockTransport), build_publisher by mode."""
+"""Публикаторы: файловый, пустой, HTTP (MockTransport) и выбор по режиму работы."""
 
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ URL = "https://receiver.example/v1/results"
 
 
 class Receiver:
-    """MockTransport handler: scripted responses/errors, then 200; records requests."""
+    """Обработчик MockTransport: отдаёт сценарий ответов/ошибок, затем 200; пишет запросы."""
 
     def __init__(self, *script: httpx.Response | Exception) -> None:
         self.script = list(script)
@@ -205,7 +205,7 @@ def test_file_publisher_appends_canonical_lines(tmp_path: Path, results: list[Ms
     path = tmp_path / "deep" / "dir" / "out.jsonl"
     with FilePublisher(path) as publisher:
         publisher.publish(results[0])
-        publisher.publish(results[0])  # a log: no dedup
+        publisher.publish(results[0])  # обычный журнал, без дедупликации
         publisher.publish(results[1])
     assert publisher.path == path
     lines = path.read_text(encoding="utf-8").splitlines()

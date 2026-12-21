@@ -1,4 +1,4 @@
-"""Label dataset on the fixtures: classes, manifest, determinism, poisoning, safety."""
+"""Датасет меток на фикстурах: классы, манифест, детерминизм, отравление, защита."""
 
 from __future__ import annotations
 
@@ -82,7 +82,7 @@ def shas(build: LabelBuild) -> dict[str, str]:
     return {o.path: o.sha256 for o in build.manifest.outputs}
 
 
-# ------------------------------------------------------------------ content on fixtures
+# ------------------------------------------------------------------ содержимое на фикстурах
 
 
 def test_all_three_classes_occur_on_the_fixtures(built: LabelBuild) -> None:
@@ -104,7 +104,7 @@ def test_every_undefined_bar_has_a_reason_and_counts_match(built: LabelBuild) ->
     assert set(built.manifest.excluded) == {r.value for r in UNDEFINED_REASONS}
     assert built.manifest.excluded["vol_warmup"] > 0
     assert built.manifest.excluded["tail_no_future"] > 0
-    assert built.manifest.excluded["gap_in_horizon"] > 0  # fixtures hold real gaps
+    assert built.manifest.excluded["gap_in_horizon"] > 0  # в фикстурах есть реальные разрывы
 
 
 def test_labels_are_row_aligned_with_clean(built: LabelBuild, clean_root: Path) -> None:
@@ -114,7 +114,7 @@ def test_labels_are_row_aligned_with_clean(built: LabelBuild, clean_root: Path) 
         assert list(frame.columns) == list(LABEL_COLUMNS)
         assert frame["timestamp"].equals(clean[symbol]["timestamp"])
         assert frame["segment_id"].equals(clean[symbol]["segment_id"])
-        # every label stays inside its segment: availability is after the event
+        # каждая метка остаётся в своём сегменте: доступность строго после события
         assert (frame["label_available_ts"] > frame["event_ts"]).all()
 
 
@@ -125,7 +125,7 @@ def test_parquet_roundtrip_keeps_dtypes(built: LabelBuild) -> None:
     assert str(stored["label"].dtype) == "Int8"
 
 
-# ------------------------------------------------------------------ manifest and layout
+# ------------------------------------------------------------------ манифест и раскладка
 
 
 def test_layout_and_manifest(built: LabelBuild, clean_root: Path, tmp_path: Path) -> None:
@@ -156,7 +156,7 @@ def test_definition_file_matches_the_run(built: LabelBuild, tmp_path: Path) -> N
     assert definition.signal_barrier_used is False
 
 
-# ------------------------------------------------------------------ determinism
+# ------------------------------------------------------------------ детерминизм
 
 
 def test_two_runs_give_identical_parquet_hashes_and_untouched_manifest(
@@ -192,7 +192,7 @@ def test_parameter_change_changes_labels_and_replaces_the_directory(
     assert sorted(p.name for p in other.out_dir.iterdir()) == sorted(shas(other))
 
 
-# ------------------------------------------------------------------ poisoning
+# ------------------------------------------------------------------ отравление
 
 
 def _poisoned_raw(tmp_path_factory: pytest.TempPathFactory, mode: str) -> Path:
@@ -229,15 +229,15 @@ def test_signal_barrier_poison_labels_are_bit_identical(
 ) -> None:
     poisoned_clean = _clean(_poisoned_raw(tmp_path_factory, mode), tmp_path_factory, f"c-{mode}")
     poisoned = _labels(poisoned_clean, tmp_path)
-    assert shas(poisoned) == shas(built)  # byte-identical label parquet
+    assert shas(poisoned) == shas(built)  # parquet с метками совпадает побайтово
     assert poisoned.manifest.excluded == built.manifest.excluded
     assert poisoned.stats == built.stats
     for symbol, frame in built.labels.items():
         pd.testing.assert_frame_equal(poisoned.labels[symbol], frame)
-    assert poisoned.manifest.inputs == built.manifest.inputs  # even clean-v1 is bit-identical
+    assert poisoned.manifest.inputs == built.manifest.inputs  # даже clean-v1 побитово тот же
 
 
-# ------------------------------------------------------------------ safety
+# ------------------------------------------------------------------ безопасность
 
 
 def test_missing_inputs_are_errors(clean_root: Path, tmp_path: Path) -> None:
@@ -301,4 +301,4 @@ def test_failed_swap_restores_the_previous_label_directory(
         _labels(clean_root, tmp_path, CFG)
     monkeypatch.undo()
     assert {p.name: sha256_file(p) for p in first.out_dir.glob("*.parquet")} == before
-    assert not list(first.out_dir.parent.glob(".*"))  # staging and backup are gone
+    assert not list(first.out_dir.parent.glob(".*"))  # staging и backup удалены

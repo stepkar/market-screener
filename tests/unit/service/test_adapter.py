@@ -1,4 +1,4 @@
-"""Tests for service.adapter and ok-verdict windows."""
+"""Тесты для service.adapter и окон, прошедших валидацию."""
 
 from __future__ import annotations
 

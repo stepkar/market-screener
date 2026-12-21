@@ -1,4 +1,4 @@
-"""``ms-trend research`` commands (train-only analyses; never reads the test period)."""
+"""Команды ``ms-trend research`` (анализ только на train/val; test не читается)."""
 
 from __future__ import annotations
 
@@ -65,7 +65,7 @@ def label_sensitivity(  # noqa: PLR0913, PLR0917
     ),
     access_log: Annotated[Path, typer.Option(help="Test access journal.")] = DEFAULT_LOG_PATH,
 ) -> None:
-    """Grid H x k x rho x m on train and universe only; writes the table and the report."""
+    """Сетка H x k x rho x m только по train и universe; пишет таблицу и отчёт."""
     try:
         base = load_config(labeler_config, DirectionStateLabelerConfig)
         split = load_config(split_config, SplitConfig)
@@ -94,7 +94,7 @@ def _optional(path: Path) -> Path | None:
 
 
 @research_app.command("ablation")
-def ablation(  # noqa: PLR0913, PLR0917  # one CLI option per parameter
+def ablation(  # noqa: PLR0913, PLR0917  # один CLI-параметр на аргумент
     config: Annotated[Path, typer.Option(help="Base task config.")] = Path(
         "configs/models/direction_1m.yaml"
     ),
@@ -130,7 +130,7 @@ def ablation(  # noqa: PLR0913, PLR0917  # one CLI option per parameter
         bool, typer.Option("--list", help="Print the variants and exit.")
     ] = False,
 ) -> None:
-    """Retrain the model per variant (rd lag/removal, groups, model, calibration); val only."""
+    """Переобучить модель по вариантам (лаг/удаление rd, группы, модель, калибровка); только val."""
     try:
         task = load_config(config, TaskConfig)
         if list_variants:
@@ -173,7 +173,7 @@ def ablation(  # noqa: PLR0913, PLR0917  # one CLI option per parameter
 
 
 @research_app.command("model-zoo")
-def model_zoo(  # noqa: PLR0913, PLR0917  # one CLI option per parameter
+def model_zoo(  # noqa: PLR0913, PLR0917  # один CLI-параметр на аргумент
     config: Annotated[Path, typer.Option(help="Base task config (LightGBM).")] = Path(
         "configs/models/direction_1m.yaml"
     ),
@@ -216,7 +216,7 @@ def model_zoo(  # noqa: PLR0913, PLR0917  # one CLI option per parameter
     ] = False,
     list_rows: Annotated[bool, typer.Option("--list", help="Print the rows and exit.")] = False,
 ) -> None:
-    """Compare learners on val under one pipeline (equal tuning budget); never reads test."""
+    """Сравнить модели на val в едином пайплайне (равный бюджет подбора); test не читается."""
     if list_rows:
         for name in ROW_NAMES:
             typer.echo(name)
@@ -262,7 +262,7 @@ def model_zoo(  # noqa: PLR0913, PLR0917  # one CLI option per parameter
 
 
 @research_app.command("error-analysis")
-def error_analysis(  # noqa: PLR0913, PLR0917  # one CLI option per parameter
+def error_analysis(  # noqa: PLR0913, PLR0917  # один CLI-параметр на аргумент
     config: Annotated[Path, typer.Option(help="Task config of the model.")] = Path(
         "configs/models/direction_1m.yaml"
     ),
@@ -303,7 +303,7 @@ def error_analysis(  # noqa: PLR0913, PLR0917  # one CLI option per parameter
         "reports/error-analysis.json"
     ),
 ) -> None:
-    """Error analysis: test from the saved final report, val rescored; tables, PNGs, text."""
+    """Анализ ошибок: test из финального отчёта, val с пересчётом; таблицы, PNG и текст."""
     try:
         task = load_config(config, TaskConfig)
         labeler = load_config(labeler_config, DirectionStateLabelerConfig)
@@ -346,7 +346,7 @@ def error_analysis(  # noqa: PLR0913, PLR0917  # one CLI option per parameter
 
 
 @research_app.command("paper-trade")
-def paper_trade(  # noqa: PLR0913, PLR0917  # one CLI option per parameter
+def paper_trade(  # noqa: PLR0913, PLR0917  # один CLI-параметр на аргумент
     part: Annotated[str, typer.Option(help="Part to replay: val or test (as in the config).")] = (
         "val"
     ),
@@ -381,7 +381,7 @@ def paper_trade(  # noqa: PLR0913, PLR0917  # one CLI option per parameter
         ),
     ] = None,
 ) -> None:
-    """Paper trading: offline replay of saved predictions, or online from API recordings."""
+    """Paper trading: офлайн-реплей сохранённых предсказаний или онлайн по записям API."""
     if recorded is not None:
         _paper_trade_recorded(recorded, out_json or DEFAULT_LIVE_PAPER_JSON)
         return

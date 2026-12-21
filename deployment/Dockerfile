@@ -1,8 +1,8 @@
-# Service image. Build context: repository root.
+# Образ сервиса. Контекст сборки: корень репозитория.
 #   docker buildx build -f deployment/Dockerfile -t ms-trend-service:$(git rev-parse --short HEAD) .
-# Base images are pinned by digest (multi-arch index: linux/amd64 and linux/arm64). Dependencies
-# come from requirements.txt (`make export-requirements`, exported from uv.lock with hashes) and
-# are installed with --require-hashes; only the runtime learner library (LightGBM) is included.
+# Базовые образы зафиксированы по digest (multi-arch индекс: linux/amd64 и linux/arm64).
+# Зависимости берутся из requirements.txt (`make export-requirements`, экспорт из uv.lock с хешами)
+# и ставятся с --require-hashes; в образ входит только runtime-библиотека модели (LightGBM).
 FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS builder
 
 COPY --from=ghcr.io/astral-sh/uv:0.13.13@sha256:b22461f453ec935bce4a4c3f81f6a0b108868936a28d19ba268187a561bb27af /uv /uvx /bin/
@@ -16,8 +16,8 @@ RUN uv venv /app/.venv
 COPY requirements.txt ./
 RUN uv pip install --python /app/.venv/bin/python --require-hashes --no-deps -r requirements.txt
 
-# The project wheel is built offline by a hash-pinned hatchling in its own venv (no build isolation,
-# so nothing unpinned is fetched); the runtime venv gets only the wheel.
+# Wheel проекта собирается офлайн через зафиксированный по хешу hatchling в отдельном venv (без
+# изоляции сборки, чтобы ничего непинованного не скачивалось); в runtime-venv попадает только wheel.
 COPY requirements-build.txt ./
 RUN uv venv /opt/build \
     && uv pip install --python /opt/build/bin/python --require-hashes --no-deps -r requirements-build.txt
@@ -51,9 +51,9 @@ USER app
 
 EXPOSE 8000
 
-# Liveness only: /ready is 503 until a model is active and must not restart the container.
+# Только liveness: /ready отдаёт 503, пока модель не активна, и не должен перезапускать контейнер.
 HEALTHCHECK --interval=10s --timeout=3s --start-period=15s --retries=3 \
     CMD curl -fsS "http://localhost:${MS_PORT}/health" || exit 1
 
-# Service with the outbox (state -> outbox reconcile, background flush). Settings: MS_* env only.
+# Сервис с outbox (сверка state -> outbox, фоновая отправка). Настройки только через MS_* env.
 CMD ["sh", "-c", "exec uvicorn ms_trend.transport.worker:service_app_from_env --factory --host \"$MS_HOST\" --port \"$MS_PORT\""]

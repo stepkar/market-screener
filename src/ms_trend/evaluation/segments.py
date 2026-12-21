@@ -1,4 +1,4 @@
-"""Per-period / per-instrument / per-volatility-regime breakdowns (Arch. §7.3)."""
+"""Разбивки метрик по периодам, инструментам и режимам волатильности."""
 
 from __future__ import annotations
 
@@ -22,9 +22,9 @@ VOL_UNKNOWN = "unknown"
 
 
 def week_labels(timestamps: object) -> np.ndarray:
-    """UTC ISO-week labels ``"YYYY-Www"`` from datetimes or integer epoch-ms.
+    """Метки ISO-недель в UTC ``"YYYY-Www"`` из datetime или целых epoch-ms.
 
-    Naive datetimes are treated as UTC.
+    Наивные datetime трактуются как UTC.
     """
     arr = np.asarray(timestamps)
     if arr.dtype.kind in "iu":
@@ -43,10 +43,10 @@ def week_labels(timestamps: object) -> np.ndarray:
 def rolling_sigma(
     close: np.ndarray, *, window: int, groups: np.ndarray | None = None
 ) -> np.ndarray:
-    """Causal std (ddof=1) of the last ``window`` log-returns ending at ``t``, per group.
+    """Каузальное std (ddof=1) последних ``window`` лог-доходностей к ``t``, по группам.
 
-    Returns are ``log(close[t] / close[t-1])`` inside a group; ``sigma[t]`` is NaN
-    until ``window`` returns are available and never uses data after ``t``.
+    Доходности — ``log(close[t] / close[t-1])`` внутри группы; ``sigma[t]`` равно NaN,
+    пока не накопится ``window`` доходностей, и никогда не заглядывает после ``t``.
     """
     if window < 2:  # noqa: PLR2004
         raise ValueError("window must be >= 2")
@@ -71,14 +71,14 @@ def rolling_sigma(
 
 @dataclass(frozen=True)
 class VolTerciles(Result):
-    """Volatility tercile cut points fitted on train."""
+    """Границы терцилей волатильности, оценённые на train."""
 
     q1: float
     q2: float
 
 
 def fit_vol_terciles(train_sigma: np.ndarray) -> VolTerciles:
-    """1/3 and 2/3 quantiles of the finite train sigma values."""
+    """Квантили 1/3 и 2/3 по конечным значениям sigma на train."""
     s = np.asarray(train_sigma, dtype=np.float64)
     s = s[np.isfinite(s)]
     if s.size == 0:
@@ -88,7 +88,7 @@ def fit_vol_terciles(train_sigma: np.ndarray) -> VolTerciles:
 
 
 def assign_vol_regime(sigma: np.ndarray, terciles: VolTerciles) -> np.ndarray:
-    """``low`` (<= q1), ``mid`` (q1, q2], ``high`` (> q2) or ``unknown`` (NaN)."""
+    """``low`` (<= q1), ``mid`` (q1, q2], ``high`` (> q2) или ``unknown`` (NaN)."""
     s = np.asarray(sigma, dtype=np.float64)
     out = np.full(s.shape, VOL_UNKNOWN, dtype=object)
     finite = np.isfinite(s)
@@ -100,7 +100,7 @@ def assign_vol_regime(sigma: np.ndarray, terciles: VolTerciles) -> np.ndarray:
 
 @dataclass(frozen=True)
 class SegmentValue(Result):
-    """Metric value of one segment (``None`` if too small or undefined)."""
+    """Значение метрики на одном сегменте (``None``, если мало данных или не определено)."""
 
     label: str
     size: int
@@ -109,7 +109,7 @@ class SegmentValue(Result):
 
 @dataclass(frozen=True)
 class SegmentReport(Result):
-    """Per-segment values and their spread over the defined ones."""
+    """Значения по сегментам и их разброс среди определённых сегментов."""
 
     segments: tuple[SegmentValue, ...]
     n_segments: int
@@ -125,7 +125,7 @@ def by_segment(
     *arrays: np.ndarray,
     min_size: int = 1,
 ) -> SegmentReport:
-    """Apply ``metric_fn(*arrays[mask])`` per label (sorted); spread uses ``std`` ddof=0."""
+    """Вычислить ``metric_fn(*arrays[mask])`` по меткам (в порядке сортировки); std с ddof=0."""
     if min_size < 1:
         raise ValueError("min_size must be >= 1")
     lab = np.asarray(labels)

@@ -1,4 +1,4 @@
-"""Markdown report of the data audit: pure rendering, analyst blocks and optional figures."""
+"""Markdown-отчёт аудита данных: чистый рендер, блоки аналитика и опциональные графики."""
 
 from __future__ import annotations
 
@@ -60,7 +60,7 @@ SECTION_IDS: Final = (
 _LEAK_SECTION: Final = "leakage"
 
 
-# --------------------------------------------------------------------------- formatting
+# --------------------------------------------------------------------------- форматирование
 
 
 def _fmt(value: float | int | str | None) -> str:
@@ -92,7 +92,7 @@ def _iso(ts_ms: int) -> str:
 
 
 def _mask(text: str) -> str:
-    """Hide the names of raw-only columns outside the leakage section."""
+    """Скрыть имена raw-only колонок вне секции утечек."""
     for name in RAW_ONLY_COLUMNS:
         text = text.replace(name, _MASK)
     return text
@@ -107,12 +107,12 @@ def _count(audit: DataAudit, getter: Callable[[SymbolAudit], int]) -> int:
 
 
 def _top(items: Sequence[object], n: int, total: int | None = None) -> str:
-    """``top k of N``; ``total`` is the full count when the audit lists were truncated."""
+    """Строка ``top k of N``; ``total`` — полное число, если списки аудита усечены."""
     full = len(items) if total is None else total
     return f"top {min(n, len(items))} of {full}"
 
 
-# --------------------------------------------------------------------------- sections
+# --------------------------------------------------------------------------- секции
 
 
 class _Section:
@@ -847,7 +847,7 @@ def _figure(sec: _Section, figures: Mapping[str, str] | None, name: str, caption
         sec.add(f"![{caption}]({figures[name]})", "")
 
 
-# --------------------------------------------------------------------------- render
+# --------------------------------------------------------------------------- рендер
 
 
 def _analyst_blocks(previous: str | None) -> dict[str, str]:
@@ -870,9 +870,9 @@ def render_report(
     figures: Mapping[str, str] | None = None,
     previous: str | None = None,
 ) -> str:
-    """Render the markdown report (pure, deterministic).
+    """Отрендерить Markdown-отчёт (чистая детерминированная функция).
 
-    Analyst blocks found in ``previous`` are preserved verbatim by section id.
+    Блоки аналитика из ``previous`` сохраняются дословно по id секции.
     """
     builders: list[Callable[[], _Section]] = [
         lambda: _composition(audit),
@@ -928,21 +928,21 @@ def write_report(
     raw_dir: Path,
     figures: Mapping[str, str] | None = None,
 ) -> None:
-    """Atomically write the report; an existing file supplies the analyst blocks."""
+    """Атомарно записать отчёт; блоки аналитика берутся из существующего файла."""
     ensure_not_in_raw(path, raw_dir)
     previous = path.read_text(encoding="utf-8") if path.is_file() else None
     atomic_write_text(path, render_report(audit, figures=figures, previous=previous))
 
 
-# --------------------------------------------------------------------------- figures
+# --------------------------------------------------------------------------- графики
 
 
 def coverage_matrix(
     grids: Mapping[str, pd.DataFrame],
 ) -> tuple[np.ndarray[Any, Any], list[str], int]:
-    """Share of present minutes per (symbol, UTC day): ``(matrix, symbols, first_day)``.
+    """Доля присутствующих минут по (symbol, UTC-день): ``(matrix, symbols, first_day)``.
 
-    ``first_day`` is days since epoch of column 0; days without rows are 0.
+    ``first_day`` — число дней с начала эпохи для колонки 0; для дней без строк стоит 0.
     """
     names = sorted(grids)
     days = {n: grids[n]["ts"].to_numpy(dtype=np.int64) // _DAY_MS for n in names}
@@ -1001,12 +1001,12 @@ def make_figures(
     *,
     report_dir: Path | None = None,
 ) -> dict[str, str]:
-    """Write PNG figures into ``out_dir``; return ``{name: link relative to report_dir}``.
+    """Сохранить PNG-графики в ``out_dir``; вернуть ``{name: путь относительно report_dir}``.
 
-    Returns ``{}`` when matplotlib is not installed.
+    Возвращает ``{}``, если matplotlib не установлен.
     """
     try:
-        import matplotlib  # noqa: PLC0415  # optional dependency, lazy on purpose
+        import matplotlib  # noqa: PLC0415  # опциональная зависимость, импортируется лениво
 
         matplotlib.use("Agg")
         import matplotlib.pyplot as plt  # noqa: PLC0415

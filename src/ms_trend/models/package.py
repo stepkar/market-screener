@@ -1,10 +1,11 @@
-"""Ship a model artifact as ``<version>.tar.gz`` + ``<version>.tar.gz.sha256`` and install it back.
+"""Упаковка артефакта модели в ``<version>.tar.gz`` + ``<version>.tar.gz.sha256`` и установка.
 
-The archive holds the artifact directory (``<task>/<tf>/<version>/*``) and ``PACKAGE.json`` with
-the registry entry. It is byte-deterministic (sorted members, zero mtime and owner, fixed gzip
-header). ``install_package`` checks the archive hash, extracts only plain files into a staging
-directory, runs ``verify_artifact`` and ``check_contract``, then moves the version into place and
-(optionally) activates it. Nothing is unpickled or executed.
+Архив содержит каталог артефакта (``<task>/<tf>/<version>/*``) и ``PACKAGE.json`` с записью
+реестра. Сборка детерминирована побайтово (сортировка файлов, нулевой mtime и владелец,
+фиксированный заголовок gzip). ``install_package`` сверяет хеш архива, распаковывает только
+обычные файлы во временный каталог, запускает ``verify_artifact`` и ``check_contract``, после чего
+переносит версию на место и (опционально) активирует её. Без бинарной сериализации и без
+выполнения кода.
 """
 
 from __future__ import annotations
@@ -76,9 +77,9 @@ def _archive_bytes(key: str, version: str, directory: Path) -> bytes:
 
 
 def package_artifact(artifacts_dir: Path, key: str, version: str, out_dir: Path) -> Path:
-    """Write ``<out_dir>/<version>.tar.gz`` and its ``.sha256``; return the archive path.
+    """Записать ``<out_dir>/<version>.tar.gz`` и его ``.sha256``; вернуть путь к архиву.
 
-    The artifact is verified first; a broken or incompatible one is never packaged.
+    Перед упаковкой артефакт проверяется: битый или несовместимый артефакт не упаковывается.
     """
     task, timeframe = parse_key(key)
     norm = format_key(task, timeframe)
@@ -168,10 +169,10 @@ def _same_files(directory: Path, files: dict[str, bytes]) -> bool:
 def install_package(
     archive: Path, artifacts_dir: Path, *, activate: bool = True
 ) -> tuple[str, str]:
-    """Verify ``archive`` against its ``.sha256``, install it under ``artifacts_dir``.
+    """Проверить ``archive`` по ``.sha256`` и установить его в ``artifacts_dir``.
 
-    Returns ``(key, version)``. An already installed identical version is left untouched; a
-    different one under the same name is an error.
+    Возвращает ``(key, version)``. Уже установленная идентичная версия не перезаписывается;
+    другое содержимое под тем же именем версии приводит к ошибке.
     """
     try:
         if archive.stat().st_size > _MAX_ARCHIVE_BYTES:

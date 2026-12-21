@@ -1,7 +1,7 @@
-"""Thread-safe Prometheus metrics for the inference service.
+"""Потокобезопасные метрики Prometheus для сервиса инференса.
 
-Exposition is hand-written (no client library). Label values are sanitized and escaped.
-Histogram buckets are cumulative, including ``+Inf``.
+Формат экспозиции формируется вручную (без клиентской библиотеки). Значения меток
+санитизируются и экранируются. Бакеты гистограмм накопительные, включая ``+Inf``.
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ _OUTBOX_DEAD: Final = "ms_outbox_dead"
 
 
 def sanitize_label(value: str) -> str:
-    """Prometheus label value: escape quotes, backslashes and newlines; drop other controls."""
+    """Значение метки Prometheus: экранировать кавычки, слэши и переносы; убрать спецсимволы."""
     chars: list[str] = []
     for char in value:
         if char == "\\":
@@ -51,7 +51,7 @@ def _format_float(value: float) -> str:
 
 
 class ServiceMetrics:
-    """Counters and a latency histogram guarded by one lock."""
+    """Счётчики и гистограмма задержек под одной блокировкой."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
@@ -67,7 +67,7 @@ class ServiceMetrics:
         self._stages = {stage: _StageHistogram() for stage in STAGES}
 
     def observe_stage(self, stage: str, latency_ms: float) -> None:
-        """Record the time of one pipeline stage (one of :data:`STAGES`) in milliseconds."""
+        """Записать время одного этапа пайплайна (из :data:`STAGES`) в миллисекундах."""
         if stage not in self._stages:
             msg = f"unknown stage {stage!r}"
             raise ValueError(msg)
@@ -76,33 +76,33 @@ class ServiceMetrics:
             self._stages[stage].observe(value)
 
     def inc_window(self, status: str, reason: str) -> None:
-        """Count one window (or item) outcome."""
+        """Учесть исход обработки одного окна (или элемента)."""
         key = (sanitize_label(status), sanitize_label(reason))
         with self._lock:
             self._windows[key] = self._windows.get(key, 0) + 1
 
     def inc_duplicate(self) -> None:
-        """Count one duplicate item."""
+        """Учесть один дубликат."""
         with self._lock:
             self._duplicates += 1
 
     def inc_published(self) -> None:
-        """Count one result marked for publish."""
+        """Учесть один результат, помеченный к публикации."""
         with self._lock:
             self._published += 1
 
     def inc_publish_error(self) -> None:
-        """Count one failed publish attempt chain (the result stays in the outbox)."""
+        """Учесть неуспешную серию попыток публикации (результат остаётся в outbox)."""
         with self._lock:
             self._publish_errors += 1
 
     def inc_budget_exceeded(self) -> None:
-        """Count one window over the latency budget."""
+        """Учесть окно, превысившее бюджет задержки."""
         with self._lock:
             self._exceeded += 1
 
     def observe_latency(self, latency_ms: float) -> None:
-        """Record one window latency in milliseconds."""
+        """Записать задержку обработки одного окна в миллисекундах."""
         if not math.isfinite(latency_ms):
             value = math.inf
         elif latency_ms < 0:
@@ -126,7 +126,7 @@ class ServiceMetrics:
         outbox_pending: int = 0,
         outbox_dead: int = 0,
     ) -> str:
-        """Prometheus text exposition, ending with a newline."""
+        """Текстовая экспозиция Prometheus с завершающим переводом строки."""
         with self._lock:
             windows = dict(self._windows)
             duplicates = self._duplicates
@@ -154,7 +154,7 @@ class ServiceMetrics:
 
 
 class _StageHistogram:
-    """Cumulative histogram of one stage; the caller holds the metrics lock."""
+    """Накопительная гистограмма одного этапа; вызывающий держит блокировку метрик."""
 
     def __init__(self) -> None:
         self.total = 0.0

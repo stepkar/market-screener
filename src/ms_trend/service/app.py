@@ -1,12 +1,13 @@
-"""FastAPI application: health, readiness, models, windows, metrics.
+"""FastAPI-приложение: health, readiness, models, windows, metrics.
 
-``create_app`` does not open the state database; the lifespan does, and closes it on shutdown.
-A missing model is a readiness failure, not a startup failure. ``POST /v1/windows`` reads the raw
-body (no pydantic body model) and never answers 5xx for a bad payload. Sync endpoints: the
-pipeline and SQLite are blocking.
+``create_app`` не открывает БД состояния — этим управляет lifespan и он же закрывает её при
+остановке. Отсутствие модели считается неготовностью (readiness), а не ошибкой старта.
+``POST /v1/windows`` читает сырое тело запроса (без Pydantic-модели) и не отвечает 5xx на
+некорректный payload. Эндпоинты синхронные, так как пайплайн и SQLite блокирующие.
 
-Readiness uses ``Pipeline._resolve`` / ``Pipeline._state`` because the pipeline does not expose a
-public model or database probe. ``SELECT 1`` is the database check.
+Проверка готовности обращается к ``Pipeline._resolve`` и ``Pipeline._state``, поскольку
+пайплайн не предоставляет публичной пробы модели или БД. Проверка БД выполняется запросом
+``SELECT 1``.
 """
 
 from __future__ import annotations
@@ -58,7 +59,7 @@ _HIDDEN_PARTS: Final = ("path", "token", "secret", "password", "credential")
 
 
 class HealthOut(BaseModel):
-    """Liveness payload."""
+    """Ответ liveness-пробы."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -67,7 +68,7 @@ class HealthOut(BaseModel):
 
 
 class ReadyOut(BaseModel):
-    """Readiness payload. ``reasons`` never contains paths or secrets."""
+    """Ответ readiness-пробы. Поле ``reasons`` никогда не содержит путей или секретов."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -76,7 +77,7 @@ class ReadyOut(BaseModel):
 
 
 class ModelOut(BaseModel):
-    """One active model. ``manifest`` has no filesystem paths and no secrets."""
+    """Одна активная модель. ``manifest`` очищен от путей ФС и секретов."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -88,7 +89,7 @@ class ModelOut(BaseModel):
 
 
 class WindowItemOut(BaseModel):
-    """Per item/task bookkeeping, in pipeline order."""
+    """Метаданные обработки по элементу/задаче в порядке пайплайна."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -98,7 +99,7 @@ class WindowItemOut(BaseModel):
 
 
 class WindowsOut(BaseModel):
-    """Synchronous inference response. Malformed payloads stay HTTP 200."""
+    """Ответ синхронного инференса. На некорректный payload возвращается HTTP 200."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -119,7 +120,7 @@ class _Ctx:
     store: StateStore | None = None
 
 
-def create_app(  # noqa: PLR0913 # explicit wiring of collaborators
+def create_app(  # noqa: PLR0913 # явная передача зависимостей
     settings: ServiceSettings | None = None,
     *,
     clock: Clock | None = None,
@@ -129,14 +130,13 @@ def create_app(  # noqa: PLR0913 # explicit wiring of collaborators
     outbox_pending: Callable[[], int] | None = None,
     outbox_dead: Callable[[], int] | None = None,
 ) -> FastAPI:
-    """Service app. ``settings`` comes from the environment when omitted.
+    """Создать приложение сервиса. При отсутствии ``settings`` настройки берутся из окружения.
 
-    ``publish_hook`` is invoked for each result with ``publish=True`` (the outbox dispatcher in
-    ``ms_trend.transport.worker``). Those results are counted in ``ms_published_total``; a hook
-    that raises counts in ``ms_publish_errors_total``. ``outbox_pending`` feeds the
-    ``ms_outbox_pending`` gauge,
-    ``outbox_dead`` the ``ms_outbox_dead`` gauge. ``metrics`` lets the caller share the counters
-    with the hook.
+    ``publish_hook`` вызывается для каждого результата с ``publish=True`` (диспетчер outbox в
+    ``ms_trend.transport.worker``). Такие результаты учитываются в ``ms_published_total``;
+    исключение в хуке увеличивает ``ms_publish_errors_total``. ``outbox_pending`` и
+    ``outbox_dead`` питают gauge-метрики ``ms_outbox_pending`` и ``ms_outbox_dead``.
+    Параметр ``metrics`` позволяет разделить счётчики с хуком.
     """
     resolved = ServiceSettings() if settings is None else settings
     install_service_logging(resolved.log_level, resolved.log_format, _sensitive(resolved))
@@ -156,7 +156,7 @@ def create_app(  # noqa: PLR0913 # explicit wiring of collaborators
 
 
 def export_openapi_text() -> str:
-    """Canonical OpenAPI document. Building it does not open the state database."""
+    """Каноническая OpenAPI-спецификация. Её построение не открывает БД состояния."""
     return json.dumps(create_app().openapi(), indent=2, sort_keys=True, ensure_ascii=False) + "\n"
 
 
@@ -229,12 +229,12 @@ def _install_routes(app: FastAPI) -> None:
 
 
 def health() -> HealthOut:
-    """Process is up."""
+    """Процесс запущен."""
     return HealthOut(status="ok", version=__version__)
 
 
 def ready(request: Request) -> JSONResponse:
-    """200 when every enabled model is loaded and the state database answers SELECT 1."""
+    """Возвращает 200, когда включённые модели загружены и БД состояния отвечает на SELECT 1."""
     ctx = _require_ctx(request.app)
     pipeline = _pipeline(ctx)
     reasons: list[str] = []
@@ -247,13 +247,13 @@ def ready(request: Request) -> JSONResponse:
 
 
 def list_models(request: Request) -> list[ModelOut]:
-    """Active models for the enabled 1m tasks. Empty when none are loaded."""
+    """Активные модели для включённых 1m-задач. Пустой список, если ни одна не загружена."""
     ctx = _require_ctx(request.app)
     return _model_views(_pipeline(ctx), _sensitive(ctx.settings))
 
 
 def post_windows(request: Request) -> WindowsOut:
-    """Run the pipeline on the raw body. Bad JSON is SCHEMA_ERROR, not an HTTP error."""
+    """Прогнать пайплайн по сырому телу. Битый JSON даёт SCHEMA_ERROR, а не HTTP-ошибку."""
     ctx = _require_ctx(request.app)
     pipeline = _pipeline(ctx)
     started = time.perf_counter()
@@ -265,7 +265,7 @@ def post_windows(request: Request) -> WindowsOut:
 
 
 def metrics(request: Request) -> PlainTextResponse:
-    """Prometheus text. ms_service_faults_total is the pipeline counter."""
+    """Метрики в текстовом формате Prometheus. ms_service_faults_total берётся из пайплайна."""
     ctx = _require_ctx(request.app)
     pipeline = _pipeline(ctx)
     text = ctx.metrics.render(
@@ -283,7 +283,7 @@ def _new_pipeline(ctx: _Ctx, store: StateStore) -> Pipeline:
 
 
 def build_pipeline(settings: ServiceSettings, store: StateStore, clock: Clock) -> Pipeline:
-    """Pipeline of the enabled 1m model tasks over ``store``; shared by the app and the worker."""
+    """Пайплайн включённых 1m-задач поверх ``store``; общий для HTTP-приложения и воркера."""
     return Pipeline(
         artifacts_dir=settings.artifacts_dir,
         state=store,
@@ -296,7 +296,7 @@ def build_pipeline(settings: ServiceSettings, store: StateStore, clock: Clock) -
 
 
 def model_problems(pipeline: Pipeline) -> list[str]:
-    """Reload the models; one label per enabled task that has no usable model (empty = ready)."""
+    """Перезагрузить модели; по метке на каждую задачу без рабочей модели (пусто = готов)."""
     _eager_load(pipeline)
     return _model_reasons(pipeline)
 
@@ -311,7 +311,7 @@ def _outbox_count(probe: Callable[[], int] | None) -> int:
 
 
 def _model_tasks(settings: ServiceSettings) -> tuple[Task, ...]:
-    """Enabled 1m model tasks, decision excluded (the pipeline has no decision model)."""
+    """Включённые 1m-задачи моделей без decision (у пайплайна нет модели решений)."""
     tasks: list[Task] = []
     for task, timeframe in settings.enabled_task_pairs():
         if task is Task.DECISION or timeframe is not Timeframe.M1:
@@ -325,14 +325,14 @@ def _model_tasks(settings: ServiceSettings) -> tuple[Task, ...]:
 
 
 def _eager_load(pipeline: Pipeline) -> None:
-    """Drop the load cache and load each task. A missing model stays cached as unavailable."""
+    """Сбросить кеш и загрузить задачи. Отсутствующая модель кешируется как недоступная."""
     pipeline.reload()
     for task in pipeline._tasks:
         pipeline._resolve(task)
 
 
 def _state_ok(pipeline: Pipeline) -> bool:
-    """True when ``SELECT 1`` on the pipeline's store succeeds."""
+    """True, если запрос ``SELECT 1`` в хранилище пайплайна выполнен успешно."""
     store = pipeline._state
     try:
         with store._lock:
@@ -488,7 +488,7 @@ def _invoke_hook(
 ) -> None:
     try:
         hook(result)
-    except Exception as exc:  # hook failures stay in-process; the body is still 200
+    except Exception as exc:  # ошибка хука остаётся внутри процесса; ответ всё равно HTTP 200
         ctx.metrics.inc_publish_error()
         _log.warning(
             "publish.failed",
@@ -604,7 +604,7 @@ def _pipeline(ctx: _Ctx) -> Pipeline:
 
 
 def _sensitive(settings: ServiceSettings) -> tuple[str, ...]:
-    """Secret token values and absolute state/artifact paths, longest first."""
+    """Значения секретных токенов и абсолютные пути состояния/артефактов, длинные первыми."""
     values = list(_secret_values(settings))
     for path in (settings.artifacts_dir, settings.state_db):
         text = str(path.resolve())

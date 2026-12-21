@@ -1,4 +1,4 @@
-"""Contracts layer: types, bars schema, domain objects, config, protocols, errors."""
+"""Слой контрактов: типы, схема баров, доменные объекты, конфиги, протоколы, исключения."""
 
 from ms_trend.core.bars import (
     MARKET_BARS_DTYPES,

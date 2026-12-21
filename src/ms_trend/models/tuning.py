@@ -1,35 +1,35 @@
-"""Fit the calibrator and the post-processing numbers on val, without reusing a single row.
+"""Подбор калибратора и параметров постпроцессинга на val без повторного использования строк.
 
-Val has already been spent once: LightGBM chose its number of trees on it. So val is cut IN TIME
-into three pieces that share no row and are separated by a purge and an embargo, and each decision
-gets a piece of its own (the cut is calendar time, never random rows; neighbouring minutes are
-nearly the same example):
+Выборка val уже использовалась один раз — на ней LightGBM выбрал число деревьев. Поэтому val
+режется ПО ВРЕМЕНИ на три непересекающихся куска, разделённых purge и embargo, и каждое решение
+получает свой кусок (разрез строго календарный, не случайный: соседние минуты почти одинаковы):
 
-* ``calib`` (the first ``calib_frac`` of val; the cut moves to the nearest UTC midnight if that is
-  within 20 % of val): the calibrator, and only it.
-* ``tune_a`` / ``tune_b`` (the two halves of the rest): the post-processing ``(k, tau_conf,
-  n_confirm)``. The choice is cross-fitted: parameters picked on ``tune_a`` are scored on
-  ``tune_b`` and vice versa, and those held-out numbers are the estimate that is reported.
-  The returned parameters are picked on ``tune_a`` + ``tune_b`` together; their score on those
-  rows is optimistic and is labelled so.
+* ``calib`` (первые ``calib_frac`` от val; граница сдвигается к ближайшей полуночи UTC, если она
+  в пределах 20 % длины val): только подгонка калибратора.
+* ``tune_a`` / ``tune_b`` (две половины оставшейся части): подбор постпроцессинга
+  ``(k, tau_conf, n_confirm)``. Подбор идёт кросс-фитом: параметры, выбранные на ``tune_a``,
+  оцениваются на ``tune_b`` и наоборот — именно эти held-out оценки попадают в отчёт. Итоговые
+  параметры выбираются на ``tune_a`` + ``tune_b`` вместе; их in-sample метрика оптимистична и
+  помечена соответственно.
 
-With ``method="prior_shift"`` the decision calibrator is the temperature map, and once the
-post-processing is chosen, the map of the reported probabilities (``fit_output_map``) is fitted
-on ``calib`` as well, on the smoothed distributions of the chosen ``k``; its log-loss on the tune
-rows is reported as the held-out check.
+При ``method="prior_shift"`` калибратор решения — это temperature scaling, а после выбора
+постпроцессинга на том же ``calib`` (уже на сглаженных распределениях выбранного ``k``) обучается
+отображение отдаваемых вероятностей (``fit_output_map``); его log-loss на строках tune пишется в
+отчёт как отложенная проверка.
 
-Between two pieces, rows of the earlier piece whose label becomes known after the cut are purged
-(``label_available_ts > cut``, the rule of ``data/splits.py``), and rows of the later piece within
-the split embargo (64 minutes) after the cut are dropped. The test part is never read: only val
-rows (by the split's ``val`` mask) are examples, and the earlier-minute neighbours that the
-smoothing needs are looked up among rows no later than the last val example.
+Между двумя кусками строки раннего куска, чья метка становится известна после разреза, вычищаются
+(``label_available_ts > cut``, правило из ``data/splits.py``), а строки позднего куска в пределах
+embargo разбиения (64 минуты) после разреза отбрасываются. Часть test не читается никогда:
+примерами служат только строки val (по маске ``val``), а соседние предыдущие минуты для сглаживания
+ищутся среди строк не позже последнего примера val.
 
-Objective (Arch. §8.1): maximise macro-F1 subject to a cap on false switches per 1000 bars
-(``evaluation.direction_metrics.false_switches`` with ``tol = horizon``). The cap is
-``max_false_ratio`` times the false-switch rate of the unprocessed predictions (``k=1``,
-``tau_conf=0``, ``n_confirm=1``) on the same rows, or ``max_false_per_1000`` when given. If no
-candidate meets the cap, the one with the fewest false switches wins and ``constraint_met`` is
-``False``. Every candidate is scored on the same rows (those with all ``k_max`` positions).
+Цель: максимизировать macro-F1 при ограничении на ложные переключения на 1000 баров
+(``evaluation.direction_metrics.false_switches`` с ``tol = horizon``). Порог равен
+``max_false_ratio`` от частоты ложных переключений сырых предсказаний (``k=1``, ``tau_conf=0``,
+``n_confirm=1``) на тех же строках, либо ``max_false_per_1000``, если он задан явно. Если ни один
+кандидат не уложился в ограничение, выбирается кандидат с минимумом ложных переключений и
+``constraint_met`` становится ``False``. Все кандидаты оцениваются на одном и том же множестве
+строк (тех, у которых есть все ``k_max`` позиций).
 """
 
 from __future__ import annotations
@@ -74,12 +74,12 @@ DEFAULT_TAUS: Final[tuple[float, ...]] = (0.0, 0.4, 0.5, 0.6, 0.7, 0.8)
 DEFAULT_CONFIRMS: Final[tuple[int, ...]] = (1, 2, 3, 5)
 _TIE: Final = 1e-12
 _MIDNIGHT_SLACK: Final = 0.2
-"""Largest share of a span that a cut may move to land on a UTC midnight."""
+"""Максимальная доля интервала, на которую разрез может сдвинуться к полуночи UTC."""
 
 
 @dataclass(frozen=True, eq=False)
 class ValParts:
-    """Matrix row positions of the three disjoint val pieces and the cuts between them (ms)."""
+    """Индексы строк матрицы для трёх непересекающихся кусков val и границы разрезов (мс)."""
 
     calib: npt.NDArray[np.intp]
     tune_a: npt.NDArray[np.intp]
@@ -90,7 +90,7 @@ class ValParts:
 
 @dataclass(frozen=True, eq=False)
 class HeadFit:
-    """The fitted calibrator and post-processor and the JSON report of how they were chosen."""
+    """Обученный калибратор, постпроцессор и JSON-отчёт о том, как они были выбраны."""
 
     calibrator: Calibrator
     postprocessor: Postprocessor
@@ -121,7 +121,7 @@ def _val_rows(matrix: DirectionMatrix, split: SplitResult) -> npt.NDArray[np.int
 def _before(
     rows: npt.NDArray[np.intp], matrix: DirectionMatrix, cut: int, margin: int
 ) -> npt.NDArray[np.intp]:
-    """Rows of ``rows`` before ``cut`` whose labels are known by ``cut`` (``> cut`` is purged)."""
+    """Строки из ``rows`` до ``cut``, чьи метки известны к ``cut`` (``> cut`` вычищаются)."""
     keep = (matrix.timestamps[rows] < cut) & (matrix.available_ts[rows] <= cut - margin)
     return np.asarray(rows[keep], dtype=np.intp)
 
@@ -129,12 +129,12 @@ def _before(
 def _after(
     rows: npt.NDArray[np.intp], matrix: DirectionMatrix, cut: int, embargo: int
 ) -> npt.NDArray[np.intp]:
-    """Rows of ``rows`` from ``cut + embargo`` on."""
+    """Строки из ``rows`` начиная с ``cut + embargo``."""
     return np.asarray(rows[matrix.timestamps[rows] >= cut + embargo], dtype=np.intp)
 
 
 def _snap(cut: int, lo: int, hi: int) -> int:
-    """``cut`` snapped to a near UTC midnight inside ``(lo, hi)``, else floored to the minute."""
+    """Привязать ``cut`` к полуночи UTC внутри ``(lo, hi)``, иначе округлить вниз до минуты."""
     midnight = round(cut / DAY_MS) * DAY_MS
     near = lo < midnight < hi and abs(midnight - cut) <= _MIDNIGHT_SLACK * (hi - lo)
     return midnight if near else cut // MINUTE_MS * MINUTE_MS
@@ -143,10 +143,11 @@ def _snap(cut: int, lo: int, hi: int) -> int:
 def _by_symbol_and_time(
     matrix: DirectionMatrix, rows: npt.NDArray[np.intp]
 ) -> npt.NDArray[np.intp]:
-    """``rows`` ordered by (symbol, timestamp): the order every later step relies on.
+    """Упорядочить ``rows`` по ``(symbol, timestamp)``: на этот порядок опираются дальнейшие шаги.
 
-    Switch and delay metrics read consecutive rows as consecutive minutes, so the order must not
-    depend on how the caller laid out the matrix; a fixed order also makes every sum reproducible.
+    Метрики переключений и задержек трактуют соседние строки как соседние минуты, поэтому порядок
+    не должен зависеть от исходной раскладки матрицы; фиксированный порядок также делает суммы
+    воспроизводимыми.
     """
     names = matrix.keys["symbol"].to_numpy()[rows].astype(str)
     codes, _ = pd.factorize(names, sort=True)
@@ -155,7 +156,7 @@ def _by_symbol_and_time(
 
 
 def split_val(matrix: DirectionMatrix, split: SplitResult, *, calib_frac: float = 0.4) -> ValParts:
-    """Cut the val part of ``split`` in time into ``calib``, ``tune_a`` and ``tune_b``."""
+    """Разрезать val из ``split`` по времени на ``calib``, ``tune_a`` и ``tune_b``."""
     if not 0.0 < calib_frac < 1.0:
         msg = "calib_frac must be in (0, 1)"
         raise DataValidationError(msg)
@@ -247,7 +248,7 @@ def _cap(raw: _Score, ratio: float, absolute: float | None) -> float:
 
 
 def _select(table: dict[_Candidate, _Score], cap: float) -> tuple[_Candidate, bool]:
-    """Best candidate under the cap by macro-F1 (ties: fewer false switches, smaller k, n, tau)."""
+    """Лучший кандидат в пределах ``cap`` по macro-F1 (при равенстве — меньше ложных, k, n, tau)."""
     feasible = {c: s for c, s in table.items() if s.false_per_1000 <= cap + _TIE}
     if feasible:
         best = min(
@@ -277,14 +278,14 @@ def _select(table: dict[_Candidate, _Score], cap: float) -> tuple[_Candidate, bo
 def _need_rows(
     matrix: DirectionMatrix, rows: npt.NDArray[np.intp], k_max: int
 ) -> npt.NDArray[np.intp]:
-    """Pool of matrix rows that can be neighbours of ``rows``: no later than the last of them."""
+    """Пул строк матрицы, которые могут быть соседями ``rows``: не позже последней из них."""
     ts = matrix.timestamps
     lo = int(ts[rows].min()) - (k_max - 1) * MINUTE_MS
     hi = int(ts[rows].max())
     return np.flatnonzero((ts >= lo) & (ts <= hi))
 
 
-def _fit_output(  # noqa: PLR0913  # the pieces of one fit, all explicit
+def _fit_output(  # noqa: PLR0913  # все части одной подгонки передаются явно
     matrix: DirectionMatrix,
     calib: npt.NDArray[np.intp],
     model: Model,
@@ -295,9 +296,9 @@ def _fit_output(  # noqa: PLR0913  # the pieces of one fit, all explicit
     tune_proba: npt.NDArray[np.float64],
     tune_labels: npt.NDArray[np.int8],
 ) -> tuple[PriorShiftCalibrator, dict[str, JsonValue]]:
-    """``prior_shift`` calibrator: ``decision``'s temperature plus the output map fitted on
-    the smoothed ``calib`` distributions of ``processor``; the report adds the log-loss of the
-    smoothed ``tune_proba`` before and after the map."""
+    """Собрать ``prior_shift``: температура ``decision`` плюс выходная карта, обученная на
+    сглаженных распределениях ``calib`` для ``processor``; в отчёт добавляется log-loss для
+    сглаженных ``tune_proba`` до и после преобразования."""
     rows = _by_symbol_and_time(matrix, calib)
     pool = _need_rows(matrix, rows, processor.k)
     index, complete = position_index(symbols[pool], matrix.timestamps[pool], processor.k)
@@ -322,7 +323,7 @@ def _fit_output(  # noqa: PLR0913  # the pieces of one fit, all explicit
     }
 
 
-def fit_head(  # noqa: PLR0913, PLR0915  # explicit tuning knobs; one linear procedure
+def fit_head(  # noqa: PLR0913, PLR0915  # явные ручки подбора; одна линейная процедура
     matrix: DirectionMatrix,
     split: SplitResult,
     model: Model,
@@ -338,13 +339,13 @@ def fit_head(  # noqa: PLR0913, PLR0915  # explicit tuning knobs; one linear pro
     max_false_ratio: float = 0.5,
     max_false_per_1000: float | None = None,
 ) -> HeadFit:
-    """Fit the calibrator on ``calib`` and the post-processing on ``tune_a`` + ``tune_b`` of val.
+    """Обучить калибратор на ``calib`` и постпроцессинг на ``tune_a`` + ``tune_b`` из val.
 
-    The scored rows are those that have all ``k_max`` positions, ``k_max`` being the largest ``k``
-    of the grid; reports of different grids are comparable only for the same ``k_max``
-    (``report['parts']['k_max']``). When ``constraint_met`` is ``False`` no candidate kept the
-    false switches under the cap; the returned processor is then the one with the fewest, and the
-    caller must treat it as a failure to meet the objective, not as a tuned result.
+    Оцениваются строки, у которых есть все ``k_max`` позиций (``k_max`` — максимальное ``k`` в
+    сетке); отчёты по разным сеткам сопоставимы только при одном и том же ``k_max``
+    (``report['parts']['k_max']``). Если ``constraint_met`` равно ``False``, ни один кандидат не
+    удержал ложные переключения под порогом: возвращается вариант с их минимумом, а вызывающий код
+    должен считать это недостижением цели, а не настроенным результатом.
     """
     if horizon < 1 or max_false_ratio < 0.0 or (max_false_per_1000 or 0.0) < 0.0:
         msg = "horizon must be >= 1 and the false-switch caps >= 0"

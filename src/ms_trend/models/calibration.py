@@ -1,40 +1,40 @@
-"""Probability calibration for the direction models: temperature scaling or isotonic, JSON only.
+"""Калибровка вероятностей для моделей направления: temperature scaling и isotonic, только JSON.
 
-A calibrator maps the ``(n, 3)`` probabilities of a model (columns in ``CLASSES`` order) to
-calibrated probabilities of the same shape. Three methods exist:
+Калибратор переводит вероятности модели ``(n, 3)`` (столбцы в порядке ``CLASSES``) в
+откалиброванные вероятности той же формы. Поддерживаются следующие методы:
 
-* ``identity`` - the input, as float64. The default of an artifact without calibration.
-* ``temperature`` (default) - ``softmax(log(p) / T)``. ``T`` is one number, found by a
-  deterministic golden-section search on the (convex) log-loss; ``T = 1`` is a candidate, so the
-  log-loss on the fitting rows is never worse than the identity. A positive ``T`` is a monotone
-  map of the log-probabilities: the order of the classes, hence the argmax, is kept (in the float
-  tie case the lowest class code wins, as everywhere else).
-* ``isotonic`` - one monotone curve per class (equal-count bins, pool-adjacent-violators,
-  linear interpolation between the knots), then the rows are renormalised. Per-class curves differ,
-  so the argmax CAN change; ``CalibrationReport.argmax_changed_share`` says how often.
-* ``prior_shift`` - two maps. ``apply`` is the temperature map above: the decision of the
-  post-processing is made on it, so the classes stay tuned for macro-F1. ``output`` maps the
-  post-processed (smoothed) distribution to the probabilities the service reports:
-  ``softmax(log(p) / T_out + b)`` with one bias per class (``b`` of NEUTRAL is 0). The bias moves
-  the class priors back from the class-weighted training to the label shares, so the reported
-  probabilities are frequencies, and a BUY/SELL decision may come with a probability below that of
-  NEUTRAL. ``fit_output_map`` finds ``(T_out, b)`` by minimising the (convex) log-loss.
+* ``identity`` — вход как float64 без изменений. Вариант по умолчанию для артефакта без калибровки.
+* ``temperature`` (по умолчанию) — ``softmax(log(p) / T)``. Единственный параметр ``T`` подбирается
+  детерминированным поиском золотого сечения по выпуклому log-loss; ``T = 1`` входит в кандидаты,
+  так что log-loss на выборке подгонки не хуже ``identity``. Положительное ``T`` монотонно
+  преобразует логарифмы вероятностей: порядок классов и argmax сохраняются (при равенстве float
+  побеждает меньший код класса, как и везде).
+* ``isotonic`` — по одной монотонной кривой на класс (равномощные бины, pool-adjacent-violators,
+  линейная интерполяция между узлами), затем перенормировка строк. Кривые для классов разные,
+  поэтому argmax МОЖЕТ измениться; долю изменений даёт ``CalibrationReport.argmax_changed_share``.
+* ``prior_shift`` — два преобразования. ``apply`` — это temperature scaling выше: на нём
+  принимается решение постпроцессинга, чтобы классы оставались настроены под macro-F1. ``output``
+  переводит сглаженное распределение после постпроцессинга в вероятности, отдаваемые сервисом:
+  ``softmax(log(p) / T_out + b)`` со смещением по классам (``b`` для NEUTRAL равно 0). Смещение
+  возвращает априорные доли классов от обучения с весами классов обратно к реальным долям меток,
+  поэтому отдаваемые вероятности соответствуют частотам, а решение BUY/SELL может иметь вероятность
+  ниже, чем у NEUTRAL. ``fit_output_map`` находит ``(T_out, b)`` минимизацией выпуклого log-loss.
 
-Every other method reports the decision distribution itself (``output`` is the identity).
+Все остальные методы отдают наружу само распределение решения (``output`` — тождественное).
 
-Nothing is stored but numbers: ``to_json`` gives plain floats, which round-trip exactly through
-``json`` (shortest ``repr``), and ``load_calibrator`` is strict about keys, types and ranges.
-Every operation is element-wise or a fixed-order sum over the three classes, so the result
-for a row does not depend on the other rows of the batch.
+Сохраняются только числа: ``to_json`` отдаёт обычные float с точным round-trip через ``json``, а
+``load_calibrator`` строго проверяет ключи, типы и диапазоны. Все операции поэлементные или
+выполняют суммирование по трём классам в фиксированном порядке, поэтому результат для строки не
+зависит от остальных строк батча.
 
-Calibrate on rows the model did not stop on. For LightGBM the val part has chosen the number of
-trees, so the caller (``models/tuning.py``) fits on its own slice of val; this module only
-fits what it is given and never looks at a split.
+Калибровать нужно на строках, по которым модель не делала раннюю остановку. Для LightGBM val уже
+выбирал число деревьев, поэтому вызывающий код (``models/tuning.py``) обучает калибратор на
+отдельном срезе val; этот модуль работает только с переданными данными и не знает о разбиении.
 
-Class weights: a model fitted with balanced class weights over-predicts the rare classes on the
-natural distribution of val. Temperature cannot move class priors, so on such a model it may
-change the log-loss little; ``CalibrationReport.note`` says so when the mean predicted share of
-a class is far from its label share.
+Веса классов: модель, обученная со сбалансированными весами классов, завышает вероятности редких
+классов на естественном распределении val. Температура не умеет сдвигать априоры классов, поэтому
+на такой модели log-loss может почти не меняться; ``CalibrationReport.note`` сообщает об этом, если
+средняя предсказанная доля класса сильно расходится с долей меток.
 """
 
 from __future__ import annotations
@@ -57,7 +57,7 @@ if TYPE_CHECKING:
 
 Method = Literal["identity", "temperature", "isotonic", "prior_shift"]
 METHODS: Final[tuple[str, ...]] = ("identity", "temperature", "isotonic")
-"""Methods ``fit_calibrator`` fits; ``prior_shift`` is assembled by ``models/tuning.py``."""
+"""Методы, которые обучает ``fit_calibrator``; ``prior_shift`` собирает ``models/tuning.py``."""
 HEAD_METHODS: Final[tuple[str, ...]] = (*METHODS, "prior_shift")
 MAX_OUTPUT_BIAS: Final = 20.0
 CLASS_CODES: Final[tuple[int, ...]] = tuple(int(c) for c in sorted(DirectionState))
@@ -71,7 +71,7 @@ _SEARCH_ITERATIONS: Final = 120
 _GOLDEN: Final = (math.sqrt(5.0) - 1.0) / 2.0
 _PRIOR_SHIFT_NOTE: Final = 0.05
 MIN_GAIN: Final = 1e-9
-"""Smallest log-loss gain that counts as an improvement (below it the identity is kept)."""
+"""Минимальный выигрыш по log-loss, считающийся улучшением (ниже него оставляется identity)."""
 _IDENTITY_KEYS: Final = frozenset({"method"})
 _TEMPERATURE_KEYS: Final = frozenset({"method", "temperature"})
 _ISOTONIC_KEYS: Final = frozenset({"method", "classes", "x", "y"})
@@ -93,7 +93,7 @@ def _as_proba(proba: object) -> npt.NDArray[np.float64]:
 
 
 def _row_sum(a: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:
-    """Sum over the three class columns in a fixed order (independent of the batch size)."""
+    """Сумма по трём столбцам классов в фиксированном порядке (не зависит от размера батча)."""
     return a[:, 0] + a[:, 1] + a[:, 2]
 
 
@@ -107,7 +107,7 @@ def _softmax(z: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:
 
 
 def log_loss_of(proba: npt.NDArray[np.float64], y: npt.NDArray[np.int8]) -> float:
-    """Mean negative log-likelihood of the labels ``y`` (codes) under normalised ``proba``."""
+    """Средний отрицательный логарифм правдоподобия меток ``y`` по нормированным ``proba``."""
     p = _normalised(np.clip(_as_proba(proba), PROB_FLOOR, 1.0))
     index = np.asarray(y, dtype=np.int64) - CLASS_CODES[0]
     if (
@@ -121,24 +121,24 @@ def log_loss_of(proba: npt.NDArray[np.float64], y: npt.NDArray[np.int8]) -> floa
 
 
 class Calibrator(ABC):
-    """A fitted probability map; ``apply`` is a pure function of its input."""
+    """Обученное преобразование вероятностей; ``apply`` — чистая функция от входа."""
 
     method: Method
 
     @abstractmethod
     def apply(self, proba: object) -> npt.NDArray[np.float64]:
-        """Calibrated float64 probabilities of shape ``(n, 3)``.
+        """Откалиброванные float64-вероятности формы ``(n, 3)``.
 
-        Rows sum to 1 for ``temperature`` and ``isotonic``; ``identity`` returns its input as is
-        (a float32 model output sums to 1 only within ~1e-7).
+        Для ``temperature`` и ``isotonic`` суммы по строкам равны 1; ``identity`` возвращает вход
+        как есть (выход float32-модели суммируется в 1 лишь с точностью ~1e-7).
         """
 
     @abstractmethod
     def to_json(self) -> dict[str, JsonValue]:
-        """The calibrator as ``calibrator.json`` content."""
+        """Представление калибратора для ``calibrator.json``."""
 
     def output(self, proba: object) -> npt.NDArray[np.float64]:
-        """Reported probabilities for the post-processed ``(n, 3)`` distribution (here: itself)."""
+        """Отдаваемые наружу вероятности для распределения ``(n, 3)`` после постпроцессинга."""
         return _as_proba(proba)
 
 
@@ -153,7 +153,7 @@ def _check_temperature(t: object, name: str) -> None:
 
 @dataclass(frozen=True)
 class IdentityCalibrator(Calibrator):
-    """No calibration: the probabilities as float64, unchanged (not renormalised)."""
+    """Без калибровки: вероятности как float64 без изменений (и без перенормировки)."""
 
     method: Method = "identity"
 
@@ -166,7 +166,7 @@ class IdentityCalibrator(Calibrator):
 
 @dataclass(frozen=True)
 class TemperatureCalibrator(Calibrator):
-    """``softmax(log(max(p, floor)) / T)``; ``T > 1`` softens, ``T < 1`` sharpens."""
+    """``softmax(log(max(p, floor)) / T)``; ``T > 1`` сглаживает, ``T < 1`` заостряет."""
 
     temperature: float
     method: Method = "temperature"
@@ -184,7 +184,7 @@ class TemperatureCalibrator(Calibrator):
 
 @dataclass(frozen=True)
 class PriorShiftCalibrator(Calibrator):
-    """Temperature for the decision; ``softmax(log(p) / T_out + b)`` for the reported output."""
+    """Temperature scaling для решения и ``softmax(log(p) / T_out + b)`` на выход сервиса."""
 
     temperature: float
     output_temperature: float
@@ -226,7 +226,7 @@ class PriorShiftCalibrator(Calibrator):
 
 @dataclass(frozen=True)
 class IsotonicCalibrator(Calibrator):
-    """Per-class monotone curves ``x[c] -> y[c]`` (linear between knots), rows renormalised."""
+    """Монотонные кривые по классам ``x[c] -> y[c]`` (линейно между узлами), с нормировкой строк."""
 
     x: tuple[tuple[float, ...], ...]
     y: tuple[tuple[float, ...], ...]
@@ -269,7 +269,7 @@ class IsotonicCalibrator(Calibrator):
 
 @dataclass(frozen=True)
 class CalibrationReport:
-    """What a fit did on its own rows (``log_loss_*``) and whether it helped."""
+    """Что сделала подгонка на своей выборке (``log_loss_*``) и дала ли она выигрыш."""
 
     method: str
     n: int
@@ -305,7 +305,7 @@ def _nll_of_beta(
 
 
 def _fit_temperature(proba: npt.NDArray[np.float64], index: npt.NDArray[np.int64]) -> float:
-    """Golden-section minimum of the convex log-loss in ``beta = 1 / T``; ``T = 1`` if no better."""
+    """Минимум выпуклого log-loss по ``beta = 1 / T`` методом золотого сечения; без выигрыша — 1."""
     logits = np.log(np.clip(proba, PROB_FLOOR, 1.0))
     lo, hi = 1.0 / MAX_TEMPERATURE, 1.0 / MIN_TEMPERATURE
     a, b = lo, hi
@@ -330,7 +330,7 @@ def _fit_temperature(proba: npt.NDArray[np.float64], index: npt.NDArray[np.int64
 def _pool_adjacent_violators(
     values: npt.NDArray[np.float64], weights: npt.NDArray[np.float64]
 ) -> npt.NDArray[np.float64]:
-    """Non-decreasing least-squares fit (pool adjacent violators), one value per input."""
+    """Неубывающая МНК-аппроксимация (pool adjacent violators), по значению на каждый вход."""
     level: list[float] = []
     weight: list[float] = []
     count: list[int] = []
@@ -408,11 +408,12 @@ def fit_calibrator(
     *,
     n_bins: int = DEFAULT_BINS,
 ) -> tuple[Calibrator, CalibrationReport]:
-    """Fit a calibrator of ``method`` on ``proba`` (``(n, 3)``) and the labels ``y`` (codes).
+    """Обучить калибратор метода ``method`` по ``proba`` (``(n, 3)``) и меткам ``y`` (коды классов).
 
-    The fit is deterministic. ``identity`` returns the identity (and its report). If the fitted
-    calibrator does not lower the log-loss on these rows it is replaced by the identity (a
-    calibrator must not make its own fitting rows worse), and ``CalibrationReport.note`` says why.
+    Подгонка детерминирована. Для ``identity`` возвращается identity-калибратор с отчётом. Если
+    обученный калибратор не снижает log-loss на этих строках, он заменяется на ``identity``
+    (калибратор не должен ухудшать собственную выборку подгонки), а ``CalibrationReport.note``
+    поясняет причину.
     """
     if method not in METHODS:
         msg = f"unknown calibration method {method!r}; supported: {list(METHODS)}"
@@ -465,7 +466,7 @@ def fit_calibrator(
 
 @dataclass(frozen=True)
 class OutputMapReport:
-    """Fit of the reported-probability map on its own rows."""
+    """Отчёт о подгонке преобразования отдаваемых вероятностей на своей выборке."""
 
     n: int
     output_temperature: float
@@ -512,13 +513,13 @@ def _output_nll(
 def fit_output_map(
     proba: object, y: object
 ) -> tuple[float, tuple[float, float, float], OutputMapReport]:
-    """``(T_out, bias, report)`` of ``softmax(log(p) / T_out + bias)`` on ``proba`` and ``y``.
+    """Найти ``(T_out, bias, report)`` для ``softmax(log(p) / T_out + bias)`` по ``proba`` и ``y``.
 
-    The log-loss is convex in ``(1 / T_out, bias)``; L-BFGS-B from ``(1, 0)`` is deterministic.
-    If the fit does not lower the log-loss of these rows the map is the identity (``T_out = 1``,
-    ``bias = 0``).
+    Log-loss выпуклый по ``(1 / T_out, bias)``; запуск L-BFGS-B из ``(1, 0)`` детерминирован.
+    Если подгонка не снижает log-loss на этих строках, возвращается тождественное преобразование
+    (``T_out = 1``, ``bias = 0``).
     """
-    from scipy.optimize import minimize  # noqa: PLC0415  # scipy is heavy; only training needs it
+    from scipy.optimize import minimize  # noqa: PLC0415  # тяжёлый scipy нужен только при обучении
 
     p = _normalised(_as_proba(proba))
     labels = np.asarray(y)
@@ -596,7 +597,7 @@ def _curves(value: object, name: str) -> tuple[tuple[float, ...], ...]:
 
 
 def load_calibrator(document: Mapping[str, object]) -> Calibrator:
-    """Rebuild a calibrator from ``calibrator.json``; anything off is an ``ArtifactError``."""
+    """Восстановить калибратор из ``calibrator.json``; любое отклонение — ``ArtifactError``."""
     if not isinstance(document, dict):
         msg = "calibrator.json must be a JSON object"
         raise ArtifactError(msg)

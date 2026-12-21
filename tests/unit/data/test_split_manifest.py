@@ -1,4 +1,4 @@
-"""The frozen split manifest: content, canonical JSON, freeze/force semantics (S2.3)."""
+"""Замороженный манифест сплита: состав, канонический JSON, семантика freeze и force."""
 
 from __future__ import annotations
 
@@ -126,9 +126,9 @@ def test_counts_account_for_every_defined_example() -> None:
         assert sum(part.counts.symbols.values()) == part.counts.examples
         assert set(part.counts.classes) == {"SELL_HOLD", "NEUTRAL", "BUY_HOLD"}
         assert set(part.counts.symbols) == {"AAA", "BBB"}
-    assert m.parts["train"].counts.purged == 2  # the 23:50 bar of 10-15 (available 00:03), x2
-    assert m.parts["val"].counts.purged == 2  # the 23:50 bar of 10-21
-    assert m.parts["test"].counts.embargoed == 2 * 7  # 00:00 .. 01:00 on 10-22, x2 symbols
+    assert m.parts["train"].counts.purged == 2  # бар 23:50 10-15 (доступен в 00:03), x2
+    assert m.parts["val"].counts.purged == 2  # бар 23:50 10-21
+    assert m.parts["test"].counts.embargoed == 2 * 7  # 00:00 .. 01:00 10-22, x2 символа
     for fold in m.folds:
         assert fold.train.counts.examples > 0
         assert fold.val.counts.examples > 0
@@ -160,7 +160,7 @@ def test_freeze_is_idempotent_for_an_equal_split(tmp_path: Path) -> None:
     )
     assert freeze_manifest(later, path) == "unchanged"
     assert freeze_manifest(later, path, force=True) == "unchanged"
-    assert path.read_bytes() == raw  # the original frozen_at stays
+    assert path.read_bytes() == raw  # исходный frozen_at сохраняется
 
 
 def test_refreezing_with_other_parameters_needs_force(tmp_path: Path) -> None:
@@ -171,7 +171,7 @@ def test_refreezing_with_other_parameters_needs_force(tmp_path: Path) -> None:
     other = manifest_for(split_cfg=cfg(embargo_bars=32))
     with pytest.raises(SplitAlreadyFrozenError, match="--force"):
         freeze_manifest(other, path)
-    assert path.read_bytes() == raw  # refused: nothing changed
+    assert path.read_bytes() == raw  # отклонено: файл не изменился
     assert freeze_manifest(other, path, force=True) == "replaced"
     now = read_split_manifest(path)
     assert now.embargo.bars == 32
@@ -179,7 +179,7 @@ def test_refreezing_with_other_parameters_needs_force(tmp_path: Path) -> None:
     assert now.supersedes["frozen_at"] == first.frozen_at
     assert now.supersedes["code_version"] == "abc123"
     assert len(now.supersedes["sha256"]) == 64
-    assert freeze_manifest(other, path) == "unchanged"  # the new split is now the frozen one
+    assert freeze_manifest(other, path) == "unchanged"  # теперь заморожен новый сплит
 
 
 def test_changed_inputs_count_as_a_different_split(tmp_path: Path) -> None:

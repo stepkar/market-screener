@@ -1,4 +1,4 @@
-"""Direction-state metrics (Arch. §9.1): classification, runs, switches, delay, confidence."""
+"""Метрики состояния направления: классификация, серии, переключения, задержка, уверенность."""
 
 from __future__ import annotations
 
@@ -41,12 +41,12 @@ _N_CLASSES = len(CLASS_CODES)
 DEFAULT_THRESHOLDS: tuple[float, ...] = (0.0, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9)
 
 
-# --------------------------------------------------------------------------- classification
+# --------------------------------------------------------------------------- классификация
 
 
 @dataclass(frozen=True)
 class ClassMetrics(Result):
-    """Precision / recall / F1 / support of one class."""
+    """Precision / recall / F1 / support для одного класса."""
 
     precision: float
     recall: float
@@ -56,7 +56,7 @@ class ClassMetrics(Result):
 
 @dataclass(frozen=True)
 class ClassificationMetrics(Result):
-    """Classification report; matrices are ordered by ``CLASS_CODES`` (rows = true)."""
+    """Отчёт классификации; порядок строк/столбцов матриц — ``CLASS_CODES`` (строки = истина)."""
 
     n: int
     per_class: dict[str, ClassMetrics]
@@ -71,7 +71,7 @@ class ClassificationMetrics(Result):
 
 
 def _confusion(y_true: np.ndarray, y_pred: np.ndarray) -> np.ndarray:
-    """3x3 confusion matrix, rows = true, cols = pred, order -1, 0, 1."""
+    """Матрица ошибок 3x3: строки — истина, столбцы — прогноз, порядок -1, 0, 1."""
     idx = (y_true + 1) * _N_CLASSES + (y_pred + 1)
     counts = np.bincount(idx, minlength=_N_CLASSES * _N_CLASSES)
     return counts.reshape(_N_CLASSES, _N_CLASSES).astype(np.int64)
@@ -112,11 +112,11 @@ def classification_report(
     y_pred: np.ndarray,
     proba: np.ndarray | None = None,
 ) -> ClassificationMetrics:
-    """Per-class P/R/F1, macro-F1, balanced accuracy, MCC, confusion, log-loss, Brier.
+    """P/R/F1 по классам, macro-F1, balanced accuracy, MCC, confusion, log-loss, Brier.
 
-    Zero-division precision/recall/F1 are 0.0. Balanced accuracy averages recall
-    over classes with support > 0. Log-loss clips probabilities to ``[1e-15, 1]``;
-    Brier is the multiclass sum over classes (range [0, 2]).
+    При делении на ноль precision/recall/F1 равны 0.0. Balanced accuracy усредняет recall
+    по классам с support > 0. В log-loss вероятности обрезаются к ``[1e-15, 1]``; Brier —
+    мультиклассовая сумма по классам (диапазон [0, 2]).
     """
     yt = check_labels("y_true", y_true)
     yp = check_labels("y_pred", y_pred)
@@ -166,12 +166,12 @@ def classification_report(
     )
 
 
-# --------------------------------------------------------------------------- durations
+# --------------------------------------------------------------------------- длительности
 
 
 @dataclass(frozen=True)
 class RunStats(Result):
-    """Run-length statistics in bars and minutes (all runs incl. censored)."""
+    """Статистика длин серий в барах и минутах (включая цензурированные)."""
 
     n_runs: int
     n_censored: int
@@ -185,7 +185,7 @@ class RunStats(Result):
 
 @dataclass(frozen=True)
 class DurationStats(Result):
-    """Run lengths per class and overall."""
+    """Длительности серий по классам и в целом."""
 
     per_class: dict[str, RunStats]
     overall: RunStats
@@ -210,10 +210,10 @@ def state_durations(
     groups: np.ndarray | None = None,
     minutes_per_bar: int = 1,
 ) -> DurationStats:
-    """Distribution of maximal-run lengths, never crossing group boundaries.
+    """Распределение длин максимальных серий без пересечения границ групп.
 
-    A run touching the start or end of its group is censored (counted in
-    ``n_censored`` but still included in the statistics).
+    Серия, касающаяся начала или конца группы, считается цензурированной (отражается
+    в ``n_censored``, но остаётся в расчёте статистик).
     """
     yy = check_labels("y", y)
     check_minutes(minutes_per_bar)
@@ -227,12 +227,12 @@ def state_durations(
     return DurationStats(per_class, _run_stats(lengths, censored, minutes_per_bar))
 
 
-# --------------------------------------------------------------------------- switches
+# --------------------------------------------------------------------------- переключения
 
 
 @dataclass(frozen=True)
 class SwitchRate(Result):
-    """Switch count and its rates."""
+    """Число переключений и их частота."""
 
     n_switches: int
     per_1000_bars: float | None
@@ -241,7 +241,7 @@ class SwitchRate(Result):
 
 @dataclass(frozen=True)
 class SwitchStats(Result):
-    """Switches of the true and predicted state sequences."""
+    """Переключения истинной и предсказанной последовательностей состояний."""
 
     n_bars: int
     true: SwitchRate
@@ -264,7 +264,7 @@ def switch_rates(
     groups: np.ndarray | None = None,
     minutes_per_bar: int = 1,
 ) -> SwitchStats:
-    """Count state switches (``y[i] != y[i-1]`` inside a group) and their rates."""
+    """Подсчитать переключения состояний (``y[i] != y[i-1]`` внутри группы) и их частоту."""
     yt = check_labels("y_true", y_true)
     yp = check_labels("y_pred", y_pred)
     n = check_same_length(y_true=yt, y_pred=yp)
@@ -279,7 +279,7 @@ def switch_rates(
 
 @dataclass(frozen=True)
 class DestFalseSwitches(Result):
-    """False switches for one destination class."""
+    """Ложные переключения для одного целевого класса."""
 
     n_pred_switches: int
     n_false: int
@@ -288,7 +288,7 @@ class DestFalseSwitches(Result):
 
 @dataclass(frozen=True)
 class FalseSwitchStats(Result):
-    """Predicted switches without a matching true switch within ``tol`` bars."""
+    """Предсказанные переключения без парного истинного в пределах ``tol`` баров."""
 
     tol: int
     n_pred_switches: int
@@ -311,10 +311,11 @@ def false_switches(
     groups: np.ndarray | None = None,
     minutes_per_bar: int = 1,
 ) -> FalseSwitchStats:
-    """Predicted switches not matched one-to-one to a true switch within ``tol``.
+    """Предсказанные переключения, не нашедшие пары среди истинных в пределах ``tol``.
 
-    Matching is greedy in predicted time order: same group, same destination,
-    ``|i_pred - i_true| <= tol``, smallest distance, tie -> earlier true switch.
+    Сопоставление жадное по порядку предсказаний: та же группа, тот же целевой класс,
+    ``|i_pred - i_true| <= tol``, минимальная дистанция; при равенстве — более раннее
+    истинное переключение.
     """
     yt = check_labels("y_true", y_true)
     yp = check_labels("y_pred", y_pred)
@@ -348,12 +349,12 @@ def false_switches(
     )
 
 
-# --------------------------------------------------------------------------- onset delay
+# --------------------------------------------------------------------------- задержка входа
 
 
 @dataclass(frozen=True)
 class DelayClassStats(Result):
-    """Onset delay statistics (negative = prediction earlier than the label)."""
+    """Статистика задержки входа (отрицательная = прогноз сработал раньше метки)."""
 
     n_onsets: int
     n_missed: int
@@ -369,7 +370,7 @@ class DelayClassStats(Result):
 
 @dataclass(frozen=True)
 class DelayStats(Result):
-    """Onset delay per BUY_HOLD / SELL_HOLD and overall."""
+    """Задержка начала серий по BUY_HOLD / SELL_HOLD и суммарно."""
 
     tol: int
     horizon: int
@@ -403,15 +404,15 @@ def onset_delay(  # noqa: PLR0913
     groups: np.ndarray | None = None,
     minutes_per_bar: int = 1,
 ) -> DelayStats:
-    """Delay of predicted onsets of BUY_HOLD / SELL_HOLD vs. true onsets.
+    """Задержка предсказанных начал серий BUY_HOLD / SELL_HOLD относительно истинных.
 
-    A true onset of ``s`` at ``i`` needs ``y_true[i] == s`` and ``y_true[i-1] != s``
-    in the same group (a run starting at a group start is censored, not an onset).
-    Predicted onsets are defined identically on ``y_pred``; a predicted run that
-    began before the window and continues into it does NOT count. For each true
-    onset in time order the earliest unmatched predicted onset of the same state in
-    ``[i - tol, i + 2*horizon]`` (clipped to the group) is taken; delay = ``j - i``
-    bars. No candidate -> missed.
+    Истинное начало ``s`` на баре ``i`` требует ``y_true[i] == s`` и ``y_true[i-1] != s``
+    в той же группе (серия от начала группы цензурирована и не считается началом).
+    Предсказанные начала определяются так же по ``y_pred``; серия прогноза, начавшаяся
+    до окна и заходящая в него, НЕ засчитывается. Для каждого истинного начала по порядку
+    времени берётся самое раннее свободное предсказанное начало того же класса в
+    ``[i - tol, i + 2*horizon]`` (в пределах группы); задержка = ``j - i`` баров.
+    Нет кандидата -> пропуск.
     """
     yt = check_labels("y_true", y_true)
     yp = check_labels("y_pred", y_pred)
@@ -441,12 +442,12 @@ def onset_delay(  # noqa: PLR0913
     )
 
 
-# --------------------------------------------------------------------------- confidence
+# --------------------------------------------------------------------------- уверенность
 
 
 @dataclass(frozen=True)
 class ReliabilityBin(Result):
-    """One uniform confidence bin."""
+    """Один равномерный бин уверенности."""
 
     lower: float
     upper: float
@@ -457,7 +458,7 @@ class ReliabilityBin(Result):
 
 @dataclass(frozen=True)
 class ReliabilityStats(Result):
-    """Reliability diagram data and expected calibration error."""
+    """Данные диаграммы калибровки и ожидаемая ошибка калибровки (ECE)."""
 
     n_bins: int
     bins: tuple[ReliabilityBin, ...]
@@ -465,9 +466,9 @@ class ReliabilityStats(Result):
 
 
 def reliability(y_true: np.ndarray, proba: np.ndarray, n_bins: int = 10) -> ReliabilityStats:
-    """Reliability bins on ``[0, 1]`` (last bin closed) and count-weighted ECE.
+    """Бины калибровки на ``[0, 1]`` (последний бин замкнут) и взвешенный по числу точек ECE.
 
-    Confidence = max probability; prediction = argmax (ties -> lower code).
+    Уверенность = max вероятности; прогноз = argmax (при равенстве — меньший код).
     """
     if n_bins < 1:
         raise ValueError("n_bins must be >= 1")
@@ -493,7 +494,7 @@ def reliability(y_true: np.ndarray, proba: np.ndarray, n_bins: int = 10) -> Reli
 
 
 def abstention_share(abstained: np.ndarray) -> float:
-    """Share of abstained (``low_confidence``) rows."""
+    """Доля строк с отказом от прогноза (``low_confidence``)."""
     arr = np.asarray(abstained)
     if arr.ndim != 1 or arr.dtype != np.bool_:
         raise ValueError("abstained must be a 1-D boolean array")
@@ -504,7 +505,7 @@ def abstention_share(abstained: np.ndarray) -> float:
 
 @dataclass(frozen=True)
 class ThresholdPoint(Result):
-    """Metrics when low-confidence rows are forced to NEUTRAL."""
+    """Метрики при переводе строк с низкой уверенностью в NEUTRAL."""
 
     threshold: float
     abstain_share: float
@@ -516,7 +517,7 @@ class ThresholdPoint(Result):
 def threshold_sweep(
     y_true: np.ndarray, proba: np.ndarray, thresholds: Sequence[float]
 ) -> list[ThresholdPoint]:
-    """Metrics per confidence threshold: ``conf < tau`` -> NEUTRAL and abstained."""
+    """Метрики по порогам уверенности: ``conf < tau`` -> NEUTRAL и отказ."""
     yt = check_labels("y_true", y_true)
     n = len(yt)
     pr = check_proba(proba, n)
@@ -542,12 +543,12 @@ def threshold_sweep(
     return out
 
 
-# --------------------------------------------------------------------------- composition
+# --------------------------------------------------------------------------- сводный отчёт
 
 
 @dataclass(frozen=True)
 class DirectionReport(Result):
-    """All direction-state metrics for one prediction set."""
+    """Полный набор метрик состояния направления для одного набора прогнозов."""
 
     classification: ClassificationMetrics
     durations_true: DurationStats
@@ -561,7 +562,7 @@ class DirectionReport(Result):
 
 
 def default_horizon(cfg: DirectionStateLabelerConfig) -> int:
-    """Horizon H of the labeler (default ``tol`` equals H, Arch. §9.1)."""
+    """Горизонт H разметчика (по умолчанию ``tol`` равен H)."""
     return int(cfg.horizon)
 
 
@@ -576,10 +577,10 @@ def evaluate_direction(  # noqa: PLR0913
     horizon: int,
     minutes_per_bar: int = 1,
 ) -> DirectionReport:
-    """Compose classification, durations, switches, delay and confidence metrics.
+    """Собрать метрики классификации, длительностей, переключений, задержки и уверенности.
 
-    ``tol`` defaults to ``horizon``. ``y_pred`` is evaluated as given (abstained
-    rows are expected to be NEUTRAL already); ``abstained`` only feeds the share.
+    По умолчанию ``tol`` равен ``horizon``. ``y_pred`` оценивается как есть (строки с отказом
+    уже должны быть NEUTRAL); ``abstained`` используется только для доли отказов.
     """
     yt = check_labels("y_true", y_true)
     yp = check_labels("y_pred", y_pred)

@@ -89,7 +89,7 @@ export function LabelingScreen({ data }: Props) {
         </div>
       </div>
 
-      {/* Controls + Live Chart */}
+      {/* Параметры и интерактивный график */}
       <div className="grid grid-sidebar">
         <div className="card stack">
           <div className="card-title" style={{ marginBottom: 0 }}>
@@ -162,7 +162,7 @@ export function LabelingScreen({ data }: Props) {
             </div>
           </div>
 
-          {/* Whole-train balance from label-sensitivity.md */}
+          {/* Баланс классов на всём train из label-sensitivity.md */}
           <div className="stat-mini">
             <div className="stat-mini-label">Баланс классов на всём train (3.1M строк)</div>
             <div className="btn-row mt-sm" style={{ justifyContent: "space-between" }}>
@@ -243,7 +243,7 @@ export function LabelingScreen({ data }: Props) {
         </div>
       </div>
 
-      {/* 64x6 -> 56 features */}
+      {/* Преобразование 64x6 -> 56 признаков */}
       <div className="card">
         <div className="card-title">
           <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>

@@ -1,4 +1,4 @@
-"""Shared enums, aliases and constants."""
+"""Общие перечисления, псевдонимы типов и константы."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from typing import Final, NewType
 
 
 class Timeframe(StrEnum):
-    """Supported bar aggregation timeframes."""
+    """Поддерживаемые таймфреймы агрегации баров."""
 
     M1 = "1m"
     M5 = "5m"
@@ -19,26 +19,26 @@ class Timeframe(StrEnum):
 
     @property
     def minutes(self) -> int:
-        """Length of the timeframe in minutes."""
+        """Длительность таймфрейма в минутах."""
         return _MINUTES[self]
 
     @property
     def pandas_rule(self) -> str:
-        """Pandas offset alias usable in ``resample``."""
+        """Строка смещения pandas для ``resample``."""
         return _PANDAS_RULES[self]
 
     @property
     def timedelta(self) -> dt.timedelta:
-        """Length of the timeframe as ``datetime.timedelta``."""
+        """Длительность таймфрейма в виде ``datetime.timedelta``."""
         return dt.timedelta(minutes=self.minutes)
 
     @classmethod
     def ordered(cls) -> tuple[Timeframe, ...]:
-        """All timeframes ascending by length."""
+        """Все таймфреймы по возрастанию длительности."""
         return tuple(sorted(cls, key=lambda tf: tf.minutes))
 
     def is_multiple_of(self, other: Timeframe) -> bool:
-        """Whether this timeframe is a whole multiple of ``other``."""
+        """Кратен ли текущий таймфрейм таймфрейму ``other``."""
         return self.minutes % other.minutes == 0
 
 
@@ -62,7 +62,7 @@ _PANDAS_RULES: Final[dict[Timeframe, str]] = {
 
 
 class DirectionState(IntEnum):
-    """Persistent market state class (direction_state task)."""
+    """Класс устойчивого состояния рынка (задача direction_state)."""
 
     SELL_HOLD = -1
     NEUTRAL = 0
@@ -70,7 +70,7 @@ class DirectionState(IntEnum):
 
 
 class TurnSignal(IntEnum):
-    """Turn event class (turn_detection task)."""
+    """Класс события разворота (задача turn_detection)."""
 
     TURN_DOWN = -1
     NO_TURN = 0
@@ -78,7 +78,7 @@ class TurnSignal(IntEnum):
 
 
 class DecisionSignal(IntEnum):
-    """Final decision class (decision task)."""
+    """Итоговый класс решения (задача decision)."""
 
     SELL = -1
     NO_SIGNAL = 0
@@ -86,7 +86,7 @@ class DecisionSignal(IntEnum):
 
 
 class Task(StrEnum):
-    """Prediction task."""
+    """Задача предсказания."""
 
     DIRECTION_STATE = "direction_state"
     TURN_DETECTION = "turn_detection"
@@ -94,7 +94,7 @@ class Task(StrEnum):
 
     @property
     def classes(self) -> type[DirectionState] | type[TurnSignal] | type[DecisionSignal]:
-        """Label enum of this task."""
+        """Перечисление классов для данной задачи."""
         return _TASK_CLASSES[self]
 
 
@@ -106,17 +106,17 @@ _TASK_CLASSES: Final[dict[Task, type[DirectionState] | type[TurnSignal] | type[D
 
 
 class ResultStatus(StrEnum):
-    """Outcome of one inference."""
+    """Исход одного инференса."""
 
     OK = "OK"
     NO_SIGNAL = "NO_SIGNAL"
 
 
 class ReasonCode(StrEnum):
-    """Why no signal was produced.
+    """Причина отсутствия сигнала.
 
-    Declaration order is the fixed validation order (architecture section 11.3):
-    the first failing check determines the code.
+    Порядок объявления задаёт фиксированный порядок проверок: первая не пройденная проверка
+    определяет итоговый код.
     """
 
     NOT_READY = "NOT_READY"
@@ -136,7 +136,7 @@ class ReasonCode(StrEnum):
 
 
 class WindowState(StrEnum):
-    """Readiness of an input window."""
+    """Готовность входного окна."""
 
     READY = "READY"
     WARMUP = "WARMUP"
@@ -144,7 +144,7 @@ class WindowState(StrEnum):
 
 
 class RunMode(StrEnum):
-    """Service run mode."""
+    """Режим работы сервиса."""
 
     DRY_RUN = "dry_run"
     SHADOW = "shadow"
@@ -157,7 +157,7 @@ TIMESTAMP: Final = "timestamp"
 DS_COLUMNS: Final = ("rd_value", "open", "high", "low", "close", "volume")
 OHLCV_COLUMNS: Final = ("open", "high", "low", "close", "volume")
 LOOKBACK_STEPS: Final = 64
-ALL_SYMBOLS: Final = "*"  # allowed-symbols wildcard: the watchlist is dynamic
+ALL_SYMBOLS: Final = "*"  # маска разрешённых тикеров: список наблюдения динамический
 RAW_COLUMNS: Final = (
     "timestamp",
     "symbol",
@@ -175,5 +175,5 @@ FORBIDDEN_MODEL_INPUTS: Final = frozenset({"signal_barrier", "rating"})
 
 
 def class_names(enum_cls: type[IntEnum]) -> tuple[str, ...]:
-    """Member names of a label enum ordered by code ascending."""
+    """Имена элементов перечисления классов по возрастанию числового кода."""
     return tuple(m.name for m in sorted(enum_cls, key=int))

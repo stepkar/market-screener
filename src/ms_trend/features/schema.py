@@ -1,15 +1,16 @@
-"""``manifests/feature-schema.json`` (Arch. §6.3): the feature set generated from the code.
+"""``manifests/feature-schema.json``: схема набора фич, генерируемая из кода.
 
-The schema lists every output column and everything that changes the numbers (input columns,
-lengths, ``rd_lag_bars``, the constants of the maths and ``BUILDER_VERSION``). ``schema_hash`` is
-the SHA-256 of its canonical JSON, so a model artifact trained on one schema is refused by a
-service whose code produces another.
+Схема перечисляет каждый выходной столбец и всё, что влияет на значения (входные столбцы,
+длины, ``rd_lag_bars``, константы математики и ``BUILDER_VERSION``). ``schema_hash`` — это
+SHA-256 её канонического JSON, поэтому артефакт модели, обученной на одной схеме, не
+примется сервисом с другой.
 
-``math_fingerprint`` is the SHA-256 of the float32 features of a fixed set of synthetic windows
-(random walks, a 00:00 UTC crossing, flat and zero-volume windows). It changes with any edit of
-the maths, even one that leaves the names alone, so such an edit can never keep the old hash. The
-windows use only exact decimal arithmetic, so the digest does not depend on the platform's libm
-(only the builder's own ``log``/``log1p``/``sqrt`` results, rounded to float32, enter it).
+``math_fingerprint`` — SHA-256 float32-фич на фиксированном наборе синтетических окон
+(случайные блуждания, переход через 00:00 UTC, плоские окна и окна с нулевым объёмом).
+Он меняется при любой правке формул, даже если имена фич не менялись, так что старый хэш
+не выживет. Окна строятся только на точной десятичной арифметике, чтобы дайджест не
+зависел от системной libm (в него входят лишь ``log``/``log1p``/``sqrt`` самого билдера,
+округлённые до float32).
 """
 
 from __future__ import annotations
@@ -54,7 +55,7 @@ _FINGERPRINT_END_MINUTES: Final = (0, 5, 30, 63, 64, 300, 1000, 1439)
 
 
 def _fingerprint_inputs() -> tuple[np.ndarray[Any, Any], np.ndarray[Any, Any]]:
-    """Fixed windows ``(n, 64, 6)`` and their end timestamps; exact decimals, no libm."""
+    """Фиксированные окна ``(n, 64, 6)`` и их конечные метки; точные десятичные, без libm."""
     rng = np.random.default_rng(_FINGERPRINT_SEED)
     shape = (len(_FINGERPRINT_END_MINUTES), LOOKBACK_STEPS)
     close = 100.0 + np.cumsum(rng.integers(-30, 31, size=shape).astype(np.float64), axis=1) * 0.01
@@ -80,13 +81,13 @@ def _fingerprint_inputs() -> tuple[np.ndarray[Any, Any], np.ndarray[Any, Any]]:
 
 
 def math_fingerprint(config: FeatureSetConfig) -> str:
-    """SHA-256 of the float32 features of the fixed fingerprint windows under ``config``."""
+    """SHA-256 float32-фич на фиксированных контрольных окнах под ``config``."""
     windows, ends = _fingerprint_inputs()
     return hashlib.sha256(build_window_features(windows, ends, config).tobytes()).hexdigest()
 
 
 def build_feature_schema(config: FeatureSetConfig | None = None) -> dict[str, Any]:
-    """Schema of ``config`` (default: ``window_v1``) as a JSON-ready dict with ``schema_hash``."""
+    """Схема для ``config`` (по умолчанию ``window_v1``) в виде JSON-словаря со ``schema_hash``."""
     cfg = config or default_config()
     check_config(cfg)
     specs = feature_specs(cfg)
@@ -136,19 +137,19 @@ def build_feature_schema(config: FeatureSetConfig | None = None) -> dict[str, An
 
 
 def schema_hash(schema: dict[str, Any]) -> str:
-    """SHA-256 of the canonical JSON of ``schema`` without its ``schema_hash`` field."""
+    """SHA-256 канонического JSON ``schema`` без поля ``schema_hash``."""
     body = {k: v for k, v in schema.items() if k != HASH_KEY}
     payload = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
 def feature_schema_json(schema: dict[str, Any]) -> str:
-    """Canonical file text: sorted keys, 2-space indent, trailing newline."""
+    """Канонический текст файла: отсортированные ключи, отступ 2 пробела, перевод строки в конце."""
     return json.dumps(schema, sort_keys=True, indent=2, ensure_ascii=False) + "\n"
 
 
 def read_feature_schema(path: Path) -> dict[str, Any]:
-    """Load a schema file and check its hash; ``DataValidationError`` if damaged."""
+    """Загрузить файл схемы и сверить хэш; ``DataValidationError``, если файл повреждён."""
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
@@ -161,7 +162,7 @@ def read_feature_schema(path: Path) -> dict[str, Any]:
 
 
 def write_feature_schema(schema: dict[str, Any], path: Path) -> bool:
-    """Atomically write ``schema``; return False when the file already holds the same text."""
+    """Атомарно записать ``schema``; вернуть False, если файл уже содержит тот же текст."""
     text = feature_schema_json(schema)
     if path.is_file() and path.read_text(encoding="utf-8") == text:
         return False

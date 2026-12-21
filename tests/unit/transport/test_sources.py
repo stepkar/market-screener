@@ -1,4 +1,4 @@
-"""Sources: FixtureSource clock driving, line parsing, ApiSource polling, RecordedSource."""
+"""Источники: часы FixtureSource, разбор строк, опрос ApiSource и RecordedSource."""
 
 from __future__ import annotations
 
@@ -60,7 +60,7 @@ def test_clock_moves_to_max_window_end_plus_60s(tmp_path: Path) -> None:
     clock = ReplayClock(ms_to_datetime(0))
     rec = Recorder(clock)
     lines = rec.drain(FixtureSource(path, clock))
-    assert len(lines) == 2  # blank lines skipped
+    assert len(lines) == 2  # пустые строки пропускаются
     assert rec.times == [ms_to_datetime(5000) + MIN, ms_to_datetime(9000) + MIN]
 
 
@@ -133,7 +133,7 @@ def test_file_vanishing_or_undecodable_is_config_error(tmp_path: Path) -> None:
 URL = "https://ds.example/api/v1/windows"
 TOKEN = "SRC_TOKEN_zzz"  # noqa: S105
 END_MS = 1_767_230_520_000
-RECEIVE = ms_to_datetime(END_MS + 60_000 + 240_000)  # 4 min after the bar closed
+RECEIVE = ms_to_datetime(END_MS + 60_000 + 240_000)  # 4 мин после закрытия бара
 FAST = RetryPolicy(max_attempts=3, max_elapsed_s=1000.0, base_delay_s=0.5, jitter=0.0)
 
 
@@ -237,7 +237,7 @@ def test_exhausted_retries_skip_the_poll_and_log(
         assert list(source.read()) == []
     assert "api.poll_failed" in caplog.text
     assert (source.polls_ok, source.polls_failed, source.last_status) == (0, 1, 500)
-    assert list(source.read()) == [fake_api.default]  # the next poll works
+    assert list(source.read()) == [fake_api.default]  # следующий опрос проходит
 
 
 @pytest.mark.parametrize("status", [401, 403])
@@ -249,7 +249,7 @@ def test_auth_failure_logs_once_and_raises_config_error(
     with caplog.at_level(logging.ERROR), pytest.raises(ConfigError, match=f"HTTP {status}"):
         list(source.read())
     assert caplog.text.count("api.auth_failed") == 1
-    assert len(fake_api.requests) == 1  # no retry against wrong credentials
+    assert len(fake_api.requests) == 1  # при неверных кредах ретраев нет
     assert TOKEN not in caplog.text
 
 
@@ -445,7 +445,7 @@ def test_recorded_source_replays_bodies_and_moves_the_clock(
     seen: list[tuple[str, dt.datetime]] = []
     for body in replayed:
         seen.append((body, replay_clock.now()))
-    assert [body for body, _ in seen] == live  # failed poll has no body: skipped
+    assert [body for body, _ in seen] == live  # упавший опрос без тела пропускается
     assert seen[0][1] == RECEIVE + dt.timedelta(seconds=30)
     assert seen[1][1] == RECEIVE + dt.timedelta(seconds=30 + 60 + 90)
     assert recorded_start(tmp_path) == seen[0][1]
@@ -510,7 +510,7 @@ def test_poll_record_covers_all_attempts(fake_api: FakeApi, tmp_path: Path) -> N
     assert list(source.read())
     (record,) = list(iter_records(tmp_path))
     assert record["attempts"] == 3
-    assert record["request_started_ms"] == datetime_to_ms(RECEIVE)  # first attempt
+    assert record["request_started_ms"] == datetime_to_ms(RECEIVE)  # первая попытка
     assert isinstance(record["receive_ts_ms"], int)
     assert record["latency_ms"] == record["receive_ts_ms"] - datetime_to_ms(RECEIVE) > 0
 
@@ -539,7 +539,7 @@ def test_stop_during_retries_aborts_without_another_request(fake_api: FakeApi) -
     )
     assert list(source.read()) == []
     assert len(fake_api.requests) == 1
-    assert list(source.read()) == []  # still stopped: no request at all
+    assert list(source.read()) == []  # остановка активна — запросы не отправляются
     assert len(fake_api.requests) == 1
 
 

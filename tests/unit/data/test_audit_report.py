@@ -1,4 +1,4 @@
-"""Audit report: sections, analyst blocks, leakage-name confinement, figures."""
+"""Отчёт аудита: разделы, блоки аналитика, изоляция имени колонки утечки, графики."""
 
 from __future__ import annotations
 
@@ -111,7 +111,7 @@ def test_analyst_text_preserved_on_regeneration(audit: DataAudit) -> None:
     assert again == edited
     assert "Gaps are exchange maintenance.\n\n- point `a | b`" in again
     assert again.count("_TODO analyst_") == 10
-    # unknown / malformed blocks in the previous text are ignored
+    # неизвестные и битые блоки в предыдущем тексте игнорируются
     junk = (
         "<!-- ANALYST:begin nonsense -->\nx\n<!-- ANALYST:end nonsense -->\n"
         "<!-- ANALYST:begin gaps -->"
@@ -124,7 +124,7 @@ def test_report_tables_reflect_numbers(audit: DataAudit) -> None:
     text = render_report(audit)
     assert "| BTCUSDT | 6928 | 6925 |" in _section(text, 1)
     gaps = _section(text, 5)
-    assert "| 2026-01-05T01:56:00.000Z" in gaps  # ETHUSDT largest gap
+    assert "| 2026-01-05T01:56:00.000Z" in gaps  # самый длинный гэп ETHUSDT
     assert "top 6 of 6" in gaps
     assert "non_positive_price" in _section(text, 7)
     assert "Common period: 2026-01-01T00:00:00.000Z .. 2026-01-05T20:39:00.000Z" in _section(

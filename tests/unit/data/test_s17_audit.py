@@ -1,4 +1,4 @@
-"""S1.7: v3 audit sections (liquidity, flat OHLC, rd and the day, rd lead, listings) and clean."""
+"""Разделы аудита (ликвидность, плоский OHLC, rd и сутки, опережение rd, листинги) и clean."""
 
 from __future__ import annotations
 
@@ -43,20 +43,20 @@ def audit_of(tmp_path: Path, lines: list[str]) -> DataAudit:
     return run_audit(write(tmp_path, lines), **FIXED)
 
 
-# ------------------------------------------------------------------ liquidity and flat series
+# ------------------------------------------------------------------ ликвидность и плоские серии
 
 
 def test_liquidity_and_flat_series(tmp_path: Path) -> None:
     lines = []
-    for i in range(30):  # open/high/low/close identical for minutes 0..11, then moving
+    for i in range(30):  # open/high/low/close совпадают на минутах 0..11, затем меняются
         price = 100.0 if i < 12 else 100.0 + i
         vol = 0.0 if i % 3 == 0 else 1.0
         lines.append(row(JAN1 + i * MIN, "AAA", i * 0.1, price, vol))
     sym = audit_of(tmp_path, lines).symbols["AAA"]
     assert sym.liquidity.zero_volume_share == pytest.approx(10 / 30)
-    # consecutive pairs with an unchanged close: (0,1) .. (10,11) = 11 of 29
+    # соседние пары с неизменным close: (0,1) .. (10,11) = 11 из 29
     assert sym.liquidity.flat_close_share == pytest.approx(11 / 29)
-    assert sym.liquidity.flat_ohlc_share == 1.0  # every bar has o = h = l = c
+    assert sym.liquidity.flat_ohlc_share == 1.0  # в каждом баре o = h = l = c
     flat = sym.liquidity.flat_series
     assert (flat.min_run, flat.count, flat.rows_in_runs, flat.longest) == (10, 1, 12, 12)
 
@@ -73,7 +73,7 @@ def test_flat_series_does_not_cross_a_gap(tmp_path: Path) -> None:
     assert audit_of(tmp_path, lines).symbols["AAA"].liquidity.flat_series.count == 0
 
 
-# ------------------------------------------------------------------ rd and the day
+# ------------------------------------------------------------------ rd и сутки
 
 
 def test_rd_day_boundary_and_day_return(tmp_path: Path) -> None:
@@ -109,7 +109,7 @@ def test_rd_lead_detects_a_shifted_copy_and_masks_midnight(tmp_path: Path) -> No
     assert audit.rd_lead_pooled.corr["1"] == pytest.approx(1.0, abs=1e-6)
     assert (
         audit.rd_lead_pooled.pairs["1"] == 398
-    )  # 400 rows: d rd needs t >= 1, r_{t+1} needs t+1 <= 399
+    )  # 400 строк: для d rd нужно t >= 1, для r_{t+1} нужно t+1 <= 399
     assert set(lead.corr) == {str(k) for k in range(-2, 6)}
     assert set(lead.return_autocorr) == {"1", "2", "3", "4", "5"}
 
@@ -120,7 +120,7 @@ def test_rd_lead_ignores_the_midnight_reset(tmp_path: Path) -> None:
         minute = i % 1440
         lines.append(row(JAN1 + i * MIN, "AAA", minute * 0.5, 100.0 + (i % 7) * 0.01))
     audit = audit_of(tmp_path, lines)
-    # d rd is a constant 0.5 inside the day, the reset step is masked: zero variance -> None
+    # d rd внутри дня константа 0.5, шаг сброса замаскирован: нулевая дисперсия -> None
     assert audit.symbols["AAA"].rd_lead.corr["1"] is None
 
 
@@ -138,7 +138,7 @@ def test_pooled_lead_sums_cross_products_over_symbols(tmp_path: Path) -> None:
     assert audit.rd_lead_pooled.corr["1"] == pytest.approx(1.0, abs=1e-6)
 
 
-# ------------------------------------------------------------------ listings
+# ------------------------------------------------------------------ листинги
 
 
 def test_listings_missing_days_and_symbols_per_day(tmp_path: Path) -> None:
@@ -173,7 +173,7 @@ def test_report_has_v3_subsections_inside_existing_sections(tmp_path: Path) -> N
     assert "signal_barrier" not in text[text.index("## 12. ") :]
 
 
-# ------------------------------------------------------------------ clean traps
+# ------------------------------------------------------------------ ловушки очистки
 
 
 def _bars_equal(a: CleanedData, b: CleanedData) -> None:
@@ -200,7 +200,7 @@ def test_shuffled_row_order_gives_the_same_clean() -> None:
 def test_midnight_is_not_a_segment_boundary_and_file_order_is_irrelevant(tmp_path: Path) -> None:
     days = 3
     directory = tmp_path / "raw"
-    for day in reversed(range(days)):  # written in reverse; symbols inside a file are not sorted
+    for day in reversed(range(days)):  # обратный порядок дней; символы в файле не отсортированы
         folder = directory / f"2026-01-0{day + 1}"
         folder.mkdir(parents=True)
         lines = []
@@ -214,7 +214,7 @@ def test_midnight_is_not_a_segment_boundary_and_file_order_is_irrelevant(tmp_pat
     built = build_clean(directory, out_dir=out / "v1", manifest_out=out / "clean-v1.json", **FIXED)
     for symbol in ("AAA", "BBB"):
         stats = built.cleaned.stats[symbol]
-        assert stats.segments == 1  # 00:00 UTC (rd reset) does not split anything
+        assert stats.segments == 1  # 00:00 UTC (сброс rd) не делит сегмент
         assert stats.kept_rows == days * 1440
         bars = built.cleaned.bars[symbol]
         assert bool((bars["segment_id"] == 0).all())

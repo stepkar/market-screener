@@ -1,12 +1,12 @@
-"""Recorder of raw API polls: one JSONL line per poll, gzip files per UTC day.
+"""Рекордер сырых опросов API: одна строка JSONL на опрос, gzip-файлы по дням UTC.
 
-"Until RD v2, save the API response together with the receive time": every poll is kept as it
-came (``body`` is the raw text), with our own receive time (``receive_ts_ms``, wall clock when the
-body was fully read; NOT ``generatedAt``). Files are ``<dir>/api-YYYY-MM-DD.jsonl.gz``; each line
-is its own gzip member, so appending is safe and ``gzip.open`` reads the file line by line.
-Headers are never written; ``params`` must not hold secrets (credentials go in headers).
+Каждый опрос сохраняется в исходном виде (``body`` — сырой текст) вместе с нашим временем приёма
+(``receive_ts_ms`` — wall clock в момент полного чтения тела ответа; НЕ ``generatedAt``). Файлы
+называются ``<dir>/api-YYYY-MM-DD.jsonl.gz``; каждая строка пишется отдельным gzip-блоком,
+поэтому дозапись безопасна, а ``gzip.open`` читает файл построчно. Заголовки не записываются;
+``params`` не должны содержать секретов (учётные данные передаются в заголовках).
 
-The data stays local (NDA): ``state/`` is git-ignored and docker-ignored.
+Данные хранятся локально (NDA): каталог ``state/`` добавлен в ``.gitignore`` и ``.dockerignore``.
 """
 
 from __future__ import annotations
@@ -36,7 +36,7 @@ __all__ = ["FILE_GLOB", "PollRecord", "PollRecorder", "iter_records", "record_fi
 
 @dataclass(frozen=True, slots=True)
 class PollRecord:
-    """One poll. ``body`` is ``None`` when no usable body came back (see ``error``)."""
+    """Один опрос. ``body`` равно ``None``, если пригодного тела не пришло (см. ``error``)."""
 
     receive_ts_ms: int
     request_started_ms: int
@@ -51,11 +51,11 @@ class PollRecord:
 
     @property
     def latency_ms(self) -> int:
-        """Milliseconds from the start of the poll (first attempt) to the end of the body."""
+        """Миллисекунды от начала опроса (первой попытки) до полного чтения тела ответа."""
         return max(0, self.receive_ts_ms - self.request_started_ms)
 
     def as_json(self) -> str:
-        """Compact JSON line (no trailing newline)."""
+        """Компактная JSON-строка (без завершающего перевода строки)."""
         payload = {
             "receive_ts_ms": self.receive_ts_ms,
             "request_started_ms": self.request_started_ms,
@@ -73,12 +73,12 @@ class PollRecord:
 
 
 def body_digest(raw: bytes) -> str:
-    """sha256 hex of the raw response bytes."""
+    """Hex-строка sha256 от сырых байтов ответа."""
     return hashlib.sha256(raw).hexdigest()
 
 
 class PollRecorder:
-    """Append-only writer of :class:`PollRecord` lines. Thread-safe; a write error is logged."""
+    """Append-only писатель строк :class:`PollRecord`. Потокобезопасен; ошибки записи логируются."""
 
     def __init__(self, directory: Path) -> None:
         self._dir = directory
@@ -86,16 +86,16 @@ class PollRecorder:
 
     @property
     def directory(self) -> Path:
-        """Target directory."""
+        """Целевой каталог."""
         return self._dir
 
     def path_for(self, receive_ts_ms: int) -> Path:
-        """File of the UTC day of ``receive_ts_ms``."""
+        """Путь к файлу за день UTC, соответствующий ``receive_ts_ms``."""
         day = ms_to_datetime(receive_ts_ms).strftime("%Y-%m-%d")
         return self._dir / f"{FILE_PREFIX}{day}{FILE_SUFFIX}"
 
     def write(self, record: PollRecord) -> bool:
-        """Append ``record``; ``False`` (and an error log) when the disk write failed."""
+        """Дописать ``record``; возвращает ``False`` (с записью в лог) при ошибке диска."""
         data = (record.as_json() + "\n").encode("utf-8")
         with self._lock:
             try:
@@ -112,17 +112,17 @@ class PollRecorder:
 
 
 def record_files(path: Path) -> list[Path]:
-    """The file itself, or the ``api-*.jsonl.gz`` files of a directory in name (= date) order."""
+    """Сам файл или файлы ``api-*.jsonl.gz`` в каталоге в порядке имён (= по дате)."""
     if path.is_dir():
         return sorted(path.glob(FILE_GLOB))
     return [path]
 
 
 def iter_records(path: Path) -> Iterator[dict[str, object]]:
-    """Recorded lines of a file or a directory, oldest file first; blank lines are skipped.
+    """Записанные строки из файла или каталога от старых к новым; пустые строки пропускаются.
 
-    A file cut short (crash or full disk while writing the last member) yields every complete
-    line before the cut; the incomplete tail is dropped with a warning.
+    При обрыве файла (падение или переполнение диска при записи последнего блока) выдаются все
+    целые строки до обрыва, а незавершённый хвост отбрасывается с предупреждением.
     """
     for file in record_files(path):
         with gzip.open(file, "rt", encoding="utf-8") as handle:

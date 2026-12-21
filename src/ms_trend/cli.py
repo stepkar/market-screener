@@ -1,4 +1,4 @@
-"""Command-line interface."""
+"""Интерфейс командной строки."""
 
 from __future__ import annotations
 
@@ -92,17 +92,17 @@ _MS_PER_DAY = 86_400_000
 
 @app.callback()
 def _root() -> None:
-    """ms-trend command group."""
+    """Группа команд ms-trend."""
 
 
 @app.command()
 def version() -> None:
-    """Print the installed package version."""
+    """Вывести версию установленного пакета."""
     typer.echo(ms_trend.__version__)
 
 
 def _contract_files() -> dict[str, str]:
-    """JSON Schemas plus the OpenAPI document, by file name."""
+    """JSON Schema и спецификация OpenAPI в виде словаря по имени файла."""
     return {**export_json_schemas(), _OPENAPI_NAME: export_openapi_text()}
 
 
@@ -110,7 +110,7 @@ def _contract_files() -> dict[str, str]:
 def contracts_export(
     out: Annotated[Path, typer.Option(help="Output directory.")] = _DEFAULT_CONTRACTS_DIR,
 ) -> None:
-    """Write the JSON Schema files and openapi.json of the service contracts."""
+    """Записать файлы JSON Schema и openapi.json для контрактов сервиса."""
     out.mkdir(parents=True, exist_ok=True)
     for name, text in _contract_files().items():
         (out / name).write_text(text, encoding="utf-8", newline="\n")
@@ -123,7 +123,7 @@ def contracts_check(
         Path, typer.Option("--dir", help="Directory with exported schemas.")
     ] = _DEFAULT_CONTRACTS_DIR,
 ) -> None:
-    """Exit 1 when exported schema files are missing or differ from the models."""
+    """Завершиться с кодом 1, если файлы схем отсутствуют или расходятся с моделями."""
     drifted: list[str] = []
     for name, text in _contract_files().items():
         path = directory / name
@@ -146,7 +146,7 @@ def serve(
     ),
     once: Annotated[bool, typer.Option("--once/--loop", help="One pass or replay forever.")] = True,
 ) -> None:
-    """Run the worker: source -> pipeline -> outbox -> publisher (no HTTP server)."""
+    """Запустить воркер: source -> pipeline -> outbox -> publisher (без HTTP-сервера)."""
     try:
         settings = ServiceSettings()
         if source is not None:
@@ -167,7 +167,7 @@ def fixtures_make_raw(
     out: Annotated[Path, typer.Option(help="Output directory.")] = _DEFAULT_RAW_FIXTURES_DIR,
     seed: Annotated[int | None, typer.Option(help="Override the generator seed.")] = None,
 ) -> None:
-    """Generate synthetic raw minutes with the defect catalog and regimes."""
+    """Сгенерировать синтетические сырые минутки с каталогом дефектов и режимами."""
     config = SyntheticConfig() if seed is None else SyntheticConfig(seed=seed)
     dataset = generate(config)
     for path in write_fixtures(dataset, out):
@@ -219,7 +219,7 @@ def models_make_dummy(
     ] = None,
     activate: Annotated[bool, typer.Option(help="Activate the new version.")] = False,
 ) -> None:
-    """Write a dummy direction_state/1m artifact and print its path."""
+    """Создать заглушечный артефакт direction_state/1m и вывести путь к нему."""
     root = _resolve_artifacts_dir(artifacts_dir)
     try:
         stamp = created_at
@@ -238,7 +238,7 @@ def models_make_dummy(
 
 @models_app.command("verify")
 def models_verify(path: Annotated[Path, typer.Argument(help="Artifact directory.")]) -> None:
-    """Verify artifact integrity and contract compatibility."""
+    """Проверить целостность артефакта и совместимость с контрактом."""
     try:
         manifest = verify_artifact(path)
         check_contract(manifest)
@@ -254,7 +254,7 @@ def models_activate(
     version: Annotated[str, typer.Argument(help="Version to activate.")],
     artifacts_dir: ArtifactsDirOption = None,
 ) -> None:
-    """Make a verified version active."""
+    """Сделать проверенную версию активной."""
     try:
         active = Registry(_resolve_artifacts_dir(artifacts_dir)).activate(key, version)
     except MarketScreenerError as exc:
@@ -267,7 +267,7 @@ def models_rollback(
     key: Annotated[str, typer.Argument(help="<task>/<timeframe>.")],
     artifacts_dir: ArtifactsDirOption = None,
 ) -> None:
-    """Re-activate the previous version."""
+    """Откатиться на предыдущую версию."""
     try:
         active = Registry(_resolve_artifacts_dir(artifacts_dir)).rollback(key)
     except MarketScreenerError as exc:
@@ -280,7 +280,7 @@ def models_list(
     key: Annotated[str | None, typer.Argument(help="<task>/<timeframe>.")] = None,
     artifacts_dir: ArtifactsDirOption = None,
 ) -> None:
-    """List versions; ``*`` marks the active one."""
+    """Вывести список версий; ``*`` отмечает активную."""
     try:
         records = Registry(_resolve_artifacts_dir(artifacts_dir)).list_versions(key)
     except MarketScreenerError as exc:
@@ -296,7 +296,7 @@ def models_package(
     out_dir: Annotated[Path, typer.Option("--out-dir", help="Output directory.")] = Path("dist"),
     artifacts_dir: ArtifactsDirOption = None,
 ) -> None:
-    """Write <version>.tar.gz and <version>.tar.gz.sha256 (deterministic)."""
+    """Собрать <version>.tar.gz и <version>.tar.gz.sha256 (детерминированно)."""
     try:
         archive = package_artifact(_resolve_artifacts_dir(artifacts_dir), key, version, out_dir)
     except MarketScreenerError as exc:
@@ -310,7 +310,7 @@ def models_install(
     activate: Annotated[bool, typer.Option("--activate/--no-activate")] = True,
     artifacts_dir: ArtifactsDirOption = None,
 ) -> None:
-    """Verify hashes and install a packaged version into the artifacts directory."""
+    """Проверить хеши и установить упакованную версию в каталог артефактов."""
     try:
         key, version = install_package(
             archive, _resolve_artifacts_dir(artifacts_dir), activate=activate
@@ -334,7 +334,7 @@ def data_manifest(
         bool, typer.Option("--allow-schema-diff", help="Write even if the schema diff is critical.")
     ] = False,
 ) -> None:
-    """Build the dataset manifest of the raw CSV files; never modifies raw data."""
+    """Собрать манифест сырых CSV-файлов; исходные данные не изменяются."""
     try:
         manifest = build_manifest(raw_dir, source=source)
         diff = manifest.schema_diff
@@ -360,7 +360,7 @@ def data_verify(
     raw_dir: RawDirOption = _DEFAULT_RAW_DIR,
     manifest: Annotated[Path, typer.Option(help="Manifest path.")] = _DEFAULT_DATASET_MANIFEST,
 ) -> None:
-    """Exit 1 when the raw files differ from the manifest."""
+    """Завершиться с кодом 1 при расхождении сырых файлов с манифестом."""
     try:
         verify_raw_unchanged(manifest, raw_dir)
     except DataValidationError as exc:
@@ -371,7 +371,7 @@ def data_verify(
 
 @data_app.command("lock")
 def data_lock(raw_dir: RawDirOption = _DEFAULT_RAW_DIR) -> None:
-    """Make the raw directory and its files read-only."""
+    """Перевести каталог с сырыми данными и его файлы в режим только для чтения."""
     try:
         lock_raw_dir(raw_dir)
     except DataValidationError as exc:
@@ -387,7 +387,7 @@ def data_verify_shipped(
         Path, typer.Option("--sums", help="Customer sha256sums file (`shasum -a 256` format).")
     ] = _DEFAULT_SHIPPED_SUMS,
 ) -> None:
-    """Exit 1 when any raw file differs from, or is missing in, the customer's SHA-256 list."""
+    """Завершиться с кодом 1 при отличии или отсутствии файлов из SHA-256-списка заказчика."""
     try:
         report = verify_shipped(raw_dir, sums)
     except DataValidationError as exc:
@@ -411,7 +411,7 @@ def data_verify_shipped(
 
 
 @data_app.command("audit")
-def data_audit(  # noqa: PLR0913, PLR0917  # one CLI option per parameter
+def data_audit(  # noqa: PLR0913, PLR0917  # по одной CLI-опции на параметр
     raw_dir: RawDirOption = _DEFAULT_RAW_DIR,
     manifest: Annotated[
         Path | None,
@@ -427,7 +427,7 @@ def data_audit(  # noqa: PLR0913, PLR0917  # one CLI option per parameter
         bool, typer.Option("--allow-schema-diff", help="Write even if the schema diff is critical.")
     ] = False,
 ) -> None:
-    """Audit the raw data: writes audit.json and the markdown report; never modifies raw data."""
+    """Аудит сырых данных (audit.json и отчёт в Markdown); сырые данные не изменяются."""
     manifest_path = manifest
     if manifest_path is None and _DEFAULT_DATASET_MANIFEST.is_file():
         manifest_path = _DEFAULT_DATASET_MANIFEST
@@ -461,7 +461,7 @@ def data_audit(  # noqa: PLR0913, PLR0917  # one CLI option per parameter
 
 
 @data_app.command("clean")
-def data_clean(  # noqa: PLR0913, PLR0917  # one CLI option per parameter
+def data_clean(  # noqa: PLR0913, PLR0917  # по одной CLI-опции на параметр
     raw_dir: RawDirOption = _DEFAULT_RAW_DIR,
     manifest: Annotated[
         Path | None,
@@ -481,7 +481,7 @@ def data_clean(  # noqa: PLR0913, PLR0917  # one CLI option per parameter
         bool, typer.Option("--allow-schema-diff", help="Clean even if the schema diff is critical.")
     ] = False,
 ) -> None:
-    """Build clean-v1 (MarketBars + segment_id + flags) from raw data; never modifies raw data."""
+    """Собрать clean-v1 (MarketBars + segment_id + флаги) из сырых данных без их изменения."""
     manifest_path = manifest
     if manifest_path is None and _DEFAULT_DATASET_MANIFEST.is_file():
         manifest_path = _DEFAULT_DATASET_MANIFEST
@@ -516,7 +516,7 @@ def data_clean(  # noqa: PLR0913, PLR0917  # one CLI option per parameter
 
 
 @data_app.command("universe")
-def data_universe(  # noqa: PLR0913, PLR0917  # one CLI option per parameter
+def data_universe(  # noqa: PLR0913, PLR0917  # по одной CLI-опции на параметр
     clean_dir: Annotated[Path, typer.Option(help="Clean parquet directory.")] = _DEFAULT_CLEAN_DIR,
     clean_manifest: Annotated[
         Path, typer.Option(help="Derived clean manifest (checked before reading).")
@@ -536,7 +536,7 @@ def data_universe(  # noqa: PLR0913, PLR0917  # one CLI option per parameter
         float, typer.Option(min=0.0, max=1.0, help="Maximum share of zero-volume minutes.")
     ] = DEFAULT_MAX_ZERO_VOLUME_SHARE,
 ) -> None:
-    """Select the universe from train rows only and write manifests/universe-v1.json."""
+    """Отобрать юниверс только по train-строкам и записать manifests/universe-v1.json."""
     try:
         split = load_config(split_config, SplitConfig)
         if split.train_end is None or split.val_end is None:

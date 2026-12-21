@@ -1,4 +1,4 @@
-"""Project exception hierarchy."""
+"""Иерархия исключений проекта."""
 
 from __future__ import annotations
 
@@ -11,19 +11,19 @@ if TYPE_CHECKING:
 
 
 class MarketScreenerError(Exception):
-    """Base class for all project errors."""
+    """Базовый класс для всех исключений проекта."""
 
 
 class ConfigError(MarketScreenerError):
-    """Invalid or unreadable configuration."""
+    """Некорректная или нечитаемая конфигурация."""
 
 
 class DataValidationError(MarketScreenerError):
-    """Input data violates a contract."""
+    """Входные данные нарушают контракт."""
 
 
 class InsufficientHistoryError(MarketScreenerError):
-    """Not enough bars to compute features or predictions."""
+    """Недостаточно баров для расчёта фич или предсказаний."""
 
     def __init__(self, required: int, available: int) -> None:
         self.required = required
@@ -32,19 +32,19 @@ class InsufficientHistoryError(MarketScreenerError):
 
 
 class ContractError(MarketScreenerError):
-    """Message or artifact violates a versioned contract."""
+    """Сообщение или артефакт нарушает версионированный контракт."""
 
 
 class LeakageError(MarketScreenerError):
-    """Look-ahead leakage detected."""
+    """Обнаружена утечка из будущего."""
 
 
 class ArtifactError(MarketScreenerError):
-    """Model artifact problem."""
+    """Ошибка артефакта модели."""
 
 
 class ArtifactExistsError(ArtifactError):
-    """A version directory with the same content hash already exists (versions are immutable)."""
+    """Каталог версии с таким же хешем содержимого уже существует (версии неизменяемы)."""
 
     def __init__(self, path: Path) -> None:
         self.path = path
@@ -52,11 +52,11 @@ class ArtifactExistsError(ArtifactError):
 
 
 class ModelIncompatibleError(ArtifactError):
-    """Model artifact is incompatible with the running code or feature schema."""
+    """Артефакт модели несовместим с текущим кодом или схемой фич."""
 
 
 class ModelNotFoundError(ArtifactError):
-    """No model artifact for the requested task and timeframe."""
+    """Не найден артефакт модели для запрошенной задачи и таймфрейма."""
 
     def __init__(self, task: Task, timeframe: Timeframe) -> None:
         self.task = task
@@ -65,4 +65,4 @@ class ModelNotFoundError(ArtifactError):
 
 
 class PublishError(MarketScreenerError):
-    """Failed to publish a signal."""
+    """Не удалось опубликовать сигнал."""

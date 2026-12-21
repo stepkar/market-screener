@@ -1,4 +1,4 @@
-"""Dispatcher, worker loop and app wiring: restart, no duplicates, dry-run, fixtures, metrics."""
+"""Диспетчер, цикл воркера и сборка приложения: рестарт, дедупликация, dry-run, метрики."""
 
 from __future__ import annotations
 
@@ -46,7 +46,7 @@ NOW_MS = int(_NOW.group(1))
 
 
 class Receiver:
-    """MockTransport receiver: records Idempotency-Keys; ``mode`` decides the answer."""
+    """Приёмник MockTransport: сохраняет Idempotency-Key; ответ задаётся через ``mode``."""
 
     def __init__(self) -> None:
         self.keys: list[str] = []
@@ -109,7 +109,7 @@ def row_count(path: Path) -> int:
         conn.close()
 
 
-# --- dispatcher --------------------------------------------------------------------------
+# --- Диспетчер ---------------------------------------------------------------------------
 
 
 def test_enqueue_persists_then_sends(results: list[MsResult]) -> None:
@@ -118,7 +118,7 @@ def test_enqueue_persists_then_sends(results: list[MsResult]) -> None:
     dispatcher.enqueue(results[0])
     assert receiver.keys == [results[0].processing_id]
     assert dispatcher.pending_count() == 0
-    dispatcher.enqueue(results[0])  # same result again: not re-sent
+    dispatcher.enqueue(results[0])  # повторный результат не отправляется
     assert receiver.keys == [results[0].processing_id]
     dispatcher.close()
 
@@ -133,7 +133,7 @@ def test_publish_failure_leaves_row_pending_and_does_not_raise(results: list[MsR
     dispatcher.enqueue(results[0])
     assert dispatcher.pending_count() == 1
     assert errors == [1]
-    assert receiver.calls == 2  # max_attempts
+    assert receiver.calls == 2  # лимит max_attempts
     receiver.mode = "ok"
     report = dispatcher.flush()
     assert (report.sent, report.failed, report.pending) == (1, 0, 0)
@@ -156,7 +156,7 @@ def test_fatal_item_does_not_block_the_queue(results: list[MsResult]) -> None:
     receiver.mode = "503"
     dispatcher = OutboxDispatcher(Outbox(":memory:"), receiver.publisher())
     for result in results[:3]:
-        dispatcher.enqueue(result)  # all fail: stay pending
+        dispatcher.enqueue(result)  # все падают и остаются в pending
     receiver.mode = "ok"
     receiver.reject = {results[0].processing_id}
     report = dispatcher.flush()
@@ -172,7 +172,7 @@ def test_outage_stops_the_pass_after_first_exhausted_item(results: list[MsResult
         dispatcher.enqueue(result)
     receiver.calls = 0
     report = dispatcher.flush()
-    assert receiver.calls == 3  # one item's retry budget, not four
+    assert receiver.calls == 3  # бюджет ретраев одной записи, а не четырёх
     assert (report.sent, report.failed, report.pending) == (0, 1, 4)
 
 
@@ -253,7 +253,7 @@ def test_flush_skips_a_row_being_sent_by_another_thread(results: list[MsResult])
     assert dispatcher.pending_count() == 0
 
 
-# --- restart / at-least-once -------------------------------------------------------------
+# --- Рестарт и at-least-once -------------------------------------------------------------
 
 
 @pytest.mark.parametrize("mode", ["503", "drop"])
@@ -268,14 +268,14 @@ def test_restart_delivers_leftovers_without_duplicates(
         first.enqueue(result)
     assert first.pending_count() == 3
     assert receiver.keys == []
-    first.close()  # "crash"
+    first.close()  # имитация падения
 
     receiver.mode = "ok"
     second = OutboxDispatcher(Outbox(path), receiver.publisher())
     report = second.flush_on_start()
     assert (report.sent, report.failed, report.pending) == (3, 0, 0)
     assert receiver.keys == [r.processing_id for r in results[:3]]
-    for result in results[:3]:  # same logical result again: not re-sent
+    for result in results[:3]:  # тот же логический результат повторно не шлётся
         second.enqueue(result)
     assert receiver.keys == [r.processing_id for r in results[:3]]
     assert len(set(receiver.keys)) == len(receiver.keys)
@@ -286,9 +286,9 @@ def test_restart_delivers_leftovers_without_duplicates(
 def test_crash_between_publish_and_mark_sent_resends_once_receiver_dedups(
     tmp_path: Path, results: list[MsResult]
 ) -> None:
-    """At-least-once: the delivered row is still pending after the crash, so it is sent again.
+    """At-least-once: доставленная запись остаётся pending после сбоя и отправляется снова.
 
-    The receiver sees the same ``Idempotency-Key`` twice and dedups by that key (arch 11.7).
+    Приёмник получает тот же ``Idempotency-Key`` повторно и дедуплицирует по нему.
     """
     path = tmp_path / "o.sqlite"
     receiver = Receiver()
@@ -307,13 +307,13 @@ def test_crash_between_publish_and_mark_sent_resends_once_receiver_dedups(
     second = OutboxDispatcher(Outbox(path), receiver.publisher())
     assert second.flush_on_start().sent == 1
     second.enqueue(results[0])
-    assert receiver.keys == [results[0].processing_id] * 2  # sent twice at most
-    assert set(receiver.keys) == {results[0].processing_id}  # receiver-side dedup by key
+    assert receiver.keys == [results[0].processing_id] * 2  # не более двух отправок
+    assert set(receiver.keys) == {results[0].processing_id}  # дедупликация по ключу на приёмнике
     assert second.pending_count() == 0
     second.close()
 
 
-# --- dry run / shadow end to end ---------------------------------------------------------
+# --- End-to-end dry-run и shadow ---------------------------------------------------------
 
 
 def test_dry_run_end_to_end_writes_only_the_file(
@@ -353,7 +353,7 @@ def test_shadow_http_posts_end_to_end(
     assert len(receiver.keys) == counters.published == 10
 
 
-# --- fixture streams with the real pipeline ----------------------------------------------
+# --- Потоки фикстур с реальным пайплайном ------------------------------------------------
 
 
 def test_contour_stream_counts_and_no_duplicates(
@@ -364,8 +364,8 @@ def test_contour_stream_counts_and_no_duplicates(
     dispatcher = OutboxDispatcher(Outbox(tmp_path / "o.sqlite"), receiver.publisher())
     counters = run_worker(source, pipeline, dispatcher)
     dispatcher.close()
-    # EXPECTED.md: OK at lines 0, 6 and 8/item 0; one DUPLICATE (line 7, not republished);
-    # eight NO_SIGNAL items. NO_SIGNAL results are published too (publish=True), as NO_SIGNAL.
+    # По EXPECTED.md: OK в строках 0, 6 и 8/0; один DUPLICATE (строка 7, не публикуется);
+    # восемь NO_SIGNAL — они тоже публикуются (publish=True) со статусом NO_SIGNAL.
     assert counters.lines == 9
     assert counters.items == 12
     assert counters.published == 11
@@ -373,11 +373,11 @@ def test_contour_stream_counts_and_no_duplicates(
     assert counters.no_signal == 8
     assert len(receiver.ok_keys) == 3
     assert counters.pipeline_failures == 0
-    assert counters.sent == 0  # enqueue delivered them already
+    assert counters.sent == 0  # уже доставлено при enqueue
     assert counters.pending == 0
-    # Rows are keyed by delivery_key (processing_id + status + reason for NO_SIGNAL). Line 8
-    # repeats the WARMUP (BTC) and UNKNOWN_SYMBOL (DOGE) rejections of lines 1 and 5 for the very
-    # same window: identical logical results, so 11 published results make 9 distinct deliveries.
+    # Ключ записи — delivery_key (для NO_SIGNAL включает status и reason). В строке 8 повторяются
+    # WARMUP (BTC) и UNKNOWN_SYMBOL (DOGE) из строк 1 и 5 для того же окна: логически те же
+    # результаты, поэтому из 11 публикаций получается 9 уникальных доставок.
     assert len(receiver.keys) == len(set(receiver.keys)) == row_count(tmp_path / "o.sqlite") == 9
 
 
@@ -390,7 +390,7 @@ def test_ready_sequence_all_published_once(
     counters = run_worker(source, pipeline, dispatcher)
     assert counters.published == len(receiver.keys) == row_count(tmp_path / "o.sqlite") == 10
     assert len(set(receiver.keys)) == len(receiver.ok_keys) == 10
-    # replaying into the advanced clock: nothing OK is delivered twice
+    # повторный прогон при сдвинутых часах: OK повторно не доставляются
     before = set(receiver.ok_keys)
     again = run_worker(source, pipeline, dispatcher)
     dispatcher.close()
@@ -409,7 +409,7 @@ def test_run_worker_flushes_leftovers_at_the_end_of_a_pass(
     first = run_worker(source, pipeline, dispatcher)
     assert (first.published, first.pending, len(receiver.keys)) == (10, 10, 0)
     receiver.mode = "ok"
-    second = run_worker(source, pipeline, dispatcher)  # all duplicates; the flush sends backlog
+    second = run_worker(source, pipeline, dispatcher)  # всё дубликаты, flush досылает хвост
     assert second.sent == 10
     assert second.pending == 0
     assert len(set(receiver.ok_keys)) == len(receiver.ok_keys) == 10
@@ -434,7 +434,7 @@ def test_loop_mode_replays_until_should_stop(
     )
     assert sleeps == [0.25]
     assert counters.lines == 20
-    assert publisher.statuses.count("OK") == 10  # the replay publishes no second OK
+    assert publisher.statuses.count("OK") == 10  # повтор не публикует вторые OK
     assert counters.duplicates > 0
     assert len(publisher.published) == len(set(publisher.published))
 
@@ -518,15 +518,15 @@ def test_run_source_fixture_dry_run(
     assert (counters.published, counters.duplicates, counters.pending) == (11, 1, 0)
     out = settings.state_db.parent / "dry_run_results.jsonl"
     lines = out.read_text(encoding="utf-8").splitlines()
-    assert len(lines) == 9  # distinct delivery keys, see test_contour_stream_counts
+    assert len(lines) == 9  # уникальные delivery_key, см. test_contour_stream_counts
     assert sum(json.loads(line)["status"] == "OK" for line in lines) == 3
     assert row_count(settings.state_db.with_suffix(".outbox.sqlite")) == 9
-    run_source(settings, stream)  # new process, same state db: nothing new is delivered
+    run_source(settings, stream)  # новый запуск с той же БД состояния: новых доставок нет
     again_lines = out.read_text(encoding="utf-8").splitlines()
     assert again_lines == lines
 
 
-# --- app wiring --------------------------------------------------------------------------
+# --- Сборка приложения -------------------------------------------------------------------
 
 
 def _ready_body() -> bytes:
@@ -557,7 +557,7 @@ def test_app_post_enqueues_and_delivers(
         assert response.json()["results"][0]["processing_id"] == receiver.keys[0]
         again = client.post("/v1/windows", content=_ready_body())
         assert again.status_code == 200
-        assert len(receiver.keys) == 1  # duplicate: not republished
+        assert len(receiver.keys) == 1  # дубликат повторно не публикуется
         text = client.get("/metrics").text
         assert _metric(text, "ms_outbox_pending") == 0
         assert _metric(text, "ms_publish_errors_total") == 0
@@ -597,7 +597,7 @@ def test_app_hook_storage_failure_still_200(
         assert client.post("/v1/windows", content=_ready_body()).status_code == 200
         text = client.get("/metrics").text
         assert _metric(text, "ms_publish_errors_total") == 1
-        assert _metric(text, "ms_outbox_pending") == 0  # unreadable outbox reports 0
+        assert _metric(text, "ms_outbox_pending") == 0  # недоступный outbox даёт 0
 
 
 def test_app_startup_flushes_leftovers_and_shutdown_closes(
@@ -668,7 +668,7 @@ def test_secret_never_in_dispatcher_artifacts(
     assert token.encode() not in path.read_bytes()
 
 
-# --- delivery keys, dead rows, stale snapshots, periodic flush ---------------------------
+# --- Ключи доставки, dead-записи, устаревшие снапшоты, фоновый flush ---------------------
 
 
 def test_model_error_then_ok_with_same_processing_id_are_both_delivered(
@@ -680,10 +680,10 @@ def test_model_error_then_ok_with_same_processing_id_are_both_delivered(
     dispatcher = OutboxDispatcher(Outbox(":memory:"), receiver.publisher())
     dispatcher.enqueue(failed)
     dispatcher.enqueue(ok)
-    dispatcher.enqueue(failed)  # same logical result again: not re-sent
+    dispatcher.enqueue(failed)  # тот же логический результат повторно не шлётся
     dispatcher.enqueue(ok)
     assert receiver.keys == [f"{ok.processing_id}:NO_SIGNAL:MODEL_ERROR", ok.processing_id]
-    assert receiver.ok_keys == [ok.processing_id]  # the OK header is the bare processing_id
+    assert receiver.ok_keys == [ok.processing_id]  # для OK в заголовке чистый processing_id
     assert dispatcher.pending_count() == 0
 
 
@@ -694,14 +694,14 @@ def test_fatal_row_goes_dead_after_max_fatal_attempts_and_is_logged_once(
     receiver.reject = {results[0].processing_id}
     dispatcher = OutboxDispatcher(Outbox(":memory:"), receiver.publisher(), max_fatal_attempts=3)
     with caplog.at_level(logging.DEBUG):
-        dispatcher.enqueue(results[0])  # attempt 1
+        dispatcher.enqueue(results[0])  # попытка 1
         dispatcher.enqueue(results[1])
-        assert dispatcher.flush().failed == 1  # attempt 2
-        report = dispatcher.flush()  # attempt 3 -> dead
+        assert dispatcher.flush().failed == 1  # попытка 2
+        report = dispatcher.flush()  # попытка 3 -> dead
         assert (report.failed, report.pending) == (1, 0)
         assert dispatcher.dead_count() == 1
         calls = receiver.calls
-        assert dispatcher.flush() == type(report)(0, 0, 0)  # nothing left to send
+        assert dispatcher.flush() == type(report)(0, 0, 0)  # отправлять больше нечего
         assert receiver.calls == calls
     assert [r.getMessage() for r in caplog.records].count("publish.dead") == 1
     assert receiver.keys == [results[1].processing_id]
@@ -745,7 +745,7 @@ def test_flush_rechecks_rows_of_a_stale_snapshot(
     dispatcher.enqueue(results[1])
     receiver.mode = "ok"
     snapshot = outbox.pending(10)
-    outbox.mark_sent(snapshot[0].delivery_key)  # "another thread" delivered it meanwhile
+    outbox.mark_sent(snapshot[0].delivery_key)  # запись успел доставить «другой поток»
     monkeypatch.setattr(outbox, "pending", lambda limit=100: snapshot)
     report = dispatcher.flush()
     assert report.sent == 1
@@ -801,7 +801,7 @@ def test_app_periodic_flush_survives_failing_passes_and_stops_on_shutdown(
         flush_interval_s=0.01,
     )
     with caplog.at_level(logging.WARNING), TestClient(app) as client:
-        outbox.close()  # every periodic pass now raises OutboxError
+        outbox.close()  # теперь каждый периодический flush бросает OutboxError
         for _ in range(200):
             if (
                 sum(
@@ -814,7 +814,7 @@ def test_app_periodic_flush_survives_failing_passes_and_stops_on_shutdown(
             threading.Event().wait(0.01)
         assert client.get("/health").status_code == 200
     failures = [r for r in caplog.records if r.getMessage().startswith("worker.periodic_flush")]
-    assert len(failures) >= 2  # kept going after the first failure
+    assert len(failures) >= 2  # цикл продолжился после первой ошибки
 
 
 @pytest.mark.parametrize("interval", [0.0, -1.0, float("nan")])
@@ -846,11 +846,11 @@ def test_app_dead_metric_and_no_periodic_flush(
         assert _metric(text, "ms_publish_errors_total") == 1
 
 
-# --- state -> outbox reconciliation ------------------------------------------------------
+# --- Сверка state -> outbox --------------------------------------------------------------
 
 
 def _store_without_outbox(settings: ServiceSettings) -> MsResult:
-    """Process ``ready.json`` into the state DB only: the 'crash before enqueue' situation."""
+    """Записать ``ready.json`` только в state DB: имитация сбоя до постановки в outbox."""
     with StateStore(settings.state_db) as store:
         pipeline = Pipeline(
             artifacts_dir=settings.artifacts_dir,
@@ -899,7 +899,7 @@ def test_reconcile_skips_unreadable_stored_payload(
 def test_app_restart_reconciles_lost_result_and_never_resends(
     make_settings: Callable[..., ServiceSettings],
 ) -> None:
-    """Crash gap: result in state, not in outbox. Start 1 delivers it; start 2 sends nothing."""
+    """Сбой между БД: результат в state, но не в outbox. 1-й старт доставит, 2-й — нет."""
     settings = make_settings()
     stored = _store_without_outbox(settings)
     receiver = Receiver()
@@ -916,7 +916,7 @@ def test_app_restart_reconciles_lost_result_and_never_resends(
     second = create_service_app(settings, clock=clock, publisher=receiver.publisher())
     with TestClient(second):
         pass
-    assert receiver.keys == [stored.processing_id]  # still exactly one delivery
+    assert receiver.keys == [stored.processing_id]  # по-прежнему ровно одна доставка
     assert row_count(settings.state_db.with_suffix(".outbox.sqlite")) == 1
 
 
@@ -932,7 +932,7 @@ def test_run_source_reconciles_before_the_pass(
     assert len(ids) == len(set(ids))
 
 
-# --- zero-argument factory ---------------------------------------------------------------
+# --- Фабрика без аргументов --------------------------------------------------------------
 
 
 def _env(monkeypatch: pytest.MonkeyPatch, settings: ServiceSettings, **extra: str) -> None:
@@ -971,4 +971,4 @@ def test_service_app_from_env_without_model_is_503_not_a_crash(
         assert response.json()["reasons"] == ["model_unavailable:direction_state/1m"]
         assert client.get("/metrics").status_code == 200
         out = client.post("/v1/windows", content=_ready_body()).json()
-        assert out["results"][0]["status"] == "NO_SIGNAL"  # system clock: fixture is STALE anyway
+        assert out["results"][0]["status"] == "NO_SIGNAL"  # системные часы: фикстура STALE

@@ -35,7 +35,7 @@ export function ResultsScreen({ data, testCandles }: Props) {
   const symData = testCandles.data[symbol];
   const scoredBars = useMemo(() => {
     if (!symData) return [];
-    // Show the last 300 bars (all scored test minutes after 64-bar warmup)
+    // Показываем последние 300 баров (все оценённые минуты test после 64-барного прогрева)
     return symData.bars.slice(-300);
   }, [symData]);
 
@@ -95,7 +95,7 @@ export function ResultsScreen({ data, testCandles }: Props) {
         </div>
       </div>
 
-      {/* Predictor Comparison Bar + Table */}
+      {/* Сравнение предикторов: график и матрица */}
       <div className="grid grid-2">
         <div className="card">
           <div className="card-title">
@@ -138,7 +138,7 @@ export function ResultsScreen({ data, testCandles }: Props) {
           </div>
         </div>
 
-        {/* Confusion Matrix + Per-class F1 */}
+        {/* Матрица ошибок и F1 по классам */}
         <div className="card">
           <div className="card-title">
             <span>Матрица ошибок (нормирована по строкам) и F1 по классам</span>
@@ -188,7 +188,7 @@ export function ResultsScreen({ data, testCandles }: Props) {
         </div>
       </div>
 
-      {/* Full Predictor Metrics Table */}
+      {/* Полная таблица метрик предикторов */}
       <div className="card">
         <div className="card-title">
           <span>Полная таблица метрик на test</span>
@@ -232,7 +232,7 @@ export function ResultsScreen({ data, testCandles }: Props) {
         </div>
       </div>
 
-      {/* Diagnostic Slice Tabs */}
+      {/* Вкладки диагностических срезов */}
       <div className="card">
         <div className="card-title">
           <span>Срезы устойчивости и диагностика ошибок</span>
@@ -371,7 +371,7 @@ export function ResultsScreen({ data, testCandles }: Props) {
         )}
       </div>
 
-      {/* Interactive Test Candlestick + True vs Pred Strips + Probabilities */}
+      {/* Интерактивные свечи test + полосы истина/модель + вероятности */}
       <div className="card">
         <div className="card-title">
           <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>

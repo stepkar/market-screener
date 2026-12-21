@@ -1,4 +1,4 @@
-"""Smoke tests for the package and CLI."""
+"""Smoke-тесты пакета и CLI."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""S1.7: train-only universe, split configs, CLI ``data universe``."""
+"""Юниверс только по train, конфиги сплита и CLI ``data universe``."""
 
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ runner = CliRunner()
 
 
 def bars(days: list[int], *, rows_per_day: int = 10, zero: int = 0) -> pd.DataFrame:
-    """``rows_per_day`` minutes at the start of every listed day (0-based); ``zero`` zero-volume."""
+    """``rows_per_day`` минут в начале каждого дня (с 0); ``zero`` — бары с нулевым объёмом."""
     ts = np.array([BASE + d * DAY + i * 60_000 for d in days for i in range(rows_per_day)])
     volume = np.ones(ts.size)
     zero_idx = np.arange(ts.size) % rows_per_day < zero
@@ -49,11 +49,11 @@ def bars(days: list[int], *, rows_per_day: int = 10, zero: int = 0) -> pd.DataFr
 
 def test_criteria_boundaries_are_inclusive() -> None:
     clean = {
-        "OK12": bars(list(range(12)), zero=3),  # 12 days, zero share exactly 0.3
+        "OK12": bars(list(range(12)), zero=3),  # 12 дней, доля нулей ровно 0.3
         "FEW11": bars(list(range(11))),
         "ILLIQ": bars(list(range(15)), zero=4),  # 0.4
         "BOTH": bars(list(range(5)), zero=9),
-        "AFTER": bars([16, 17, 18]),  # nothing before train_end
+        "AFTER": bars([16, 17, 18]),  # ничего до train_end
     }
     uni = select_universe(clean, START, TRAIN_END, test_start=TEST_START)
     assert uni.symbols == ["OK12"]
@@ -74,11 +74,11 @@ def test_criteria_boundaries_are_inclusive() -> None:
 
 
 def test_train_end_is_exclusive_and_train_start_inclusive() -> None:
-    clean = {"A": bars([*range(11), 14, 15])}  # day 14 (01-15) is the last train day
+    clean = {"A": bars([*range(11), 14, 15])}  # день 14 (01-15) — последний в train
     inside = select_universe(clean, START, TRAIN_END, min_days=12)
-    assert inside.instruments["A"].train_days == 12  # days 0..10 and 14; day 15 is not train
+    assert inside.instruments["A"].train_days == 12  # дни 0..10 и 14; день 15 вне train
     shifted = select_universe(clean, START + dt.timedelta(days=1), TRAIN_END, min_days=12)
-    assert shifted.instruments["A"].train_days == 11  # day 0 is before train_start
+    assert shifted.instruments["A"].train_days == 11  # день 0 до train_start
 
 
 def test_changing_data_after_train_end_does_not_change_universe() -> None:
@@ -90,11 +90,11 @@ def test_changing_data_after_train_end_does_not_change_universe() -> None:
     }
     base = select_universe(clean, START, TRAIN_END, test_start=TEST_START)
     mutated = {
-        # the future turns every bar illiquid / becomes perfect / becomes long
+        # будущее делает бары неликвидными / идеальными / длиннее
         "KEEP": pd.concat([bars(train_days), bars([18, 19], zero=10)], ignore_index=True),
         "DROP": pd.concat([bars(train_days, zero=5), bars(list(range(15, 40)))], ignore_index=True),
         "SHORT": bars([1, 2, 3, *range(15, 40)]),
-        # a brand-new instrument listed after train never enters
+        # новый инструмент, появившийся после train, не попадает в выборку
         "NEW": bars(list(range(15, 30))),
     }
     other = select_universe(mutated, START, TRAIN_END, test_start=TEST_START)
@@ -103,7 +103,7 @@ def test_changing_data_after_train_end_does_not_change_universe() -> None:
         a, b = base.instruments[name], other.instruments[name]
         assert a.model_copy(update={"test_rows": None}) == b.model_copy(update={"test_rows": None})
     assert other.instruments["NEW"].reasons == [REASON_NO_TRAIN_ROWS]
-    assert other.instruments["NEW"].test_rows is not None  # informative only
+    assert other.instruments["NEW"].test_rows is not None  # только справочно
 
 
 def test_test_rows_are_informative_not_a_criterion() -> None:
@@ -143,7 +143,7 @@ def test_universe_file_is_a_service_symbols_file(
     assert ServiceSettings().allowed_symbols == ("A", "B")
 
 
-# ------------------------------------------------------------------ split configs
+# ------------------------------------------------------------------ конфиги сплита
 
 
 def test_split_yaml_v3_dates_and_fixtures_variant() -> None:

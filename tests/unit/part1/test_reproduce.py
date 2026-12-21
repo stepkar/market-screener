@@ -1,4 +1,4 @@
-"""``reproduce part1 --fixtures``: from scratch in seconds, idempotent, every output present."""
+"""``reproduce part1 --fixtures``: запуск с нуля за секунды, идемпотентность, все файлы."""
 
 from __future__ import annotations
 
@@ -136,7 +136,7 @@ def test_check_ignores_rebuild_times_and_holds_the_model_to_the_reference(
     assert {i["status"] for i in report["items"]} == {"same"}
     model = report["model"]
     assert model["val_macro_f1_within_tolerance"] is True
-    assert model["same_model_file"] is False  # reported, does not gate
+    assert model["same_model_file"] is False  # только в отчёте, не блокирует проверку
 
 
 def test_check_fails_on_a_changed_gating_manifest_or_a_model_out_of_tolerance(
@@ -147,7 +147,7 @@ def test_check_fails_on_a_changed_gating_manifest_or_a_model_out_of_tolerance(
     document = json.loads(dataset.read_text(encoding="utf-8"))
     document["files"] = document["files"][1:]
     dataset.write_text(json.dumps(document), encoding="utf-8")
-    (committed / "feature-schema.json").write_text("{}", encoding="utf-8")  # info only
+    (committed / "feature-schema.json").write_text("{}", encoding="utf-8")  # инфо-поле
     report = compare_with_committed(part1.work, part1.version, NAMES, committed)
     status = {i["name"]: i["status"] for i in report["items"]}
     assert status["dataset-manifest.json"] == "differs"

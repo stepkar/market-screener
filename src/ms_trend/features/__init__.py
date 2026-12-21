@@ -1,1 +1,1 @@
-"""Causal feature blocks and the feature pipeline."""
+"""Каузальные блоки фич и пайплайн расчёта признаков."""

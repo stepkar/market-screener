@@ -1,4 +1,4 @@
-"""S1.6: recursive raw layout, fast/slow parser equivalence, recursive lock, shipped SHA list."""
+"""Рекурсивная раскладка raw, эквивалентность парсеров, рекурсивный lock и проверка SHA."""
 
 from __future__ import annotations
 
@@ -65,7 +65,7 @@ def _put(root: Path, rel: str, data: bytes) -> Path:
     return path
 
 
-# ------------------------------------------------------------------ recursive layout
+# ------------------------------------------------------------------ рекурсивная раскладка
 
 
 def test_nested_directories_load_with_relative_names(tmp_path: Path) -> None:
@@ -81,7 +81,7 @@ def test_nested_directories_load_with_relative_names(tmp_path: Path) -> None:
 
 
 def test_row_order_follows_relative_path_and_frame_is_not_sorted(tmp_path: Path) -> None:
-    _put(tmp_path, "b/A.csv", _csv(_line(0, "AAA")))  # earliest timestamp, but later path
+    _put(tmp_path, "b/A.csv", _csv(_line(0, "AAA")))  # самая ранняя метка, но путь позже
     _put(tmp_path, "a/Z.csv", _csv(_line(9, "ZZZ")))
     _put(tmp_path, "top.csv", _csv(_line(4, "TOP")))
     dataset = load_raw(tmp_path)
@@ -144,7 +144,7 @@ def test_flat_manifest_names_are_bare_file_names(tmp_path: Path) -> None:
     assert [f.name for f in manifest.files] == ["sample_minutes.csv"]
 
 
-# ------------------------------------------------------------------ fast vs slow parser
+# ------------------------------------------------------------------ быстрый и медленный парсеры
 
 
 def _assert_same(path: Path) -> RawFile:
@@ -355,7 +355,7 @@ def test_load_raw_fast_and_slow_datasets_equal(tmp_path: Path) -> None:
     ]
 
 
-# ------------------------------------------------------------------ lock
+# ------------------------------------------------------------------ блокировка
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root ignores permission bits")
@@ -401,11 +401,11 @@ def test_ensure_not_in_raw_covers_nested_paths(tmp_path: Path) -> None:
     raw_module.ensure_not_in_raw(tmp_path / "out" / "m.json", raw)
 
 
-# ------------------------------------------------------------------ verify-shipped
+# ------------------------------------------------------------------ проверка поставки
 
 
 def _delivery(tmp_path: Path) -> tuple[Path, Path, dict[str, Path]]:
-    """Customer-like tree: <root>/raw/marketscreener/<day>/<SYM>.csv + sha256sums."""
+    """Дерево поставки: <root>/raw/marketscreener/<day>/<SYM>.csv + sha256sums."""
     root = tmp_path / "delivery"
     raw = root / "raw" / "marketscreener"
     files = {

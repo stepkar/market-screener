@@ -1,4 +1,4 @@
-"""``ms-trend split`` commands."""
+"""Команды ``ms-trend split``."""
 
 from __future__ import annotations
 
@@ -48,7 +48,7 @@ def _check_labels_match(manifest_path: Path, labeler: DirectionStateLabelerConfi
 
 
 @split_app.command("freeze")
-def split_freeze(  # noqa: PLR0912, PLR0913, PLR0917  # one CLI option per parameter
+def split_freeze(  # noqa: PLR0912, PLR0913, PLR0917  # по одной CLI-опции на параметр
     config: Annotated[Path, typer.Option(help="Split YAML.")] = _DEFAULT_CONFIG,
     labeler_config: Annotated[Path, typer.Option(help="Labeler YAML.")] = _DEFAULT_LABELER,
     clean_dir: Annotated[
@@ -83,7 +83,7 @@ def split_freeze(  # noqa: PLR0912, PLR0913, PLR0917  # one CLI option per param
         ),
     ] = False,
 ) -> None:
-    """Compute the calendar split with purge, embargo and folds, and freeze it as a manifest."""
+    """Посчитать календарный сплит с purge, embargo и фолдами и заморозить его в манифесте."""
     clean_manifest_path = clean_manifest
     if clean_manifest_path is None and clean_dir == _DEFAULT_CLEAN_DIR:
         if _DEFAULT_CLEAN_MANIFEST.is_file():

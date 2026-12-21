@@ -1,4 +1,4 @@
-"""Calendar split, purge, embargo and walk-forward folds (S2.3)."""
+"""Календарный сплит, purge, embargo и walk-forward фолды."""
 
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
 Array = np.ndarray[Any, Any]
-LAG = 13  # H + m of the default labeler: label_available_ts = ts + 13 minutes
+LAG = 13  # H + m разметчика по умолчанию: label_available_ts = ts + 13 минут
 PURGE_BARS = 12  # H + m - 1
 MIN = MINUTE_MS
 TRAIN_END = dt.datetime(2026, 10, 16, tzinfo=dt.UTC)
@@ -43,7 +43,7 @@ def utc(day: int, hour: int = 0, minute: int = 0) -> int:
 
 
 def frame_of(series: Mapping[str, Array], lag: int = LAG) -> pd.DataFrame:
-    """Examples table: ``series[symbol]`` = timestamps; label cycles -1/0/1; available ts + lag."""
+    """Таблица примеров: ``series[symbol]`` — метки времени, label по циклу -1/0/1, ts + lag."""
     names = sorted(series)
     parts = [np.asarray(series[s], dtype=np.int64) for s in names]
     ts = np.concatenate(parts)
@@ -77,7 +77,7 @@ def october(days: list[int], step: int = 10) -> Array:
     return np.concatenate([dense(utc(d), utc(d + 1), step) for d in days])
 
 
-V3_DAYS = [*range(1, 16), *range(17, 29)]  # 16.10 has no data; 22..28 is test
+V3_DAYS = [*range(1, 16), *range(17, 29)]  # 16.10 без данных; 22..28 — test
 
 
 # ------------------------------------------------------------------ purge
@@ -85,11 +85,11 @@ V3_DAYS = [*range(1, 16), *range(17, 29)]  # 16.10 has no data; 22..28 is test
 
 def test_purge_boundary_is_strict_on_label_available_ts() -> None:
     end = utc(16)
-    ts = np.array([end - LAG * MIN, end - LAG * MIN + 1], dtype=np.int64)  # +1 ms on purpose
+    ts = np.array([end - LAG * MIN, end - LAG * MIN + 1], dtype=np.int64)  # намеренно +1 мс
     avail = ts + LAG * MIN
     assert avail.tolist() == [end, end + 1]
     sel = select_interval(ts, avail, start=None, end=end, embargo_ms=0)
-    assert sel.mask.tolist() == [True, False]  # == end kept, end + 1 ms purged
+    assert sel.mask.tolist() == [True, False]  # == end остаётся, end + 1 мс удаляется
     assert (sel.purged, sel.embargoed) == (1, 0)
 
 
@@ -98,8 +98,8 @@ def test_purge_uses_label_available_ts_not_timestamp() -> None:
     ts = np.array([end - 14 * MIN, end - 13 * MIN, end - 12 * MIN, end - MIN], dtype=np.int64)
     sel = select_interval(ts, ts + LAG * MIN, start=None, end=end, embargo_ms=0)
     assert sel.mask.tolist() == [True, True, False, False]
-    # every timestamp is before `end`, so only the availability can purge; a slow label goes
-    # even though it is far from the boundary by timestamp
+    # все timestamp до `end`, поэтому режет только доступность; долгая метка отбрасывается,
+    # даже если её timestamp далеко от границы
     far = np.array([end - 60 * MIN], dtype=np.int64)
     sel = select_interval(far, far + 61 * MIN, start=None, end=end, embargo_ms=0)
     assert not sel.mask.any()
@@ -114,7 +114,7 @@ def test_split_purges_exactly_the_labeler_purge_bars_before_each_boundary() -> N
     frame = frame_of({"A": series})
     result = build_split(frame, v3_config(), labeler_purge_bars=cfg.purge_bars)
     train = kept(frame, result.parts["train"])
-    assert train.max() == end - LAG * MIN  # end-12 .. end-1 (12 bars) are purged
+    assert train.max() == end - LAG * MIN  # end-12 .. end-1 (12 баров) вычищены
     assert result.parts["train"].purged == PURGE_BARS
     assert (train + LAG * MIN <= end).all()
 
@@ -135,16 +135,16 @@ def test_purge_margin_from_split_config_adds_bars() -> None:
 
 
 def test_embargo_is_calendar_bars_from_part_start_not_rows_of_a_symbol() -> None:
-    start = utc(16)  # val starts here
+    start = utc(16)  # начало val
     full = dense(start, start + 200 * MIN)
-    gapped = dense(start + 30 * MIN, start + 200 * MIN)  # no rows for the first 30 minutes
+    gapped = dense(start + 30 * MIN, start + 200 * MIN)  # первые 30 минут без строк
     frame = frame_of({"FULL": full, "GAP": gapped, "TRAIN": october([2]), "TEST": october([23])})
     result = build_split(frame, v3_config(embargo_bars=64), labeler_purge_bars=PURGE_BARS)
     val = result.parts["val"]
     for symbol in ("FULL", "GAP"):
         got = kept(frame, val, symbol)
-        # first kept bar is exactly start + 64 min for both (a row-count embargo would give
-        # start + 30 + 64 for GAP)
+        # первый оставленный бар — ровно start + 64 мин для обоих (эмбарго по числу строк дало бы
+        # start + 30 + 64 для GAP)
         assert got.min() == start + 64 * MIN
     assert len(kept(frame, val, "GAP")) == (200 - 64) - 0
     assert val.embargoed == 64 + (64 - 30)
@@ -154,8 +154,8 @@ def test_embargo_applies_to_test_and_not_to_train() -> None:
     frame = frame_of({"A": october([1, 15, 21, 22])})
     result = build_split(frame, v3_config(embargo_bars=64), labeler_purge_bars=PURGE_BARS)
     test_ts = kept(frame, result.parts["test"])
-    assert test_ts.min() == utc(22) + 70 * MIN  # 10-minute grid: first point >= start + 64 min
-    assert kept(frame, result.parts["train"]).min() == utc(1)  # first part: no embargo
+    assert test_ts.min() == utc(22) + 70 * MIN  # сетка 10 мин: первая >= start + 64 мин
+    assert kept(frame, result.parts["train"]).min() == utc(1)  # первая часть: без embargo
     assert result.parts["train"].embargoed == 0
 
 
@@ -165,12 +165,12 @@ def test_embargo_zero_keeps_the_first_bar() -> None:
     assert kept(frame, result.parts["test"]).min() == utc(22)
 
 
-# ------------------------------------------------------------------ same boundaries for all symbols
+# ------------------------------------------------------------------ общие границы для всех символов
 
 
 def test_boundaries_are_identical_for_symbols_with_different_data_starts() -> None:
     early = october([1, 2, 3, 15, 17, 18, 21, 22, 23])
-    late = october([8, 9, 15, 17, 21, 23])  # starts a week later
+    late = october([8, 9, 15, 17, 21, 23])  # стартует на неделю позже
     frame = frame_of({"EARLY": early, "LATE": late})
     result = build_split(frame, v3_config(), labeler_purge_bars=PURGE_BARS)
     cut = result.boundaries
@@ -188,7 +188,7 @@ def test_boundaries_are_identical_for_symbols_with_different_data_starts() -> No
 def test_fraction_boundaries_come_from_the_global_span_not_from_one_symbol() -> None:
     cfg = SplitConfig(train_frac=0.6, val_frac=0.15, test_frac=0.25)
     early = dense(utc(1), utc(11))
-    late = dense(utc(6), utc(11))  # a symbol that starts mid-way
+    late = dense(utc(6), utc(11))  # символ стартует с середины периода
     cut = resolve_boundaries(cfg, int(early.min()), int(early.max()))
     assert cut.mode == "fractions"
     assert (cut.train_end_ms, cut.val_end_ms) == (utc(7), utc(8, 12))
@@ -203,13 +203,13 @@ def test_fraction_boundaries_come_from_the_global_span_not_from_one_symbol() -> 
 
 def test_val_end_at_or_after_the_end_of_the_data_is_rejected() -> None:
     with pytest.raises(SplitError, match="test would be empty"):
-        resolve_boundaries(v3_config(), utc(1), utc(22) - MIN)  # data ends exactly at val_end
-    resolve_boundaries(v3_config(), utc(1), utc(22))  # one test bar: fine
+        resolve_boundaries(v3_config(), utc(1), utc(22) - MIN)  # данные обрываются на val_end
+    resolve_boundaries(v3_config(), utc(1), utc(22))  # один бар в test — допустимо
 
 
 def test_resolve_boundaries_validation() -> None:
     with pytest.raises(SplitError, match="empty or unordered"):
-        resolve_boundaries(v3_config(), utc(20), utc(25))  # train_end before the data
+        resolve_boundaries(v3_config(), utc(20), utc(25))  # train_end раньше данных
     fuzzy = SplitConfig.model_construct(
         train_end=dt.datetime(2026, 10, 16, 0, 0, 30, tzinfo=dt.UTC),
         val_end=VAL_END,
@@ -224,10 +224,10 @@ def test_resolve_boundaries_validation() -> None:
     with pytest.raises(SplitError, match="whole minutes"):
         resolve_boundaries(fuzzy, utc(1), utc(25))
     with pytest.raises(SplitError, match="timezone-aware"):
-        to_ms(dt.datetime(2026, 10, 1))  # naive on purpose
+        to_ms(dt.datetime(2026, 10, 1))  # намеренно без tzinfo
 
 
-# ------------------------------------------------------------------ folds
+# ------------------------------------------------------------------ фолды
 
 
 def test_folds_are_expanding_day_blocks_inside_train_plus_val() -> None:
@@ -240,7 +240,7 @@ def test_folds_are_expanding_day_blocks_inside_train_plus_val() -> None:
         utc(12),
         utc(15),
         utc(19),
-    ]  # 20 days with data -> blocks of 3, the first 5 days train only
+    ]  # 20 дней с данными -> блоки по 3, первые 5 дней только в train
     assert [f.fold.val_end_ms for f in result.folds][-1] == utc(22)
     assert [f.fold.val_end_ms for f in result.folds][:-1] == [
         f.fold.val_start_ms for f in result.folds
@@ -250,11 +250,11 @@ def test_folds_are_expanding_day_blocks_inside_train_plus_val() -> None:
         train, val = ts[fs.train.mask], ts[fs.val.mask]
         assert train.max() < fs.fold.val_start_ms <= val.min()
         assert val.max() < fs.fold.val_end_ms
-        assert val.min() >= fs.fold.val_start_ms + 64 * MIN  # embargo at the fold start
+        assert val.min() >= fs.fold.val_start_ms + 64 * MIN  # embargo на старте фолда
         assert not (fs.train.mask & fs.val.mask).any()
     sizes = [int(f.train.mask.sum()) for f in result.folds]
     assert sizes == sorted(sizes)
-    assert len(set(sizes)) == len(sizes)  # expanding
+    assert len(set(sizes)) == len(sizes)  # расширяющееся окно
 
 
 def test_folds_never_touch_test_by_example_or_by_label_available_ts() -> None:
@@ -267,7 +267,7 @@ def test_folds_never_touch_test_by_example_or_by_label_available_ts() -> None:
     for fs in result.folds:
         used = fs.train.mask | fs.val.mask
         assert not (used & test).any()
-        assert avail[used].max() <= utc(22)  # every fold label is known before test begins
+        assert avail[used].max() <= utc(22)  # все метки фолда известны до начала test
         assert ts[used].max() < utc(22)
     last = result.folds[-1]
     assert avail[last.val.mask].max() <= utc(22) < ts[test].min()
@@ -292,7 +292,7 @@ def test_empty_parts_are_rejected() -> None:
         )
 
 
-# ------------------------------------------------------------------ self-check catches leaks
+# ------------------------------------------------------------------ самопроверка ловит утечки
 
 
 def _result(frame: pd.DataFrame) -> SplitResult:
@@ -302,7 +302,7 @@ def _result(frame: pd.DataFrame) -> SplitResult:
 def test_verify_split_rejects_a_train_label_that_reaches_into_val() -> None:
     frame = frame_of({"A": october(V3_DAYS)})
     result = _result(frame)
-    verify_split(frame, result)  # the honest split passes
+    verify_split(frame, result)  # честный сплит проходит
     leaky = frame.copy()
     leaky.loc[leaky["timestamp"] == utc(16) - 10 * MIN, "label_available_ts"] = utc(16) + 1
     train = result.parts["train"]
@@ -334,7 +334,7 @@ def test_verify_split_rejects_embargo_and_fold_test_overlap() -> None:
         verify_split(frame, dataclasses.replace(result, folds=(bad, *result.folds[1:])))
 
 
-# ------------------------------------------------------------------ examples from sampler + labels
+# ------------------------------------------------------------------ примеры из сэмплера и меток
 
 
 @pytest.fixture
@@ -343,7 +343,7 @@ def labelled(
 ) -> tuple[dict[str, pd.DataFrame], dict[str, pd.DataFrame]]:
     cfg = DirectionStateLabelerConfig(kind="direction_state")
     clean = {s: make_series(seed=i, rows=500, symbol=s) for i, s in enumerate(["AAA", "BBB"])}
-    clean["BBB"] = clean["BBB"].iloc[40:].reset_index(drop=True)  # BBB starts later
+    clean["BBB"] = clean["BBB"].iloc[40:].reset_index(drop=True)  # BBB начинается позже
     return clean, {s: build_direction_labels(f, cfg) for s, f in clean.items()}
 
 
@@ -355,7 +355,7 @@ def test_examples_are_sampler_windows_with_defined_labels(
     ex = build_examples(index, labels)
     frame = ex.frame
     assert ex.sampled == len(index) == 437 + 397
-    # the tail without a future (H=10 bars) is undefined; the sampler already skipped warm-up
+    # хвост без будущего (H=10 баров) не определён; прогрев сэмплер уже пропустил
     assert 0 < ex.label_undefined < ex.sampled
     assert len(frame) == ex.sampled - ex.label_undefined
     assert set(frame["label"].unique()) <= {-1, 0, 1}

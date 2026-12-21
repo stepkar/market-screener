@@ -1,5 +1,5 @@
-"""Storage of direction-state labels: ``data/labels/<task>/<tf>/<label_version>/<SYMBOL>.parquet``
-plus a derived manifest (inputs and outputs by SHA-256) and the label definition (Arch. §4.4, §5).
+"""Хранилище меток направления: ``data/labels/<task>/<tf>/<label_version>/<SYMBOL>.parquet``,
+производный манифест (входы и выходы по SHA-256) и описание контракта разметки.
 """
 
 from __future__ import annotations
@@ -48,18 +48,18 @@ _DIR_MODE: Final = 0o755
 
 
 def manifest_name(task: str = TASK, timeframe: str = TIMEFRAME) -> str:
-    """Name of the derived manifest of a label set (``labels-<task>-<tf>``)."""
+    """Имя производного манифеста набора меток (``labels-<task>-<tf>``)."""
     return f"labels-{task}-{timeframe}"
 
 
 def labels_dir(root: Path, cfg: DirectionStateLabelerConfig, timeframe: str = TIMEFRAME) -> Path:
-    """``<root>/direction_state/<tf>/<label_version>``."""
+    """Путь ``<root>/direction_state/<tf>/<label_version>``."""
     return root / TASK / timeframe / cfg.label_version
 
 
 @dataclass(frozen=True, eq=False)
 class LabelBuild:
-    """Outcome of :func:`build_direction_dataset`."""
+    """Результат :func:`build_direction_dataset`."""
 
     manifest: DerivedManifest
     definition: LabelDefinition
@@ -79,7 +79,7 @@ def _clean_files(clean_dir: Path, manifest: Path | None) -> list[Path]:
 
 
 def _publish(staged: Path, final: Path) -> None:
-    """Replace ``final`` by ``staged``; only an earlier label directory may be replaced."""
+    """Заменить ``final`` на ``staged``; заменять можно только старый каталог меток."""
     backup = final.with_name(f"{final.name}.old")
     if final.exists():
         for entry in final.iterdir():
@@ -114,10 +114,10 @@ def build_direction_dataset(  # noqa: PLR0913
     created_at: dt.datetime | None = None,
     code_version: str | None = None,
 ) -> LabelBuild:
-    """Label every symbol of ``clean-v1`` and store labels, derived manifest and definition.
+    """Разметить все символы ``clean-v1`` и сохранить метки, производный манифест и описание.
 
-    ``clean_manifest`` makes ``read_clean`` verify the clean files by SHA-256 first. The parquet
-    directory is staged and swapped in; ``clean_dir`` is only read.
+    С ``clean_manifest`` функция ``read_clean`` сперва проверяет clean-файлы по SHA-256.
+    Каталог Parquet готовится во временной директории и подменяется; ``clean_dir`` только на чтение.
     """
     if clean_manifest is not None and not clean_manifest.is_file():
         raise DataValidationError(f"clean manifest not found: {clean_manifest}")

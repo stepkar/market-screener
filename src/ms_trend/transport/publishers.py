@@ -1,11 +1,12 @@
-"""Result publishers: file (dry run), HTTP (shadow), null.
+"""Публикаторы результатов: файловый (dry_run), HTTP (shadow), пустой (null).
 
-All publishers are synchronous and take an ``MsResult`` (the canonical ``ms-result.v1`` form
-``StateStore`` keeps). File and HTTP publishers render it in ``MS_OUTPUT_FORMAT``
-(``ms-result.v1`` or the draft view ``mifi-signal.v0``, see ``transport.formats``); the
-idempotency key never depends on the format. A failure is a
-:class:`PublishError`; secrets (the bearer token, URLs with credentials) never reach messages,
-``repr`` or logs. ``MS_MODE=dry_run`` always writes to a file, never to the network.
+Все публикаторы синхронные и принимают ``MsResult`` (каноническую форму ``ms-result.v1``,
+которую хранит ``StateStore``). Файловый и HTTP-публикаторы сериализуют его в формате
+``MS_OUTPUT_FORMAT`` (``ms-result.v1`` или черновое представление ``mifi-signal.v0``, см.
+``transport.formats``); ключ идемпотентности от формата не зависит. Ошибки заворачиваются в
+:class:`PublishError`; секреты (bearer-токен, URL с учётными данными) никогда не попадают в
+сообщения, ``repr`` или логи. Режим ``MS_MODE=dry_run`` всегда пишет в файл и никогда не ходит
+в сеть.
 """
 
 from __future__ import annotations
@@ -50,19 +51,19 @@ DEFAULT_TIMEOUT_S: Final = 5.0
 
 @runtime_checkable
 class ResultPublisher(Protocol):
-    """Sync sink of ``MsResult``; raises :class:`PublishError` on failure."""
+    """Синхронный приёмник ``MsResult``; при ошибке бросает :class:`PublishError`."""
 
     def publish(self, result: MsResult) -> None:
-        """Deliver one result."""
+        """Доставить один результат."""
         ...
 
     def close(self) -> None:
-        """Release resources; idempotent."""
+        """Освободить ресурсы; идемпотентно."""
         ...
 
 
 class FilePublisher:
-    """Append one canonical JSON line per result (a log; no dedup, the outbox dedups)."""
+    """Дописывает по одной канонической JSON-строке на результат (дедупликацию делает outbox)."""
 
     def __init__(self, path: Path, *, output_format: str = MS_RESULT_VERSION) -> None:
         self._path = path
@@ -76,11 +77,11 @@ class FilePublisher:
 
     @property
     def path(self) -> Path:
-        """Target file."""
+        """Целевой файл."""
         return self._path
 
     def publish(self, result: MsResult) -> None:
-        """Append and fsync one line; a result with no form in the output format is skipped."""
+        """Дописать строку и сделать fsync; результат без формы в нужном формате пропускается."""
         text = render_output(result, self._format)
         if text is None:
             return
@@ -96,7 +97,7 @@ class FilePublisher:
                 raise PublishError(msg) from exc
 
     def close(self) -> None:
-        """Nothing is held open."""
+        """Открытых ресурсов не удерживает."""
 
     def __enter__(self) -> Self:
         return self
@@ -111,7 +112,7 @@ class FilePublisher:
 
 
 class NullPublisher:
-    """Drops every result and counts the calls."""
+    """Отбрасывает все результаты и считает число вызовов."""
 
     def __init__(self) -> None:
         self._calls = 0
@@ -119,23 +120,23 @@ class NullPublisher:
 
     @property
     def calls(self) -> int:
-        """Number of ``publish`` calls so far."""
+        """Число вызовов ``publish`` с момента создания."""
         with self._lock:
             return self._calls
 
     def publish(self, result: MsResult) -> None:
-        """Count and drop."""
+        """Учесть вызов и отбросить результат."""
         with self._lock:
             self._calls += 1
 
     def close(self) -> None:
-        """Nothing to release."""
+        """Освобождать нечего."""
 
 
 class HttpPublisher:
-    """POST each result as JSON with an ``Idempotency-Key``; retries per :class:`RetryPolicy`."""
+    """POST JSON с ``Idempotency-Key`` для каждого результата; повторы по :class:`RetryPolicy`."""
 
-    def __init__(  # noqa: PLR0913 # explicit wiring
+    def __init__(  # noqa: PLR0913 # явная передача параметров
         self,
         url: str,
         *,
@@ -165,10 +166,10 @@ class HttpPublisher:
         return f"HttpPublisher(token={'set' if self._token is not None else 'unset'})"
 
     def publish(self, result: MsResult) -> None:
-        """POST the result; raises :class:`PublishError` (fatal 4xx or retries exhausted).
+        """Отправить результат POST; при 4xx или исчерпании попыток — :class:`PublishError`.
 
-        A result with no form in the output format (``NO_SIGNAL`` in ``mifi-signal.v0``) is not
-        sent; the caller treats it as delivered.
+        Результат без представления в выходном формате (``NO_SIGNAL`` в ``mifi-signal.v0``) не
+        отправляется; вызывающий считает его доставленным.
         """
         text = render_output(result, self._format)
         if text is None:
@@ -182,7 +183,7 @@ class HttpPublisher:
         )
 
     def close(self) -> None:
-        """Close the owned HTTP client (an injected client stays open)."""
+        """Закрыть собственный HTTP-клиент (переданный извне остаётся открытым)."""
         if self._owns_client:
             self._client.close()
 
@@ -237,7 +238,7 @@ class HttpPublisher:
 
 
 def _retry_after(value: str | None) -> float | None:
-    """``Retry-After`` in seconds; the HTTP-date form and junk are ignored (``None``)."""
+    """``Retry-After`` в секундах; HTTP-дата и мусор игнорируются (``None``)."""
     if value is None:
         return None
     try:
@@ -250,7 +251,7 @@ def _retry_after(value: str | None) -> float | None:
 
 
 def dry_run_path(settings: ServiceSettings) -> Path:
-    """Default dry-run file: next to the state database."""
+    """Файл dry_run по умолчанию: рядом с БД состояния."""
     return settings.state_db.parent / DRY_RUN_FILE
 
 
@@ -261,10 +262,10 @@ def build_publisher(
     client: httpx.Client | None = None,
     sleep: Callable[[float], None] = time.sleep,
 ) -> ResultPublisher:
-    """Publisher for the run mode.
+    """Создать публикатор для текущего режима запуска.
 
-    ``dry_run`` always yields a :class:`FilePublisher`, whatever ``MS_PUBLISHER`` says.
-    ``shadow`` follows ``MS_PUBLISHER``; ``http`` without a URL is a :class:`ConfigError`.
+    ``dry_run`` всегда возвращает :class:`FilePublisher`, независимо от ``MS_PUBLISHER``.
+    ``shadow`` следует ``MS_PUBLISHER``; ``http`` без URL даёт :class:`ConfigError`.
     """
     if settings.mode is RunMode.DRY_RUN:
         return FilePublisher(

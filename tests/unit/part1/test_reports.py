@@ -1,4 +1,4 @@
-"""Generated reports: every section of architecture 9.4, failures shown as failures."""
+"""Генерация отчётов: все обязательные разделы, сбои явно отражаются как ошибки."""
 
 from __future__ import annotations
 

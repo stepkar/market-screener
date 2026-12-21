@@ -1,4 +1,4 @@
-"""Tests for week labels, causal rolling sigma, vol terciles and per-segment spread."""
+"""Тесты меток недель, каузальной скользящей sigma, терцилей волатильности и срезов."""
 
 from __future__ import annotations
 
@@ -20,12 +20,12 @@ from ms_trend.evaluation.segments import (
     week_labels,
 )
 
-# ------------------------------------------------------------------ week labels
+# ------------------------------------------------------------------ метки недель
 
 
 def test_iso_week_across_year_boundary() -> None:
-    # 2026-01-01 is a Thursday -> 2026 has 53 ISO weeks.
-    # 2026-12-31 (Thu) and 2027-01-01 (Fri) are 2026-W53; Monday 2027-01-04 starts 2027-W01.
+    # 2026-01-01 — четверг -> в 2026 году 53 ISO-недели.
+    # 2026-12-31 (чт) и 2027-01-01 (пт) — это 2026-W53; с пн 2027-01-04 начинается 2027-W01.
     ts = pd.Series(
         pd.to_datetime(
             ["2026-12-31 00:00", "2027-01-01 12:00", "2027-01-03 23:59", "2027-01-04 00:00"],
@@ -36,30 +36,30 @@ def test_iso_week_across_year_boundary() -> None:
 
 
 def test_iso_week_year_is_iso_year_not_calendar_year() -> None:
-    # 2024-12-30 is a Monday and belongs to ISO 2025-W01
+    # 2024-12-30 — понедельник и относится к ISO-неделе 2025-W01
     ts = pd.Series(pd.to_datetime(["2024-12-29 23:59", "2024-12-30 00:00"], utc=True))
     assert list(week_labels(ts)) == ["2024-W52", "2025-W01"]
 
 
 def test_week_labels_epoch_ms_and_numpy() -> None:
-    # 2026-12-31T00:00:00Z = 1798675200000 ms (20818 days * 86_400_000)
+    # 2026-12-31T00:00:00Z = 1798675200000 мс (20818 дней * 86_400_000)
     ms = np.array([1_798_675_200_000, 1_798_675_200_000 + 4 * 86_400_000], dtype=np.int64)
-    assert list(week_labels(ms)) == ["2026-W53", "2027-W01"]  # second = 2027-01-04
+    assert list(week_labels(ms)) == ["2026-W53", "2027-W01"]  # вторая метка = 2027-01-04
     arr = ms.astype("datetime64[ms]")
     assert list(week_labels(arr)) == ["2026-W53", "2027-W01"]
 
 
 def test_week_labels_converts_to_utc() -> None:
-    # 2027-01-04 02:00 Moscow (+03) = 2027-01-03 23:00 UTC, a Sunday -> still 2026-W53
+    # 2027-01-04 02:00 Москва (+03) = 2027-01-03 23:00 UTC (воскресенье) -> ещё 2026-W53
     ts = pd.Series(pd.to_datetime(["2027-01-04 02:00"]).tz_localize("Europe/Moscow"))
     assert list(week_labels(ts)) == ["2026-W53"]
 
 
-# ------------------------------------------------------------------ rolling sigma
+# ------------------------------------------------------------------ скользящая sigma
 
 
 def test_rolling_sigma_golden() -> None:
-    # log-close path 0, .1, .4, .6, .6 -> returns .1, .3, .2, 0. window=2, ddof=1:
+    # log-close: 0, .1, .4, .6, .6 -> доходности .1, .3, .2, 0. window=2, ddof=1:
     # t=2: std(.1,.3) = .2/sqrt2 ; t=3: std(.3,.2) = .1/sqrt2 ; t=4: std(.2,0) = .2/sqrt2
     close = np.exp(np.array([0.0, 0.1, 0.4, 0.6, 0.6]))
     s = rolling_sigma(close, window=2)
@@ -69,17 +69,17 @@ def test_rolling_sigma_golden() -> None:
 
 def test_rolling_sigma_per_group_no_cross_boundary_return() -> None:
     one = np.exp(np.array([0.0, 0.1, 0.4, 0.6, 0.6]))
-    close = np.concatenate([one, 5.0 * one])  # second group at another price level
+    close = np.concatenate([one, 5.0 * one])  # вторая группа на другом уровне цены
     groups = np.array(["A"] * 5 + ["B"] * 5)
     s = rolling_sigma(close, window=2, groups=groups)
     expected = np.array([np.nan, np.nan, 0.2, 0.1, 0.2]) / math.sqrt(2)
     np.testing.assert_allclose(s[:5], expected)
-    np.testing.assert_allclose(s[5:], expected)  # scale-invariant, no leak across groups
+    np.testing.assert_allclose(s[5:], expected)  # инвариантно к масштабу, без утечки
 
 
 def test_rolling_sigma_short_group_is_nan() -> None:
     s = rolling_sigma(np.array([1.0, 1.1, 1.2]), window=3, groups=np.array(["A", "A", "A"]))
-    assert np.isnan(s).all()  # only 2 returns < window 3
+    assert np.isnan(s).all()  # только 2 доходности < window=3
 
 
 @settings(max_examples=40, deadline=None)
@@ -112,22 +112,22 @@ def test_rolling_sigma_validation() -> None:
         rolling_sigma(np.ones(3), window=2, groups=np.array(["A", "B", "A"]))
 
 
-# ------------------------------------------------------------------ terciles
+# ------------------------------------------------------------------ терцили
 
 
 def test_terciles_golden_and_train_only() -> None:
-    # train 1..9 (+NaN ignored): linear quantile positions (n-1)/3 = 8/3 and 16/3
+    # train 1..9 (NaN игнорируется): линейные позиции квантилей (n-1)/3 = 8/3 и 16/3
     # q1 = 1 + 8/3 = 11/3 ; q2 = 1 + 16/3 = 19/3
     train = np.array([1, 2, 3, 4, 5, 6, 7, 8, 9, np.nan])
     t = fit_vol_terciles(train)
     assert t.q1 == pytest.approx(11 / 3)
     assert t.q2 == pytest.approx(19 / 3)
-    # test sigmas are classified with TRAIN cut points, whatever the test distribution is
+    # тестовые sigma режутся по порогам TRAIN независимо от распределения test
     test = np.array([3.0, t.q1, 5.0, t.q2, 7.0, np.nan, 100.0])
     regimes = list(assign_vol_regime(test, t))
     assert regimes == ["low", "low", "mid", "mid", "high", "unknown", "high"]
-    # a shifted test sample (all above train q2 = 19/3): train cuts call everything high,
-    # cuts fitted on the sample itself would split it into low/mid/high
+    # сдвинутая тестовая выборка (вся выше q2=19/3): пороги train относят всё к high,
+    # тогда как пороги по самой выборке разбили бы её на low/mid/high
     shifted = np.array([10.0, 11.0, 12.0, 13.0, 14.0, 15.0])
     t_shift = fit_vol_terciles(shifted)
     assert (t_shift.q1, t_shift.q2) != (t.q1, t.q2)
@@ -142,7 +142,7 @@ def test_terciles_errors_and_dict() -> None:
     assert d == {"q1": 1.0, "q2": 2.0}
 
 
-# ------------------------------------------------------------------ by_segment
+# ------------------------------------------------------------------ срезы by_segment
 
 
 def test_by_segment_spread_golden() -> None:
@@ -158,7 +158,7 @@ def test_by_segment_spread_golden() -> None:
     assert full.n_segments == 3
     assert (full.min, full.max) == (2.0, 10.0)
     assert full.mean == pytest.approx(16 / 3)
-    # population variance = ((10/3)^2 + (4/3)^2 + (14/3)^2)/3 = 312/27 -> std = sqrt(104)/3
+    # генеральная дисперсия = ((10/3)^2 + (4/3)^2 + (14/3)^2)/3 = 312/27 -> std = sqrt(104)/3
     assert full.std == pytest.approx(math.sqrt(104) / 3)
 
     small = by_segment(labels, lambda a: float(np.mean(a)), x, min_size=2)

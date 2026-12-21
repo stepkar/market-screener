@@ -1,4 +1,4 @@
-"""Export static JSON datasets from repo reports, manifests, clean data and predictions for web/."""
+"""Экспорт статических JSON из отчётов, манифестов, чистых данных и прогнозов для web/."""
 
 # ruff: noqa: RUF001
 
@@ -131,7 +131,7 @@ def _export_audit() -> None:
     universe_doc = _read_json(ROOT / "manifests" / "universe-v1.json")
     universe_set = set(universe_doc["symbols"])
 
-    # Zero-volume share histogram across all 243 symbols
+    # Гистограмма доли баров с нулевым объёмом по всем 243 символам
     shares: list[float] = []
     for info in au["symbols"].values():
         rows = max(int(info["rows"]), 1)
@@ -145,7 +145,7 @@ def _export_audit() -> None:
         for i in range(len(hist_counts))
     ]
 
-    # Coverage heatmap: 24 representative symbols (mix of full, late listings, delistings, gappy)
+    # Тепловая карта покрытия: 24 символа (полные, поздние листинги, делистинги, с пропусками)
     picked_heatmap = [
         "ARB",
         "NEAR",
@@ -183,14 +183,14 @@ def _export_audit() -> None:
         cells = [round(min(counts.get(day, 0) / 1440.0, 1.0), 3) for day in HEATMAP_DAYS]
         heatmap_rows.append({"symbol": sym, "in_universe": sym in universe_set, "days": cells})
 
-    # Real 48h rd_value profile crossing midnight UTC (ASTR, Oct 18-19, 2026)
+    # Реальный 48-часовой профиль rd_value через полночь UTC (ASTR, 18–19 окт 2026)
     astr_df = pq.read_table(
         ROOT / "data" / "interim" / "clean" / "v1" / "ASTR.parquet",
         columns=["timestamp", "rd_value", "close"],
     ).to_pandas()
     ts_utc = pd.to_datetime(astr_df["timestamp"], unit="ms", utc=True)
     mask = (ts_utc >= "2026-10-18T12:00:00Z") & (ts_utc <= "2026-10-20T00:00:00Z")
-    sub = astr_df.loc[mask].iloc[::5]  # every 5 min for crisp chart rendering (~432 pts)
+    sub = astr_df.loc[mask].iloc[::5]  # шаг 5 мин для чёткой отрисовки графика (~432 точки)
     rd_profile = [
         {
             "ts": _ts_ms(r.timestamp),
@@ -202,7 +202,7 @@ def _export_audit() -> None:
         for r in sub.itertuples()
     ]
 
-    # Pooled rd lead vs return autocorr
+    # Сводная корреляция опережения rd_value против автокорреляции доходностей
     pooled = au["rd_lead_pooled"]
     lags = ["-2", "-1", "0", "1", "2", "3", "4", "5"]
     rd_lead = [
@@ -319,12 +319,12 @@ def _export_labeling() -> None:
         ]
         groups.append({"group": g, "count": len(items), "features": items})
 
-    # Real 300-minute slice of ARB (Oct 26, 2026) with precomputed labels for all 54 grid combos
+    # Реальный 300-минутный срез ARB (26 окт 2026) с предрасчётом меток для всех 54 точек сетки
     df = pq.read_table(
         ROOT / "data" / "interim" / "clean" / "v1" / f"{LABEL_SYMBOL}.parquet",
     ).to_pandas()
     ts_utc = pd.to_datetime(df["timestamp"], unit="ms", utc=True)
-    # Extra 120 bars before and 30 bars after keep warmup/horizon free of NA inside view
+    # Запас 120 баров до и 30 после, чтобы внутри окна не было NA от прогрева и горизонта
     full_mask = (ts_utc >= "2026-10-26T06:00:00Z") & (ts_utc <= "2026-10-26T14:30:00Z")
     work = df.loc[full_mask].reset_index(drop=True)
     view_mask = (
@@ -345,7 +345,7 @@ def _export_labeling() -> None:
         for r in view_df.itertuples()
     ]
 
-    # Precompute labels for all 54 grid combinations on this 5-hour slice
+    # Предрасчёт меток для всех 54 комбинаций сетки на этом 5-часовом срезе
     labels_by_key: dict[str, list[int | None]] = {}
     for pt in grid:
         cfg = DirectionStateLabelerConfig(
@@ -550,7 +550,7 @@ def _export_results(ev: dict[str, Any]) -> None:
                 ),
             }
         )
-    # Insert no_rd right before model_raw for complete comparison
+    # Вставляем no_rd сразу перед model_raw для полноты сравнения
     predictors.insert(
         4,
         {
@@ -682,7 +682,7 @@ def _export_test_candles() -> None:
         filters=[("symbol", "in", list(TEST_SYMBOLS))],
     ).to_pandas()
 
-    # Export 360-minute contiguous test block on Oct 26 (06:00..12:00 UTC) + 64-bar warmup
+    # Непрерывный 360-минутный блок из test за 26 окт (06:00..12:00 UTC) + 64 бара прогрева
     start_ms = int(pd.Timestamp("2026-10-26T05:00:00Z").value // 1_000_000)
     end_ms = int(pd.Timestamp("2026-10-26T12:00:00Z").value // 1_000_000)
 
@@ -697,12 +697,12 @@ def _export_test_candles() -> None:
         ).to_pandas()
         cl["ts_ms"] = cl["timestamp"].astype("datetime64[ms, UTC]").astype("int64")
         cl = cl[(cl["ts_ms"] >= start_ms) & (cl["ts_ms"] < end_ms)].sort_values("ts_ms")
-        # Ensure strict 1-minute continuity
+        # Гарантируем строгую минутную непрерывность
         if len(cl) < MIN_CONTIGUOUS_BARS:
             continue
         diffs = np.diff(cl["ts_ms"].to_numpy())
         if not np.all(diffs == MINUTE_MS):
-            # Pick longest contiguous run inside window
+            # Берём самый длинный непрерывный отрезок внутри окна
             breaks = np.flatnonzero(diffs != MINUTE_MS) + 1
             runs = np.split(np.arange(len(cl)), breaks)
             best = max(runs, key=len)
@@ -751,7 +751,7 @@ def _export_test_candles() -> None:
 
 
 def _export_paper_trading() -> None:
-    """Copy the paper-trading report slices the web needs; no number is recomputed here."""
+    """Копирует нужные для web срезы отчёта paper trading; числа здесь не пересчитываются."""
     rep = _read_json(ROOT / "reports" / "paper-trading.json")
     cfg = rep["config"]
     parts: dict[str, Any] = {}
@@ -796,13 +796,13 @@ def _export_paper_trading() -> None:
 
 def _export_fixtures() -> None:
     fw = ROOT / "fixtures" / "windows"
-    # Read real fixtures as text/json for Screen 6 scenario buttons
+    # Читаем реальные фикстуры как text/JSON для кнопок сценариев экрана 6
     scenarios: dict[str, Any] = {}
     for name in ("warmup", "stale", "gap_bounds", "unclosed_bar", "wrong_shape"):
         scenarios[name] = _read_json(fw / f"{name}.json")
-    # NaN fixture is non-standard JSON with bare NaN, pass as raw text
+    # Фикстура с NaN — нестандартный JSON с голым NaN, передаём сырой строкой
     nan_raw = (fw / "nan.json").read_text(encoding="utf-8")
-    # Wrong contract version example from contracts/examples/error_schema.json
+    # Пример неверной версии контракта из contracts/examples/error_schema.json
     wrong_contract = _read_json(ROOT / "contracts" / "examples" / "error_schema.json")["input"]
     _write_json(
         "fixtures.json",

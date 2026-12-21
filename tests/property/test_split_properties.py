@@ -1,4 +1,4 @@
-"""Property tests of the split rules against a loop oracle (S2.3)."""
+"""Property-based тесты правил сплита против эталонного цикла."""
 
 from __future__ import annotations
 
@@ -65,11 +65,11 @@ def test_selection_matches_the_loop_oracle(
     )
     ts = frame["timestamp"].to_numpy()
     if ts.min() >= TRAIN_END or not (ts < VAL_END).any():
-        return  # degenerate draw: no train data / no pre-test data (covered by unit tests)
+        return  # вырожденный сэмпл: нет train или pre-test (проверяется юнит-тестами)
     try:
         result = build_split(frame, cfg, labeler_purge_bars=1)
     except SplitError:
-        return  # pre-test data shorter than n_folds + 1 minutes: nothing to fold
+        return  # pre-test короче n_folds + 1 минут: фолды не построить
     avail = frame["label_available_ts"].to_numpy()
     embargo = embargo_bars * MINUTE_MS
     bounds = {

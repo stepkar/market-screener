@@ -1,4 +1,4 @@
-"""clean-v1: policies, accounting, subset-of-raw, determinism, poisoning, IO."""
+"""Очистка clean-v1: политики, учёт строк, подмножество raw, детерминизм, poison-тесты, IO."""
 
 from __future__ import annotations
 
@@ -50,7 +50,7 @@ FIXED: dict[str, Any] = {"created_at": STAMP, "code_version": "test"}
 R = ExclusionReason
 
 
-# ------------------------------------------------------------------ helpers
+# ------------------------------------------------------------------ хелперы
 
 
 def line(  # noqa: PLR0913
@@ -67,7 +67,7 @@ def line(  # noqa: PLR0913
     sb: int | str = 0,
     offset: int = 0,
 ) -> str:
-    """CSV line for minute ``i``; values differ every minute unless overridden."""
+    """CSV-строка для минуты ``i``; по умолчанию значения уникальны для каждой минуты."""
     b = 100.0 + i * 0.01 if base is None else base
     values = [
         i * 0.001 if rd is None else rd,
@@ -128,7 +128,7 @@ def sha_map(build: module.CleanBuild) -> dict[str, str]:
     return {o.path: o.sha256 for o in build.manifest.outputs}
 
 
-# ------------------------------------------------------------------ fixtures vs defect catalog
+# ------------------------------------------------------------------ фикстуры и каталог дефектов
 
 
 def test_exclusions_match_defect_catalog(sample_build: module.CleanBuild) -> None:
@@ -180,7 +180,7 @@ def test_catalog_stale_runs_flagged_and_gaps_split_segments(
         assert stats.segments == 1 + int((steps != MIN).sum())
         assert stats.segments >= len(gaps) + 1
         assert bars["segment_id"].tolist() == sorted(bars["segment_id"].tolist())
-        assert stats.zero_volume_rows == 1  # zero volume is kept, not excluded
+        assert stats.zero_volume_rows == 1  # нулевой объём остаётся, не исключается
         assert stats.outlier_rows == 0
 
 
@@ -209,7 +209,7 @@ def test_clean_rows_are_raw_rows_never_invented(sample_build: module.CleanBuild)
             how="left",
             indicator=True,
         )
-        assert (merged["_merge"] == "both").all()  # every kept row equals a raw row exactly
+        assert (merged["_merge"] == "both").all()  # каждая сохранённая строка в точности есть в raw
 
 
 def test_excluded_table_points_at_raw_lines(sample_build: module.CleanBuild) -> None:
@@ -221,7 +221,7 @@ def test_excluded_table_points_at_raw_lines(sample_build: module.CleanBuild) -> 
     for rec in table.to_dict("records"):
         raw = raw_rows[int(rec["file_row"])]
         assert rec["file"] == "sample_minutes.csv"
-        assert rec["row"] == rec["file_row"]  # one file
+        assert rec["row"] == rec["file_row"]  # один файл
         assert raw[1] == rec["symbol"]
         if pd.notna(rec["timestamp"]):
             assert int(raw[0]) == round(rec["timestamp"].timestamp() * 1000)
@@ -262,7 +262,7 @@ def test_manifest_contents(sample_build: module.CleanBuild) -> None:
     assert on_disk == manifest
 
 
-# ------------------------------------------------------------------ determinism and poisoning
+# ------------------------------------------------------------------ детерминизм и poison-тесты
 
 
 def test_rerun_gives_same_output_sha_and_leaves_manifest(
@@ -324,10 +324,10 @@ def test_signal_barrier_poison(mode: str, sample_build: module.CleanBuild, tmp_p
         allow_schema_diff=True,
         **FIXED,
     )
-    assert sha_map(poisoned) == sha_map(sample_build)  # byte-identical parquet incl. exclusions
+    assert sha_map(poisoned) == sha_map(sample_build)  # побайтово тот же parquet с excluded
     assert poisoned.manifest.excluded == sample_build.manifest.excluded
     assert poisoned.manifest.details["symbols"] == sample_build.manifest.details["symbols"]
-    assert poisoned.manifest.inputs != sample_build.manifest.inputs  # only the inputs differ
+    assert poisoned.manifest.inputs != sample_build.manifest.inputs  # отличаются только inputs
     original = sample_build.cleaned
     for name, bars in poisoned.cleaned.bars.items():
         pd.testing.assert_frame_equal(bars, original.bars[name])
@@ -344,7 +344,7 @@ def test_clean_bars_reads_only_market_bars_columns(tmp_path: Path) -> None:
     assert "rating" not in again.bars["AAA"].columns
 
 
-# ------------------------------------------------------------------ exclusion policies
+# ------------------------------------------------------------------ политики исключений
 
 
 def test_empty_symbol_missing_and_misaligned_timestamps(tmp_path: Path) -> None:
@@ -356,7 +356,7 @@ def test_empty_symbol_missing_and_misaligned_timestamps(tmp_path: Path) -> None:
         line(4, offset=59_999),
         line(5),
     ]
-    lines.append(",AAA,1,1,1,1,1,1,0")  # empty timestamp -> NaT
+    lines.append(",AAA,1,1,1,1,1,1,0")  # пустой timestamp -> NaT
     cleaned = clean_of(tmp_path, lines)
     assert reasons(cleaned) == [
         R.EMPTY_SYMBOL.value,
@@ -367,7 +367,7 @@ def test_empty_symbol_missing_and_misaligned_timestamps(tmp_path: Path) -> None:
     ]
     assert cleaned.empty_symbol_rows == 2
     assert kept_minutes(cleaned, "AAA") == [0, 5]
-    assert cleaned.stats["AAA"].raw_rows == 5  # empty-symbol rows belong to no symbol
+    assert cleaned.stats["AAA"].raw_rows == 5  # строки без символа не относятся к символу
     assert cleaned.excluded["row"].tolist() == [1, 2, 3, 4, 6]
     assert pd.isna(cleaned.excluded["timestamp"].iloc[-1])
 
@@ -382,7 +382,7 @@ def test_symbol_normalisation_merges_variants_and_records_map(tmp_path: Path) ->
     cleaned = clean_of(tmp_path, lines)
     assert list(cleaned.bars) == ["BTC"]
     assert kept_minutes(cleaned, "BTC") == [0, 1, 2, 3]
-    assert reasons(cleaned) == [R.FULL_DUPLICATE_EXTRA.value]  # duplicate across variants
+    assert reasons(cleaned) == [R.FULL_DUPLICATE_EXTRA.value]  # дубль между вариантами имени
     assert cleaned.symbol_map == {" Btc": "BTC", "BTC ": "BTC", "btc": "BTC"}
 
 
@@ -390,7 +390,7 @@ def test_full_duplicates_keep_first_copy(tmp_path: Path) -> None:
     lines = [line(0), line(1, sb=0), line(1, sb=1), line(1, sb=7), line(2)]
     cleaned = clean_of(tmp_path, lines)
     assert reasons(cleaned) == [R.FULL_DUPLICATE_EXTRA.value] * 2
-    assert cleaned.excluded["row"].tolist() == [2, 3]  # the first copy (row 1) stays
+    assert cleaned.excluded["row"].tolist() == [2, 3]  # первая копия (строка 1) остаётся
     assert kept_minutes(cleaned, "AAA") == [0, 1, 2]
 
 
@@ -434,7 +434,7 @@ def test_non_finite_values(tmp_path: Path) -> None:
         R.NON_FINITE_OHLCV.value,
         R.NON_FINITE_OHLCV.value,
         R.NON_FINITE_OHLCV.value,
-        R.NON_FINITE_OHLCV.value,  # price wins over rd_value
+        R.NON_FINITE_OHLCV.value,  # цена приоритетнее rd_value
         R.NON_FINITE_RD_VALUE.value,
     ]
     assert kept_minutes(cleaned, "AAA") == [0, 8]
@@ -485,7 +485,7 @@ def test_unsorted_input_is_sorted_and_input_untouched(tmp_path: Path) -> None:
     assert cleaned.bars["ZZZ"]["segment_id"].tolist() == [0, 1]
 
 
-# ------------------------------------------------------------------ segments and flags
+# ------------------------------------------------------------------ сегменты и флаги
 
 
 def test_segments_restart_per_symbol_and_split_on_gaps(tmp_path: Path) -> None:
@@ -519,7 +519,7 @@ def test_stale_run_requires_all_value_columns_identical(tmp_path: Path) -> None:
 def test_gap_breaks_a_stale_run(tmp_path: Path) -> None:
     lines = [line(i, base=50.0, rd=0.5, volume=1.0) for i in (*range(0, 6), *range(7, 13))]
     cleaned = clean_of(tmp_path, lines)
-    assert flagged(cleaned, "AAA", "stale_run") == []  # 6 + 6 minutes, never 10 in a row
+    assert flagged(cleaned, "AAA", "stale_run") == []  # 6 + 6 минут, 10 подряд нет
     assert cleaned.bars["AAA"]["segment_id"].tolist() == [0] * 6 + [1] * 6
 
 
@@ -567,7 +567,7 @@ def test_outlier_flag_matches_audit_and_respects_k(tmp_path: Path) -> None:
 
 def test_outlier_returns_do_not_span_gaps(tmp_path: Path) -> None:
     rows = _walk(200, jump_at=101)
-    del rows[100]  # the jump now sits across a gap: not a 1-minute return
+    del rows[100]  # скачок теперь через гэп, не 1-минутная доходность
     cleaned = clean_of(tmp_path, rows)
     assert flagged(cleaned, "AAA", "outlier") == []
     assert cleaned.stats["AAA"].segments == 2
@@ -737,7 +737,7 @@ def test_failed_build_keeps_previous_dataset(
     assert sorted(p.name for p in tmp_path.iterdir() if p.name.startswith(".")) == []
 
 
-# ------------------------------------------------------------------ read_clean and file names
+# ------------------------------------------------------------------ read_clean и имена файлов
 
 
 def test_read_clean_verifies_manifest(sample_build: module.CleanBuild, tmp_path: Path) -> None:

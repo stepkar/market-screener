@@ -1,4 +1,4 @@
-"""``rd_mask_hours``: the rd step is masked at every 4 h UTC boundary, not only at midnight."""
+"""``rd_mask_hours``: маска шага rd на каждой 4-часовой границе UTC, а не только в полночь."""
 
 from __future__ import annotations
 
@@ -57,7 +57,7 @@ def test_default_is_midnight_only_and_leaves_the_schema_untouched() -> None:
     other = build_feature_schema(_config(4))
     assert other["rd_boundary_mask"]["period_hours"] == 4
     assert other["schema_hash"] != schema["schema_hash"]
-    assert other["features"] == schema["features"]  # same columns, different maths
+    assert other["features"] == schema["features"]  # те же столбцы, другая математика
 
 
 def test_only_24_and_4_hours_are_accepted() -> None:
@@ -68,10 +68,10 @@ def test_only_24_and_4_hours_are_accepted() -> None:
 @pytest.mark.parametrize("boundary_hour", [4, 8, 12, 16, 20])
 def test_a_jump_at_a_4h_boundary_is_invisible_to_the_step_features(boundary_hour: int) -> None:
     cfg4, cfg24 = _config(4), _config(24)
-    # the window ends 30 minutes after the boundary
+    # окно заканчивается через 30 минут после границы
     end = _end_after(20_800 * DAY + boundary_hour * HOUR, 30)
     base = _windows()
-    first_after = 63 - 30  # the window row whose open time is the boundary
+    first_after = 63 - 30  # строка окна, время открытия которой совпадает с границей
     jumped = _with_jump(base, first_after, 5.0)
     ts = np.array([end], dtype=np.int64)
     for name in RD_STEP_FEATURES:
@@ -83,7 +83,7 @@ def test_a_jump_at_a_4h_boundary_is_invisible_to_the_step_features(boundary_hour
         != _column(build_window_features(base, ts, cfg24), cfg24, n)
         for n in RD_STEP_FEATURES
     ]
-    assert any(unmasked)  # under the midnight-only mask the same jump leaks into the features
+    assert any(unmasked)  # с маской только по полуночи тот же скачок протекает в признаки
 
 
 def test_midnight_is_masked_by_both_settings() -> None:
@@ -101,7 +101,7 @@ def test_midnight_is_masked_by_both_settings() -> None:
 
 def test_a_jump_between_boundaries_is_never_masked() -> None:
     cfg = _config(4)
-    end = _end_after(20_800 * DAY + 6 * HOUR, 0)  # 06:00, no boundary inside the window
+    end = _end_after(20_800 * DAY + 6 * HOUR, 0)  # 06:00, внутри окна границ нет
     base = _windows()
     jumped = _with_jump(base, 40, 5.0)
     ts = np.array([end], dtype=np.int64)

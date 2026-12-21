@@ -45,7 +45,7 @@ export function DataScreen({ data }: Props) {
         </span>
       </div>
 
-      {/* Audit KPI Strip */}
+      {/* Полоса KPI аудита */}
       <div className="grid grid-6">
         <div className="stat-mini">
           <div className="stat-mini-label">Файлов / монет</div>
@@ -79,7 +79,7 @@ export function DataScreen({ data }: Props) {
         </div>
       </div>
 
-      {/* Coverage Heatmap */}
+      {/* Тепловая карта покрытия */}
       <div className="card">
         <div className="card-title">
           <span>Тепловая карта покрытия по дням (24 показательных монеты)</span>
@@ -145,7 +145,7 @@ export function DataScreen({ data }: Props) {
         </div>
       </div>
 
-      {/* Zero-volume histogram + RD midnight profile */}
+      {/* Гистограмма нулевого объёма + полуночный профиль RD */}
       <div className="grid grid-2">
         <div className="card">
           <div className="card-title">
@@ -216,7 +216,7 @@ export function DataScreen({ data }: Props) {
         </div>
       </div>
 
-      {/* RD Lead Check + Signal Barrier */}
+      {/* Проверка опережения RD + исключение signal_barrier */}
       <div className="grid grid-2">
         <div className="card card-amber">
           <div className="card-title">

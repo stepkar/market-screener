@@ -1,16 +1,15 @@
-"""Latency of the inference pipeline: p95 over 1000 distinct valid windows against the budget.
+"""Задержка пайплайна инференса: p95 на 1000 разных валидных окнах против бюджета.
 
-Marker ``perf``: excluded from ``make check`` (a loaded machine must not fail the build). Run with
-``make perf`` or ``uv run pytest -m perf --no-cov tests/perf``.
+Маркер ``perf``: исключён из ``make check`` (нагруженная машина не должна ронять сборку).
+Запуск: ``make perf`` или ``uv run pytest -m perf --no-cov tests/perf``.
 
-* The real test needs a trained artifact: ``MS_PERF_ARTIFACTS_DIR`` or ``artifacts/`` of the
-  checkout with an active ``direction_state/1m``. ``artifacts/`` is not in git, so CI skips it.
-* The soft test runs on the dummy artifact (anywhere) with a loose budget.
-* Warm-up calls (model load, first LightGBM predictions) are timed but excluded from the
-  statistics; they are reported separately. Every window has its own ``window_end_ts`` (hence its
-  own ``processing_id``), otherwise the SQLite idempotency check would be measured instead of
-  inference.
-* ``MS_PERF_REPORT=<file.json>`` writes the numbers (used for ``reports/integration.md``).
+* Реальный тест требует обученный артефакт: ``MS_PERF_ARTIFACTS_DIR`` или ``artifacts/``
+  с активной ``direction_state/1m``. ``artifacts/`` нет в git, поэтому CI его пропускает.
+* Мягкий тест гоняется на dummy-артефакте (где угодно) с ослабленным бюджетом.
+* Прогревочные вызовы (загрузка модели, первые предсказания LightGBM) замеряются, но исключены
+  из основной статистики и попадают в отчёт отдельно. У каждого окна свой ``window_end_ts``
+  (и ``processing_id``), иначе вместо инференса измерялась бы проверка идемпотентности в SQLite.
+* ``MS_PERF_REPORT=<file.json>`` сохраняет метрики в файл (для ``reports/integration.md``).
 """
 
 from __future__ import annotations
@@ -46,12 +45,12 @@ MINUTE_MS: Final = 60_000
 LOOKBACK: Final = 64
 N_WINDOWS: Final = 1000
 N_WARMUP: Final = 20
-START_TS: Final = 1_791_400_000_000 - 1_791_400_000_000 % MINUTE_MS  # a minute boundary, Oct 2026
+START_TS: Final = 1_791_400_000_000 - 1_791_400_000_000 % MINUTE_MS  # граница минуты, окт. 2026
 STAGES: Final = ("validate_ms", "features_ms", "predict_ms", "postprocess_ms", "other_ms")
 
 
 class _Clock:
-    """Mutable clock: each window is processed one minute after its end (fresh, not stale)."""
+    """Управляемые часы: каждое окно обрабатывается через минуту после закрытия (свежее)."""
 
     def __init__(self) -> None:
         self.value = ms_to_datetime(START_TS)
@@ -61,7 +60,7 @@ class _Clock:
 
 
 def _series(n_bars: int, seed: int) -> np.ndarray[Any, np.dtype[np.float64]]:
-    """Plausible 1m bars ``(n, 6)``: rd_value, open, high, low, close, volume (rd resets daily)."""
+    """Правдоподобные 1m-бары ``(n, 6)``: rd_value, open, high, low, close, volume (rd по дням)."""
     rng = np.random.default_rng(seed)
     ret = rng.normal(0.0, 0.0018, n_bars)
     close = 1.0 * np.exp(np.cumsum(ret))
@@ -80,7 +79,7 @@ def _series(n_bars: int, seed: int) -> np.ndarray[Any, np.dtype[np.float64]]:
 
 
 def _envelopes(n: int, seed: int, *, first_end: int) -> list[tuple[int, bytes]]:
-    """``n`` single-item READY envelopes with consecutive window ends starting at ``first_end``."""
+    """``n`` одноэлементных READY-конвертов с последовательными окнами от ``first_end``."""
     bars = _series(n + LOOKBACK - 1, seed)
     out: list[tuple[int, bytes]] = []
     for i in range(n):
@@ -111,8 +110,8 @@ def _envelopes(n: int, seed: int, *, first_end: int) -> list[tuple[int, bytes]]:
 
 @dataclass(frozen=True)
 class Run:
-    wall_ms: list[float]  # process() wall time per measured window
-    latency_ms: list[float]  # MsResult.latency_ms per measured window
+    wall_ms: list[float]  # общее время process() на каждое измеренное окно
+    latency_ms: list[float]  # MsResult.latency_ms на каждое измеренное окно
     stages: dict[str, list[float]]
     warmup_wall_ms: list[float]
     first_call_ms: float
@@ -210,7 +209,7 @@ def _write_report(summary: dict[str, Any]) -> None:
 def _check_run(run: Run, n: int) -> None:
     assert len(run.wall_ms) == n
     assert set(run.statuses) == {ResultStatus.OK}
-    # distinct ids and one stored row each: inference was measured, not the dedup branch
+    # уникальные id и по одной строке в БД: измерялся инференс, а не ветка дедупликации
     assert len(set(run.processing_ids)) == n
     assert run.stored_rows == n + N_WARMUP
 
@@ -241,7 +240,7 @@ def test_p95_on_the_real_artifact_within_budget(tmp_path: Path) -> None:
 
 
 def test_soft_budget_on_the_fixture_artifact(tmp_path: Path) -> None:
-    """Dummy artifact: the pipeline overhead alone stays far inside the budget."""
+    """Dummy-артефакт: накладные расходы самого пайплайна заметно ниже бюджета."""
     root = tmp_path / "artifacts"
     path = make_dummy_artifact(root, created_at=dt.datetime(2026, 12, 7, 12, 0, tzinfo=dt.UTC))
     Registry(root).activate(KEY, path.name)
@@ -257,7 +256,7 @@ def test_warmup_is_excluded_but_reported(tmp_path: Path) -> None:
     Registry(root).activate(KEY, path.name)
     run = _run(root, tmp_path, 50)
     assert len(run.warmup_wall_ms) == N_WARMUP
-    assert len(run.wall_ms) == 50  # warm-up windows are not among the measured ones
+    assert len(run.wall_ms) == 50  # прогревочные окна не входят в замер
     summary = _summary(run, 100.0, path.name)
     assert summary["first_call_ms"] == run.warmup_wall_ms[0]
     assert summary["warmup_windows"] == N_WARMUP
@@ -271,6 +270,6 @@ def test_stage_times_add_up_to_the_result_latency(tmp_path: Path) -> None:
     for i, latency in enumerate(run.latency_ms):
         total = sum(run.stages[name][i] for name in STAGES)
         assert all(run.stages[name][i] >= 0.0 for name in STAGES)
-        assert total == pytest.approx(latency, abs=1e-6) or total > latency  # other_ms clipped
-    # process() wall time covers the result latency plus the work after the result was built
+        assert total == pytest.approx(latency, abs=1e-6) or total > latency  # other_ms обрезан
+    # общее время process() включает latency результата и работу после его сборки
     assert all(w >= latency - 1e-6 for w, latency in zip(run.wall_ms, run.latency_ms, strict=True))

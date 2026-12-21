@@ -1,4 +1,4 @@
-"""Guard: no unsafe (de)serialization formats anywhere in ``src/``."""
+"""Охранный тест: никаких небезопасных форматов (де)сериализации в ``src/``."""
 
 from __future__ import annotations
 

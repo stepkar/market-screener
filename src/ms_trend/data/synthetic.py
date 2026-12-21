@@ -1,19 +1,19 @@
-"""Deterministic synthetic raw minute data in the customer's CSV format.
+"""Детерминированные синтетические сырые минутные данные в CSV-формате заказчика.
 
-The generator produces a raw dataset (architecture section 1.3 schema) with known
-regimes, injected data defects and an exact machine-readable defect catalog.
+Генератор создаёт сырой датасет с известными рыночными режимами, намеренно внесёнными дефектами
+данных и точным машиночитаемым каталогом дефектов.
 
-``signal_barrier`` is leaky ON PURPOSE: it is a function of the FUTURE close
-(``close[t + H]`` versus ``close[t]``). It exists only so the poison test
-(architecture section 4.3) and the leakage audit have something to detect. It must
-never be used as a feature, target, proxy label, sample weight or row filter.
+``signal_barrier`` сделан с утечкой НАМЕРЕННО: он вычисляется по будущему close
+(``close[t + H]`` относительно ``close[t]``). Нужен исключительно для того, чтобы poison-тест и
+аудит утечек имели что обнаруживать. Его нельзя использовать как признак, таргет, прокси-метку,
+вес примера или фильтр строк.
 
-``rd_value`` is causal: it depends only on closes up to and including the current row
-plus independent noise.
+``rd_value`` каузален: зависит только от цен закрытия вплоть до текущей строки включительно и
+независимого шума.
 
-Both columns are computed on the CLEAN minute grid, before gaps and extra rows are
-injected: ``H`` is measured in clean-grid minutes (``close[t + H]`` is the close ``H``
-grid minutes ahead, which after gap deletion may not be ``H`` rows ahead in the file).
+Обе колонки вычисляются на ЧИСТОЙ минутной сетке до удаления gap и вставки лишних строк:
+``H`` отсчитывается в минутах чистой сетки (``close[t + H]`` — цена закрытия на ``H`` минут
+вперёд по сетке, что после удаления gap может не совпадать с ``H`` строками в файле).
 """
 
 from __future__ import annotations
@@ -62,7 +62,7 @@ _BLOCK_RE: Final = re.compile(
 
 
 class Regime(StrEnum):
-    """Ground-truth market regime of a segment."""
+    """Истинный рыночный режим сегмента."""
 
     UP = "UP"
     DOWN = "DOWN"
@@ -73,7 +73,7 @@ _REGIME_SIGN: Final = {Regime.UP: 1.0, Regime.DOWN: -1.0, Regime.FLAT: 0.0}
 
 
 class DefectKind(StrEnum):
-    """Kind of an injected data defect."""
+    """Тип внесённого дефекта данных."""
 
     GAP = "gap"
     FULL_DUPLICATE = "full_duplicate"
@@ -85,7 +85,7 @@ class DefectKind(StrEnum):
 
 
 class _Slot(StrEnum):
-    """One defect placement per zone; a symbol gets every slot exactly once."""
+    """Слот размещения дефекта в зоне; каждый символ получает каждый слот ровно раз."""
 
     GAP_SHORT = "gap_short"
     GAP_LONG = "gap_long"
@@ -104,7 +104,7 @@ _SLOTS: Final = tuple(_Slot)
 
 @dataclass(frozen=True, slots=True)
 class SyntheticConfig:
-    """Parameters of the synthetic generator."""
+    """Параметры синтетического генератора."""
 
     seed: int = 20260101
     symbols: tuple[str, ...] = ("BTCUSDT", "ETHUSDT", "SOLUSDT")
@@ -168,7 +168,7 @@ class SyntheticConfig:
 
 @dataclass(frozen=True, slots=True)
 class Defect:
-    """One injected defect with exact location."""
+    """Один внесённый дефект с точными координатами."""
 
     kind: DefectKind
     symbol: str
@@ -178,7 +178,7 @@ class Defect:
 
 @dataclass(frozen=True, slots=True)
 class SyntheticDataset:
-    """Generated raw frame plus ground truth."""
+    """Сгенерированный сырой фрейм вместе с эталонными данными."""
 
     frame: pd.DataFrame
     defects: tuple[Defect, ...]
@@ -198,7 +198,7 @@ def _min_minutes(stale_run_length: int) -> int:
 
 
 def _quantize(values: ArrayLike, decimals: int) -> NDArray[np.float64]:
-    """Round to ``decimals`` so values equal their decimal text representation."""
+    """Округлить до ``decimals`` знаков, чтобы числа совпадали со своей текстовой записью."""
     arr = np.asarray(values, dtype=np.float64)
     return np.array([float(f"{v:.{decimals}f}") + 0.0 for v in arr], dtype=np.float64)
 
@@ -206,7 +206,7 @@ def _quantize(values: ArrayLike, decimals: int) -> NDArray[np.float64]:
 def _draw_segments(
     rng: np.random.Generator, config: SyntheticConfig
 ) -> tuple[tuple[int, int, Regime], ...]:
-    """Piecewise regimes as inclusive ``(start_idx, end_idx, regime)``; neighbours differ."""
+    """Кусочные режимы в виде включительных ``(start_idx, end_idx, regime)``; соседи различны."""
     regimes = tuple(Regime)
     segments: list[tuple[int, int, Regime]] = []
     start = 0
@@ -225,7 +225,7 @@ def _draw_segments(
 def _rd_value(
     close: NDArray[np.float64], noise: NDArray[np.float64], sigma: float, alpha: float
 ) -> NDArray[np.float64]:
-    """Causal rd_value: EMA of log-returns up to the current row plus noise."""
+    """Каузальный rd_value: EMA лог-доходностей вплоть до текущей строки плюс шум."""
     ret = np.zeros(len(close), dtype=np.float64)
     ret[1:] = np.log(close[1:] / close[:-1])
     ema = pd.Series(ret).ewm(alpha=alpha, adjust=False).mean().to_numpy(dtype=np.float64)
@@ -235,7 +235,7 @@ def _rd_value(
 def _signal_barrier(
     close: NDArray[np.float64], horizon: int, threshold: float
 ) -> NDArray[np.int64]:
-    """Intentionally leaky label from the future return; last ``horizon`` rows are 0."""
+    """Намеренно подтекающая метка по будущей доходности; последние ``horizon`` строк — 0."""
     out = np.zeros(len(close), dtype=np.int64)
     fwd = np.log(close[horizon:] / close[:-horizon])
     out[:-horizon] = np.where(fwd > threshold, 1, np.where(fwd < -threshold, -1, 0))
@@ -304,7 +304,7 @@ def _clean_series(config: SyntheticConfig, index: int) -> _CleanSeries:
 
 
 def _validate_clean(frame: pd.DataFrame) -> None:
-    """Fail loudly if the clean series would already contain any defect."""
+    """Упасть с ошибкой, если чистая серия уже содержит какой-либо дефект."""
     prices = frame[list(_PRICE_COLUMNS)]
     problems: list[str] = []
     if not bool((prices > 0).all().all()):
@@ -329,7 +329,7 @@ def _validate_clean(frame: pd.DataFrame) -> None:
 
 
 def _zone_bounds(n: int) -> list[tuple[int, int]]:
-    """Disjoint inclusive-exclusive zones with ``_ZONE_MARGIN`` between them and at the edges."""
+    """Непересекающиеся полуинтервалы зон с отступами ``_ZONE_MARGIN`` между ними и по краям."""
     width = (n - 2 * _ZONE_MARGIN - (_ZONE_COUNT - 1) * _ZONE_MARGIN) // _ZONE_COUNT
     return [
         (
@@ -341,7 +341,7 @@ def _zone_bounds(n: int) -> list[tuple[int, int]]:
 
 
 def _slot_extent(slot: _Slot, config: SyntheticConfig, rng: np.random.Generator) -> int:
-    """Number of consecutive rows a slot occupies in its zone."""
+    """Число подряд идущих строк, которое слот занимает в своей зоне."""
     if slot is _Slot.GAP_SHORT:
         return int(rng.integers(_GAP_SHORT[0], _GAP_SHORT[1] + 1))
     if slot is _Slot.GAP_LONG:
@@ -358,7 +358,7 @@ def _apply_slot(
     decimals: int,
     rng: np.random.Generator,
 ) -> tuple[Defect, dict[str, float | int | str] | None]:
-    """Apply a single-row defect at row ``i``; return it and an extra row to insert (or None)."""
+    """Внести дефект в строку ``i``; вернуть его и доп. строку для вставки (или None)."""
     tick = 10.0**-decimals
     row = {col: frame.iloc[i][col] for col in RAW_COLUMNS}
     ts_ms = int(row["timestamp"])
@@ -382,7 +382,7 @@ def _apply_slot(
 
 
 def _stale_run(frame: pd.DataFrame, i: int, length: int) -> Defect:
-    """Overwrite rows ``i+1 .. i+length-1`` with the values of row ``i``."""
+    """Перезаписать строки ``i+1 .. i+length-1`` значениями строки ``i``."""
     for col in ("rd_value", "open", "high", "low", "close", "volume"):
         values = frame[col].to_numpy(dtype=np.float64, copy=True)
         values[i + 1 : i + length] = values[i]
@@ -400,7 +400,7 @@ def _inject(
     index: int,
     rng: np.random.Generator,
 ) -> tuple[pd.DataFrame, list[Defect]]:
-    """Inject one defect per slot into disjoint zones; return the frame and its catalog."""
+    """Внести по одному дефекту на слот в непересекающиеся зоны; вернуть фрейм и каталог."""
     symbol = config.symbols[index]
     decimals = config.price_decimals[index]
     frame = clean.copy()
@@ -438,7 +438,7 @@ def _inject(
 
 
 def _inject_ohlc(frame: pd.DataFrame, i: int, slot: _Slot, tick: float, decimals: int) -> None:
-    """Break exactly one OHLC rule; the other columns are adjusted so no second rule fails."""
+    """Нарушить ровно одно правило OHLC; остальные колонки подгоняются, чтобы второе не сломать."""
     row = frame.iloc[i]
     body_hi = max(float(row["open"]), float(row["close"]))
     body_lo = min(float(row["open"]), float(row["close"]))
@@ -457,7 +457,7 @@ def _inject_ohlc(frame: pd.DataFrame, i: int, slot: _Slot, tick: float, decimals
 
 
 def generate(config: SyntheticConfig | None = None) -> SyntheticDataset:
-    """Build the full synthetic raw dataset deterministically from ``config``."""
+    """Детерминированно собрать полный синтетический сырой датасет по ``config``."""
     cfg = SyntheticConfig() if config is None else config
     frames: list[pd.DataFrame] = []
     defects: list[Defect] = []
@@ -478,7 +478,7 @@ def generate(config: SyntheticConfig | None = None) -> SyntheticDataset:
             }
             for start, end, regime in clean.segments
         )
-    # Frames are concatenated in config order; stable sort keeps duplicates adjacent.
+    # Фреймы склеиваются в порядке конфига; стабильная сортировка держит дубликаты рядом.
     frame = (
         pd.concat(frames, ignore_index=True)
         .sort_values(["timestamp", "symbol"], kind="stable")
@@ -494,7 +494,7 @@ def generate(config: SyntheticConfig | None = None) -> SyntheticDataset:
 
 
 def _format_frame(dataset: SyntheticDataset) -> pd.DataFrame:
-    """Fixed-format text version of the raw frame (byte-deterministic CSV)."""
+    """Текстовое представление сырого фрейма с фиксированным форматом (детерминированный CSV)."""
     cfg = dataset.config
     frame = dataset.frame
     decimals_by_symbol = dict(zip(cfg.symbols, cfg.price_decimals, strict=True))
@@ -520,7 +520,7 @@ def _json_text(payload: Mapping[str, object]) -> str:
 
 
 def write_fixtures(dataset: SyntheticDataset, out_dir: Path) -> list[Path]:
-    """Write the raw CSV, the defect catalog and the regime ground truth."""
+    """Записать сырой CSV, каталог дефектов и таблицу истинных режимов."""
     out_dir.mkdir(parents=True, exist_ok=True)
     csv_path = out_dir / SAMPLE_FILE
     defects_path = out_dir / DEFECTS_FILE
@@ -556,7 +556,7 @@ def _iso_utc(ts_ms: int) -> str:
 
 
 def render_defect_table(defects: Sequence[Defect]) -> str:
-    """Markdown table of the defect catalog (no trailing newline)."""
+    """Markdown-таблица каталога дефектов (без завершающего перевода строки)."""
     lines = [
         "| kind | symbol | timestamp_ms | iso_utc | details |",
         "|---|---|---|---|---|",
@@ -570,7 +570,7 @@ def render_defect_table(defects: Sequence[Defect]) -> str:
 
 
 def extract_defect_block(text: str) -> str:
-    """Return the table between the README markers (without markers and edge newlines)."""
+    """Вернуть таблицу между маркерами README (без самих маркеров и крайних переводов строк)."""
     match = _BLOCK_RE.search(text)
     if match is None:
         raise ValueError("defect markers not found")
@@ -578,7 +578,7 @@ def extract_defect_block(text: str) -> str:
 
 
 def replace_defect_block(text: str, table: str) -> str:
-    """Replace only the marker-delimited block of ``text`` with ``table``."""
+    """Заменить в ``text`` только блок между маркерами на ``table``."""
     if _BLOCK_RE.search(text) is None:
         raise ValueError("defect markers not found")
     block = f"{DEFECTS_BEGIN}\n{table}\n{DEFECTS_END}"

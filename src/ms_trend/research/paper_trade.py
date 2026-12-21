@@ -1,8 +1,8 @@
-"""``ms-trend research paper-trade``: replay saved predictions through the paper trading engine.
+"""``ms-trend research paper-trade``: реплей сохранённых предсказаний через движок paper trading.
 
-Reads saved predictions (``runs/.../*_predictions.parquet``) and clean bars; never calls
-``evaluate`` and never writes the test access journal. Re-running one part keeps the other part
-of ``reports/paper-trading.json`` while the rules (everything but ``parts``) are unchanged.
+Читает сохранённые предсказания (``runs/.../*_predictions.parquet``) и чистые бары; никогда не
+вызывает ``evaluate`` и не пишет в журнал доступа к test. Повторный прогон одной части сохраняет
+другую часть ``reports/paper-trading.json``, пока правила (всё кроме ``parts``) не менялись.
 """
 
 from __future__ import annotations
@@ -46,7 +46,7 @@ from ms_trend.transport.live_status import LiveMonitor
 from ms_trend.transport.sources import RecordedSource, recorded_start
 
 REPORT_VERSION: Final = 1
-DEFAULT_LIVE_PAPER_JSON: Final = Path("state/live-paper-trading.json")  # state/ is git-ignored
+DEFAULT_LIVE_PAPER_JSON: Final = Path("state/live-paper-trading.json")  # state/ в .gitignore
 _LOG = logging.getLogger(__name__)
 _EPOCH: Final = pd.Timestamp("1970-01-01", tz="UTC")
 _REQUIRED: Final = ("symbol", "timestamp_ms", "label", "model", "model_raw", "no_rd")
@@ -60,7 +60,7 @@ _SIGNAL_COLUMNS: Final = {
 
 @dataclass(frozen=True)
 class PaperTradeRequest:
-    """Inputs and outputs of one run."""
+    """Входы и выходы одного прогона."""
 
     config: Path
     part: str
@@ -73,7 +73,7 @@ class PaperTradeRequest:
 
 
 def timestamps_to_ms(ts: pd.Series[Any]) -> np.ndarray[Any, np.dtype[np.int64]]:
-    """Epoch milliseconds of a tz-aware datetime column, whatever its unit."""
+    """Миллисекунды с эпохи UTC для tz-aware datetime-столбца независимо от единицы времени."""
     if getattr(ts.dt, "tz", None) is None:
         msg = "clean timestamps must be timezone-aware UTC"
         raise DataValidationError(msg)
@@ -81,7 +81,7 @@ def timestamps_to_ms(ts: pd.Series[Any]) -> np.ndarray[Any, np.dtype[np.int64]]:
 
 
 def bars_frame(frames: dict[str, pd.DataFrame], start_ms: int, end_ms: int) -> pd.DataFrame:
-    """One bar frame sorted by (symbol, ts_ms), restricted to ``[start_ms, end_ms)``."""
+    """Единый фрейм баров, отсортированный по (symbol, ts_ms), в окне ``[start_ms, end_ms)``."""
     parts = []
     for symbol in sorted(frames):
         f = frames[symbol]
@@ -102,7 +102,7 @@ def bars_frame(frames: dict[str, pd.DataFrame], start_ms: int, end_ms: int) -> p
 
 
 def replay(bars: pd.DataFrame, predictions: pd.DataFrame, cfg: PaperTradeConfig) -> dict[str, Any]:
-    """Run every strategy on the bars (pure): the summary dict of ``summarize`` plus counts."""
+    """Прогнать все стратегии по барам (чистая функция): сводка ``summarize`` плюс счётчики."""
     ctx = prepare_bars(bars)
     signals = {
         name: align_signals(bars, predictions, col, missing=NOT_SCORED if name == "no_rd" else None)
@@ -128,8 +128,8 @@ def replay(bars: pd.DataFrame, predictions: pd.DataFrame, cfg: PaperTradeConfig)
 def _rule_based_signal(
     predictions: pd.DataFrame, frames: dict[str, pd.DataFrame], labeler_config: Path
 ) -> np.ndarray[Any, np.dtype[np.int8]]:
-    # private helper of `evaluate`, reused on purpose: the same windows and rows as its baseline
-    from ms_trend.evaluate import _rule_predictions  # noqa: PLC0415  # heavy, only needed here
+    # переиспользуем внутренний хелпер evaluate: те же окна и строки, что у его бейзлайна
+    from ms_trend.evaluate import _rule_predictions  # noqa: PLC0415  # тяжёлый, нужен только здесь
     from ms_trend.models.baselines import RuleBasedDirection  # noqa: PLC0415
 
     labeler = load_config(labeler_config, DirectionStateLabelerConfig)
@@ -146,7 +146,7 @@ def _rule_based_signal(
 
 
 def run_paper_trade(request: PaperTradeRequest) -> dict[str, Any]:
-    """Replay one part, merge it into the report JSON, write md and figures; return the report."""
+    """Прогнать одну часть, слить в JSON-отчёт, записать Markdown и графики; вернуть отчёт."""
     cfg = load_config(request.config, PaperTradeConfig)
     if request.part not in cfg.parts:
         msg = f"unknown part {request.part!r}; configured: {sorted(cfg.parts)}"
@@ -198,7 +198,7 @@ def run_paper_trade(request: PaperTradeRequest) -> dict[str, Any]:
 def _merge(
     out_json: Path, cfg: PaperTradeConfig, name: str, part: dict[str, Any]
 ) -> dict[str, Any]:
-    """Add ``part``; saved parts of other rules (hash without ``parts``) are dropped."""
+    """Добавить ``part``; сохранённые части от других правил (хэш без ``parts``) сбрасываются."""
     sha = config_hash(cfg.model_copy(update={"parts": {}}))
     parts: dict[str, Any] = {}
     if out_json.exists():
@@ -237,12 +237,13 @@ def _write(report: dict[str, Any], request: PaperTradeRequest) -> None:
 def run_recorded_paper_trade(
     recorded: Path, out_json: Path, *, settings: ServiceSettings | None = None
 ) -> dict[str, Any]:
-    """Online paper trading from API recordings; writes and returns the report.
+    """Онлайн paper trading по записям API; сохраняет и возвращает отчёт.
 
-    Replays the recorded bodies through the real pipeline (fresh in-memory state, clock = each
-    poll's ``receive_ts_ms``) and feeds the same ``LiveMonitor`` the live worker uses, so the
-    report equals what ``/live/paper`` showed (up to the boundary effect described in
-    ``transport.sources``). The model artifact and the staleness settings come from ``MS_*``.
+    Проигрывает записанные ответы через реальный пайплайн (чистое in-memory состояние, часы =
+    ``receive_ts_ms`` каждого опроса) и подаёт результат в тот же ``LiveMonitor``, что использует
+    живой воркер, поэтому отчёт совпадает с выдачей ``/live/paper`` (с точностью до краевого
+    эффекта, описанного в ``transport.sources``). Артефакт модели и параметры staleness берутся из
+    ``MS_*``.
     """
     base = ServiceSettings() if settings is None else settings
     if not base.allowed_symbols:
@@ -265,7 +266,7 @@ def run_recorded_paper_trade(
             receive_ts = datetime_to_ms(clock.now())
             try:
                 outcome = pipeline.process(raw)
-            except Exception as exc:  # one bad body must not end the replay
+            except Exception as exc:  # одно битое тело не должно останавливать реплей
                 failures += 1
                 _LOG.warning("paper-trade: pipeline failure (%s)", type(exc).__name__)
                 continue

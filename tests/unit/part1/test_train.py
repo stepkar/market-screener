@@ -1,4 +1,4 @@
-"""``train``: deterministic, test part never read, baselines fitted on train labels only."""
+"""``train``: детерминизм, test не читается, бейзлайны учатся только на метках train."""
 
 from __future__ import annotations
 
@@ -37,7 +37,7 @@ def _boundaries(part1: Part1) -> dict[str, int]:
 def _copy_with(
     part1: Part1, tmp: Path, *, poison_from: int, poison_to: int | None, nan_features: bool = True
 ) -> DataPaths:
-    """Copy labels and features; rows in ``[poison_from, poison_to)`` get flipped labels/NaN."""
+    """Копирует метки и признаки; в ``[poison_from, poison_to)`` портит метки и ставит NaN."""
     labels = tmp / "data/labels/direction_state/1m" / LABEL_VERSION
     features = tmp / "data/features"
     shutil.copytree(part1.work / "data/labels/direction_state/1m" / LABEL_VERSION, labels)
@@ -90,7 +90,7 @@ def test_creation_date_changes_the_version_only(part1: Part1, tmp_path: Path) ->
 
 
 def test_test_part_never_enters_training(part1: Part1, tmp_path: Path) -> None:
-    """NaN features and flipped labels of the test part: same model, same calibration, same cut."""
+    """NaN в признаках и инверсия меток в test не меняют модель, калибровку и пороги."""
     bounds = _boundaries(part1)
     poisoned = _copy_with(
         part1, tmp_path / "copy", poison_from=bounds["test_start"], poison_to=None
@@ -114,7 +114,7 @@ def test_test_part_never_enters_training(part1: Part1, tmp_path: Path) -> None:
 
 
 def test_poisoning_val_does_change_the_model(part1: Part1, tmp_path: Path) -> None:
-    """Control for the test above: flipped val labels do show in the model."""
+    """Контрольный тест к предыдущему: порча меток на val влияет на модель."""
     bounds = _boundaries(part1)
     poisoned = _copy_with(
         part1,

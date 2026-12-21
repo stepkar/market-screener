@@ -1,23 +1,24 @@
-"""Window sources: raw DS envelope lines for the worker (architecture 11.7).
+"""Источники окон: сырые строки DS-конвертов для воркера.
 
-``FixtureSource`` replays a JSONL file and drives a :class:`ReplayClock`: before each line the
-clock is set to ``max(windowEnd) + 60 s`` of that line's items, never backwards (a line whose
-target is earlier than the current clock leaves the clock as it is). A line that is not a
-parsable envelope does not move the clock; it is still yielded, the pipeline answers NO_SIGNAL.
+``FixtureSource`` проигрывает JSONL-файл и управляет :class:`ReplayClock`: перед каждой строкой
+часы переводятся на ``max(windowEnd) + 60 s`` по элементам этой строки, но никогда назад (строка
+с более ранней целевой меткой оставляет часы на месте). Нераспарсившаяся строка не двигает часы,
+но всё равно отдаётся наружу, чтобы пайплайн ответил NO_SIGNAL.
 
-``ApiSource`` is the HTTP client of the customer API: one ``read()`` = one poll, yielding the
-whole response body (one envelope, may span lines) or nothing when the poll failed. Every poll is
-recorded with our receive time (``recorder``). ``RecordedSource`` replays those recordings and
-drives a :class:`ReplayClock` to each ``receive_ts_ms``, so STALE/UNCLOSED decisions replay
-exactly as they were made live.
+``ApiSource`` — HTTP-клиент API заказчика: один вызов ``read()`` равен одному опросу, который
+возвращает тело ответа целиком (один конверт, возможно многострочный) либо ничего при сбое.
+Каждый опрос записывается с нашим временем приёма (``recorder``). ``RecordedSource`` проигрывает
+эти записи и переводит :class:`ReplayClock` на каждый ``receive_ts_ms``, так что решения
+STALE/UNCLOSED воспроизводятся точно как в боевом прогоне.
 
-Retry reuses the publisher primitives (``RetryableError``, ``RetryExhaustedError``,
-``call_with_retry``); their names say "publish" but the semantics are the same. Secrets (token,
-password) never reach logs, ``repr``, exceptions or recordings; the URL carries no credentials.
+Повторы переиспользуют примитивы публикатора (``RetryableError``, ``RetryExhaustedError``,
+``call_with_retry``): в их именах фигурирует «publish», но семантика та же. Секреты (токен,
+пароль) никогда не попадают в логи, ``repr``, исключения или записи; URL не содержит учётных
+данных.
 
-Clocks: a live decision (STALE/UNCLOSED) uses ``SystemClock.now()`` at processing time, a moment
-after the body was read; the replay uses the recorded ``receive_ts_ms``. An item exactly at the
-15 min / 60 s boundary can therefore differ slightly between a live run and its replay.
+Часы: в live-режиме решение STALE/UNCLOSED использует ``SystemClock.now()`` в момент обработки,
+чуть позже чтения тела ответа; при реплее используется записанный ``receive_ts_ms``. Поэтому
+элемент ровно на границе 15 мин / 60 с может чуть отличаться между live-прогоном и реплеем.
 """
 
 from __future__ import annotations
@@ -63,19 +64,19 @@ _EPOCH: Final = ms_to_datetime(0)
 
 
 class WindowSource(Protocol):
-    """Iterable of raw envelope lines (one JSON document per line)."""
+    """Итерируемый источник сырых строк конвертов (один JSON-документ на строку)."""
 
     def read(self) -> Iterator[str]:
-        """Raw lines, in order."""
+        """Сырые строки по порядку."""
         ...
 
     def __iter__(self) -> Iterator[str]:
-        """Same as :meth:`read`."""
+        """То же, что :meth:`read`."""
         ...
 
 
 def line_clock_target(line: str) -> dt.datetime | None:
-    """``max(windowEndTimestamp) + 60 s`` over the items of an envelope line, else ``None``."""
+    """``max(windowEndTimestamp) + 60 s`` по элементам строки конверта, иначе ``None``."""
     try:
         payload: object = json.loads(line)
     except ValueError:
@@ -113,7 +114,7 @@ def _lines(path: Path) -> Iterator[str]:
 
 
 def stream_start(path: Path) -> dt.datetime:
-    """Clock target of the first parsable line (epoch when there is none)."""
+    """Целевое время часов по первой разбираемой строке (эпоха, если таких нет)."""
     for line in _lines(path):
         target = line_clock_target(line)
         if target is not None:
@@ -122,7 +123,7 @@ def stream_start(path: Path) -> dt.datetime:
 
 
 class FixtureSource:
-    """Replay of a JSONL stream; moves ``clock`` forward before each line."""
+    """Реплей JSONL-потока; сдвигает ``clock`` вперёд перед каждой строкой."""
 
     def __init__(self, path: Path, clock: ReplayClock) -> None:
         if not path.is_file():
@@ -132,7 +133,7 @@ class FixtureSource:
         self._clock = clock
 
     def read(self) -> Iterator[str]:
-        """Yield non-blank lines, advancing the clock first."""
+        """Отдавать непустые строки, предварительно переводя часы."""
         for line in _lines(self._path):
             target = line_clock_target(line)
             if target is not None and target > self._clock.now():
@@ -151,7 +152,7 @@ _ENDPOINT_PARAM_READY_ONLY: Final = "readyOnly"
 
 @dataclass(frozen=True, slots=True)
 class ApiSourceConfig:
-    """Settings of one API endpoint. ``params`` are the effective query pairs (non-secret)."""
+    """Настройки одного API-эндпоинта. ``params`` — итоговые query-пары (без секретов)."""
 
     url: str
     auth: Literal["bearer", "header", "basic", "none"] = "bearer"
@@ -174,7 +175,7 @@ class ApiSourceConfig:
 
     @classmethod
     def from_settings(cls, settings: ServiceSettings) -> ApiSourceConfig:
-        """Build from ``MS_SOURCE_*``; missing credentials for the auth mode are a ConfigError."""
+        """Собрать из ``MS_SOURCE_*``; при отсутствии учётных данных для auth — ConfigError."""
         if not settings.source_url:
             msg = "source_url is required for the api source"
             raise ConfigError(msg)
@@ -205,7 +206,7 @@ class ApiSourceConfig:
         )
 
     def headers(self) -> dict[str, str]:
-        """Auth headers (``basic`` goes through :meth:`httpx_auth`)."""
+        """Заголовки авторизации (режим ``basic`` идёт через :meth:`httpx_auth`)."""
         if self.token is None:
             return {}
         if self.auth == "bearer":
@@ -215,7 +216,7 @@ class ApiSourceConfig:
         return {}
 
     def httpx_auth(self) -> httpx.BasicAuth | None:
-        """Basic auth object for the ``basic`` mode."""
+        """Объект Basic Auth для режима ``basic``."""
         if self.auth == "basic" and self.user is not None and self.password is not None:
             return httpx.BasicAuth(self.user, self.password.get_secret_value())
         return None
@@ -232,15 +233,16 @@ class _Reply:
     attempts: int = 1
 
 
-class _PollAborted(Exception):  # noqa: N818 # control flow, never leaves ApiSource
-    """Stop requested while a poll was retrying."""
+class _PollAborted(Exception):  # noqa: N818 # внутренний сигнал остановки, не покидает ApiSource
+    """Запрошена остановка во время повторов опроса."""
 
 
 @dataclass(frozen=True, slots=True)
 class PollStats:
-    """Counters of an :class:`ApiSource` (read-only view for the live status endpoint).
+    """Счётчики :class:`ApiSource` (read-only снимок для эндпоинта live-статуса).
 
-    ``last_poll_ts_ms`` is our clock when the last poll ended; ``auth_failed`` is set by 401/403.
+    ``last_poll_ts_ms`` — наши часы в момент завершения последнего опроса; ``auth_failed``
+    выставляется при 401/403.
     """
 
     polls_ok: int = 0
@@ -252,9 +254,9 @@ class PollStats:
 
 
 class ApiSource:
-    """Polling client: ``read()`` is one GET and yields the body (or nothing on a failed poll)."""
+    """Клиент опроса: ``read()`` делает один GET и отдаёт тело (или ничего при сбое)."""
 
-    def __init__(  # noqa: PLR0913 # explicit wiring, every collaborator injectable
+    def __init__(  # noqa: PLR0913 # явная передача зависимостей для внедрения в тестах
         self,
         config: ApiSourceConfig,
         *,
@@ -288,7 +290,7 @@ class ApiSource:
         return f"ApiSource(auth={self._config.auth}, token={secret})"
 
     def stats(self) -> PollStats:
-        """Snapshot of the poll counters (no secrets)."""
+        """Снимок счётчиков опроса (без секретов)."""
         with self._stats_lock:
             return PollStats(
                 self.polls_ok,
@@ -308,14 +310,15 @@ class ApiSource:
             self.auth_failed = self.auth_failed or auth_failed
 
     def close(self) -> None:
-        """Close the owned HTTP client (an injected client stays open)."""
+        """Закрыть собственный HTTP-клиент (переданный извне остаётся открытым)."""
         if self._owns_client:
             self._client.close()
 
     def read(self) -> Iterator[str]:
-        """One poll: yield the response body, or nothing when the poll failed.
+        """Один опрос: отдать тело ответа либо ничего при сбое.
 
-        Raises :class:`ConfigError` on 401/403 (wrong credentials must stop the worker).
+        При 401/403 выбрасывает :class:`ConfigError` (неверные учётные данные должны остановить
+        воркер).
         """
         body = self._poll()
         if body is not None:
@@ -324,7 +327,7 @@ class ApiSource:
     def __iter__(self) -> Iterator[str]:
         return self.read()
 
-    # --- internals --------------------------------------------------------------------------
+    # --- внутренние методы ------------------------------------------------------------------
 
     def _now_ms(self) -> int:
         return datetime_to_ms(self._clock.now())
@@ -478,7 +481,7 @@ class ApiSource:
 
 
 def _check_shape(text: str) -> None:
-    """Log when the body is not an envelope-like object; the body is still passed on as is."""
+    """Предупредить, если тело не похоже на конверт; само тело при этом передаётся как есть."""
     try:
         payload: object = json.loads(text)
     except ValueError:
@@ -501,7 +504,7 @@ def _check_shape(text: str) -> None:
 
 
 def recorded_start(path: Path) -> dt.datetime:
-    """Receive time of the first recorded poll with a body (epoch when there is none)."""
+    """Время приёма первого записанного опроса с телом ответа (эпоха, если таких нет)."""
     for record in iter_records(path):
         ts = record.get("receive_ts_ms")
         if isinstance(record.get("body"), str) and isinstance(ts, int):
@@ -510,11 +513,11 @@ def recorded_start(path: Path) -> dt.datetime:
 
 
 class RecordedSource:
-    """Replay of recorder files: yields each recorded body, the clock set to its receive time.
+    """Реплей файлов рекордера: отдаёт тела ответов, переводя часы на их время приёма.
 
-    ``path`` is one ``api-*.jsonl.gz`` file or a recorder directory. Polls without a body are
-    skipped, and a truncated trailing gzip member is dropped with a warning (see ``iter_records``).
-    The clock never goes backwards (a wall-clock step in the recording leaves it as is).
+    ``path`` — один файл ``api-*.jsonl.gz`` или каталог рекордера. Опросы без тела пропускаются,
+    а оборванный последний gzip-блок отбрасывается с предупреждением (см. ``iter_records``).
+    Часы никогда не идут назад (скачок системного времени назад в записи оставляет часы на месте).
     """
 
     def __init__(self, path: Path, clock: ReplayClock) -> None:
@@ -525,7 +528,7 @@ class RecordedSource:
         self._clock = clock
 
     def read(self) -> Iterator[str]:
-        """Yield recorded bodies in order, advancing the clock first."""
+        """Отдавать записанные тела ответов по порядку, предварительно переводя часы."""
         try:
             for record in iter_records(self._path):
                 body = record.get("body")

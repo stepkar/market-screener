@@ -1,17 +1,17 @@
-"""Multinomial logistic regression direction model: scaler inside, JSON only.
+"""Мультиномиальная логистическая регрессия для направления: скейлер внутри, только JSON.
 
-* **Scaler.** ``fit`` standardises the features with the mean and the population std of the rows
-  it is given (the train part after the stride; a column with ``std == 0`` gets scale 1). Mean and
-  scale are part of the model, so nothing about val or test reaches them.
-* **Training** is scikit-learn's multinomial ``LogisticRegression`` (``lbfgs``). Rows are weighed
-  by ``balanced_class_weights`` of the labels given. ``eval_set`` is accepted for the ``Model``
-  interface and ignored: there is nothing to stop early.
-* **Prediction** is plain numpy over the stored float64 numbers (scaler, coefficients, softmax),
-  the same code before and after save/load. Each output row depends on its input row only (the
-  sum over features runs in a fixed order), so the result does not depend on the batch size.
-* **Persistence** is canonical JSON (``model.logreg.json``): sorted keys, shortest round-trip
-  float text, so ``to_bytes`` / ``from_bytes`` are exact. ``from_bytes`` is strict: format, keys,
-  shapes, finiteness and classes are checked and anything else is an ``ArtifactError``.
+* **Скейлер.** ``fit`` стандартизует фичи по среднему и генеральному std переданных строк (train
+  после прореживания; столбец с ``std == 0`` получает масштаб 1). Среднее и масштаб хранятся внутри
+  модели, поэтому данные val/test на них не влияют.
+* **Обучение** — мультиномиальная ``LogisticRegression`` из scikit-learn (``lbfgs``). Строки
+  взвешиваются через ``balanced_class_weights`` по переданным меткам. ``eval_set`` принимается для
+  совместимости с интерфейсом ``Model`` и игнорируется: ранней остановки здесь нет.
+* **Инференс** — чистый numpy по сохранённым float64-весам (скейлер, коэффициенты, softmax), один и
+  тот же код до и после сохранения/загрузки. Каждая выходная строка зависит только от своей входной
+  (сумма по фичам идёт в фиксированном порядке), поэтому результат не зависит от размера батча.
+* **Сохранение** — канонический JSON (``model.logreg.json``): сортировка ключей, точная запись
+  float с round-trip, поэтому ``to_bytes`` и ``from_bytes`` точны. ``from_bytes`` строго проверяет
+  формат, ключи, формы, конечность и классы; любое отклонение — ``ArtifactError``.
 """
 
 from __future__ import annotations
@@ -84,7 +84,7 @@ class _Params:
 
 @dataclass(frozen=True, eq=False)
 class _Weights:
-    """The fitted numbers: scaler ``(F,)``, coefficients ``(3, F)``, intercepts ``(3,)``."""
+    """Обученные параметры: скейлер ``(F,)``, коэффициенты ``(3, F)``, свободные члены ``(3,)``."""
 
     mean: npt.NDArray[np.float64]
     scale: npt.NDArray[np.float64]
@@ -129,7 +129,7 @@ def _resolve_params(params: Mapping[str, JsonValue]) -> _Params:
 
 
 def _moments(x: npt.NDArray[np.float32]) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
-    """Column mean and population std in float64 over fixed row chunks; ``std == 0`` -> 1."""
+    """Среднее и генеральное std по столбцам в float64 чанками; при ``std == 0`` масштаб равен 1."""
     n = x.shape[0]
     total = np.zeros(x.shape[1], dtype=np.float64)
     for start in range(0, n, _CHUNK):
@@ -147,7 +147,7 @@ def _moments(x: npt.NDArray[np.float32]) -> tuple[npt.NDArray[np.float64], npt.N
 def _standardise(
     x: npt.NDArray[np.float32], mean: npt.NDArray[np.float64], scale: npt.NDArray[np.float64]
 ) -> npt.NDArray[np.float64]:
-    """``(x - mean) / scale`` in float64; the one expression of fit and predict."""
+    """``(x - mean) / scale`` в float64 — единая формула для обучения и инференса."""
     z = x.astype(np.float64)
     z -= mean
     z /= scale
@@ -155,7 +155,7 @@ def _standardise(
 
 
 def _probabilities(z: npt.NDArray[np.float64], w: _Weights) -> npt.NDArray[np.float64]:
-    """Softmax of ``intercept + z @ coef.T``; the feature sum runs in index order, row-wise."""
+    """Softmax от ``intercept + z @ coef.T``; суммирование по фичам идёт по порядку индексов."""
     logits = np.tile(w.intercept, (z.shape[0], 1))
     for j in range(z.shape[1]):
         logits += z[:, j : j + 1] * w.coef[:, j]
@@ -178,7 +178,7 @@ def _vector(value: object, length: int, name: str) -> list[float]:
 
 
 class LogRegDirection:
-    """Multinomial logistic regression over ``(-1, 0, 1)``; satisfies ``Model``."""
+    """Мультиномиальная логистическая регрессия по ``(-1, 0, 1)``; реализует ``Model``."""
 
     def __init__(self, params: Mapping[str, JsonValue], feature_names: Sequence[str]) -> None:
         self._params = _resolve_params(params)
@@ -190,34 +190,34 @@ class LogRegDirection:
 
     @property
     def task(self) -> Task:
-        """Task this model serves."""
+        """Задача, которую решает модель."""
         return Task.DIRECTION_STATE
 
     @property
     def classes_(self) -> tuple[int, ...]:
-        """Class codes, in the column order of ``predict_proba``."""
+        """Коды классов в порядке столбцов ``predict_proba``."""
         return CLASSES
 
     @property
     def feature_names_(self) -> tuple[str, ...]:
-        """Feature names, in the column order of ``X``."""
+        """Имена фич в порядке столбцов ``X``."""
         return self._names
 
     @property
     def scaler_(self) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
-        """``(mean, scale)`` of the fitted scaler (copies)."""
+        """``(mean, scale)`` обученного скейлера (копии)."""
         weights = self._fitted()
         return weights.mean.copy(), weights.scale.copy()
 
     def fit(
         self,
-        X: npt.NDArray[np.float32],  # noqa: N803  # sklearn convention
+        X: npt.NDArray[np.float32],  # noqa: N803  # соглашение sklearn
         y: npt.NDArray[np.int8],
         *,
         eval_set: tuple[npt.NDArray[np.float32], npt.NDArray[np.int8]] | None = None,
         sample_weight: npt.NDArray[np.float64] | None = None,
     ) -> Self:
-        """Fit the scaler and the regression on ``(X, y)``; ``eval_set`` is ignored."""
+        """Обучить скейлер и регрессию на ``(X, y)``; ``eval_set`` игнорируется."""
         x = check_features(X, len(self._names), name="X", error=DataValidationError)
         labels = check_labels(y, len(x))
         weights = balanced_class_weights(labels)
@@ -252,8 +252,8 @@ class LogRegDirection:
             raise RuntimeError(msg)
         return self._weights
 
-    def predict_proba(self, X: npt.NDArray[np.float32]) -> npt.NDArray[np.float32]:  # noqa: N803  # sklearn convention
-        """Class probabilities ``(n, 3)`` float32; ``X`` must be finite float32 ``(n, F)``."""
+    def predict_proba(self, X: npt.NDArray[np.float32]) -> npt.NDArray[np.float32]:  # noqa: N803  # соглашение sklearn
+        """Вероятности классов ``(n, 3)`` float32; ``X`` — конечный float32 ``(n, F)``."""
         weights = self._fitted()
         x = check_features(X, len(self._names), name="X", error=ValueError)
         proba = np.empty((x.shape[0], _N_CLASSES), dtype=np.float32)
@@ -263,7 +263,7 @@ class LogRegDirection:
         return proba
 
     def to_bytes(self) -> bytes:
-        """Canonical JSON of the model: sorted keys, exact float text, trailing newline."""
+        """Канонический JSON модели: сортировка ключей, точные float, перевод строки в конце."""
         weights = self._fitted()
         document: dict[str, object] = {
             "format": LOGREG_FORMAT,
@@ -280,11 +280,11 @@ class LogRegDirection:
         return f"{text}\n".encode()
 
     def model_sha256(self) -> str:
-        """sha256 of ``to_bytes()``: the model hash."""
+        """SHA-256 от ``to_bytes()``: хеш модели."""
         return hashlib.sha256(self.to_bytes()).hexdigest()
 
     def params_summary(self) -> dict[str, JsonValue]:
-        """JSON-compatible description of the model for the manifest."""
+        """JSON-совместимое описание модели для манифеста."""
         summary: dict[str, JsonValue] = {
             "kind": "logreg",
             "n_features": len(self._names),
@@ -301,17 +301,17 @@ class LogRegDirection:
         return summary
 
     def save(self, path: Path) -> None:
-        """Write ``model.logreg.json`` into the directory ``path`` (created if missing)."""
+        """Записать ``model.logreg.json`` в каталог ``path`` (создаётся при отсутствии)."""
         data = self.to_bytes()
         path.mkdir(parents=True, exist_ok=True)
         (path / LOGREG_MODEL_FILE).write_bytes(data)
 
     @classmethod
     def from_bytes(cls, data: bytes, feature_names: Sequence[str] | None = None) -> Self:
-        """Parse the JSON of ``to_bytes``; ``feature_names`` (if given) must equal the model's."""
+        """Разобрать JSON из ``to_bytes``; ``feature_names`` (если заданы) должны совпасть."""
         try:
             raw: object = json.loads(data.decode("utf-8"))
-        except (ValueError, RecursionError) as exc:  # a deeply nested document is a RecursionError
+        except (ValueError, RecursionError) as exc:  # глубокая вложенность даёт RecursionError
             msg = f"{LOGREG_MODEL_FILE}: invalid JSON: {exc}"
             raise ArtifactError(msg) from exc
         if (
@@ -356,7 +356,7 @@ class LogRegDirection:
 
     @classmethod
     def load(cls, path: Path) -> Self:
-        """Read ``model.logreg.json`` from the directory ``path``."""
+        """Прочитать ``model.logreg.json`` из каталога ``path``."""
         try:
             data = (path / LOGREG_MODEL_FILE).read_bytes()
         except OSError as exc:

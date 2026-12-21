@@ -1,4 +1,4 @@
-"""Pipeline tests: idempotency, restart, model failures, fixtures end-to-end, concurrency."""
+"""Тесты пайплайна: идемпотентность, рестарт, сбои модели, e2e на фикстурах, конкурентность."""
 
 from __future__ import annotations
 
@@ -93,7 +93,7 @@ def env(tmp_path: Path) -> Env:
 
 @pytest.fixture
 def bare(tmp_path: Path) -> Env:
-    """No active model."""
+    """Нет активной модели."""
     root = tmp_path / "artifacts"
     state = StateStore(":memory:")
     clock = FixedClock(ms_to_datetime(NOW_MS))
@@ -112,7 +112,7 @@ def result_of(item: ItemOutcome) -> MsResult:
 
 
 class Spy:
-    """Replaces ``DummyDirectionModel.predict_proba`` and records calls."""
+    """Подменяет ``DummyDirectionModel.predict_proba`` и считает вызовы."""
 
     def __init__(self, monkeypatch: pytest.MonkeyPatch, behaviour: Any = None) -> None:
         self.calls = 0
@@ -130,7 +130,7 @@ class Spy:
         monkeypatch.setattr(DummyDirectionModel, "predict_proba", predict_proba)
 
 
-# --- happy path ---------------------------------------------------------------------------
+# --- штатный сценарий -------------------------------------------------------------------
 
 
 def test_ready_window_ok_and_contract_valid(env: Env) -> None:
@@ -181,7 +181,7 @@ def test_argmax_follows_probabilities_and_ties_pick_lowest_code(
         assert result.prediction.confidence == pytest.approx(max(probs), abs=1e-6)
 
 
-# --- idempotency --------------------------------------------------------------------------
+# --- идемпотентность --------------------------------------------------------------------
 
 
 def test_repeat_returns_stored_result_without_inference(
@@ -233,7 +233,7 @@ def test_other_model_version_is_not_a_duplicate(env: Env) -> None:
     first = only(env.pipeline.process(fixture_bytes("ready")))
     new_version = activate(env.root, day=8, probs=(0.1, 0.1, 0.8))
     assert new_version != env.version
-    assert only(env.pipeline.process(fixture_bytes("ready"))).duplicate is True  # cached model
+    assert only(env.pipeline.process(fixture_bytes("ready"))).duplicate is True  # модель в кеше
     env.pipeline.reload()
     second = only(env.pipeline.process(fixture_bytes("ready")))
     assert second.duplicate is False
@@ -242,7 +242,7 @@ def test_other_model_version_is_not_a_duplicate(env: Env) -> None:
     assert result_of(second).model.version == new_version  # type: ignore[union-attr]
     assert result_of(second).prediction is not None
     assert result_of(second).prediction.label == "BUY_HOLD"  # type: ignore[union-attr]
-    # rolling back to the first version replays the first stored result
+    # откат к первой версии возвращает сохранённый первый результат
     Registry(env.root).rollback(KEY)
     env.pipeline.reload()
     third = only(env.pipeline.process(fixture_bytes("ready")))
@@ -285,7 +285,7 @@ def test_race_loser_returns_winner_result(env: Env) -> None:
     assert result_of(second).model_dump_json() == result_of(first).model_dump_json()
 
 
-# --- rejections ---------------------------------------------------------------------------
+# --- отклонения -------------------------------------------------------------------------
 
 
 def _rows() -> list[tuple[str, int, str, ReasonCode | None]]:
@@ -446,7 +446,7 @@ def test_unreadable_item_gives_no_result(env: Env) -> None:
     assert [i.duplicate for i in outcome.items] == [False, False]
 
 
-# --- model failures -----------------------------------------------------------------------
+# --- сбои модели ------------------------------------------------------------------------
 
 
 def test_no_active_model_is_unavailable(bare: Env) -> None:
@@ -530,12 +530,12 @@ def test_model_error_is_no_signal_and_pipeline_continues(
     assert result.model is not None
     assert result.model.version == env.version
     assert item.duplicate is False
-    # a model error is never stored: the retry is a fresh inference with the same id
+    # ошибка модели не кешируется: повтор даёт свежий инференс с тем же id
     again = only(env.pipeline.process(fixture_bytes("ready")))
     assert again.duplicate is False
     assert result_of(again).status is ResultStatus.OK
     assert again.processing_id == item.processing_id
-    # another window is processed normally afterwards
+    # следующее окно обрабатывается штатно
     nxt = only(env.pipeline.process(fixture_bytes("duplicate_a")))
     assert result_of(nxt).status is ResultStatus.OK
 
@@ -596,7 +596,7 @@ def test_feature_builder_exception_is_model_error(tmp_path: Path) -> None:
     assert result.reason is ReasonCode.MODEL_ERROR
 
 
-# --- logging ------------------------------------------------------------------------------
+# --- логирование ------------------------------------------------------------------------
 
 
 def test_logs_contain_no_window_values(
@@ -614,7 +614,7 @@ def test_logs_contain_no_window_values(
     assert env.pipeline.service_faults == 1
 
 
-# --- storage faults -----------------------------------------------------------------------
+# --- сбои хранилища ---------------------------------------------------------------------
 
 
 def test_closed_state_fails_closed(env: Env, caplog: pytest.LogCaptureFixture) -> None:
@@ -767,7 +767,7 @@ def test_unsorted_classes_ties_go_to_lowest_code(env: Env, monkeypatch: pytest.M
     Spy(monkeypatch, lambda _i, _p: np.array([[0.5, 0.5, 0.0]], dtype=np.float32))
     prediction = result_of(only(env.pipeline.process(fixture_bytes("ready")))).prediction
     assert prediction is not None
-    assert prediction.label == "NEUTRAL"  # codes 1 and 0 tie; 0 is lower
+    assert prediction.label == "NEUTRAL"  # равенство кодов 1 и 0: выбирается меньший (0)
     assert prediction.probabilities == {"SELL_HOLD": 0.0, "NEUTRAL": 0.5, "BUY_HOLD": 0.5}
 
 
@@ -858,7 +858,7 @@ def _store_garbage_replace(env: Env, text: str) -> None:
     key = idempotency_key(
         "BTCUSDT", "1m", raw["windowEndTimestamp"], Task.DIRECTION_STATE, env.version
     )
-    env.state._conn.execute(  # type: ignore[union-attr]  # simulate corruption
+    env.state._conn.execute(  # type: ignore[union-attr]  # имитируем повреждение
         "UPDATE processed SET result_json = ? WHERE idempotency_key = ?", (text, key)
     )
 
@@ -879,7 +879,7 @@ def test_duplicate_without_model_is_unresolved(bare: Env, monkeypatch: pytest.Mo
     validator = bare.pipeline._validator
 
     def fake(_raw: Any) -> EnvelopeVerdict:
-        validator._clock.now()  # the real validator reads the clock first
+        validator._clock.now()  # настоящий валидатор сначала читает часы
         return EnvelopeVerdict(None, (verdict,))
 
     monkeypatch.setattr(validator, "validate_envelope", fake)
@@ -888,7 +888,7 @@ def test_duplicate_without_model_is_unresolved(bare: Env, monkeypatch: pytest.Mo
     assert item.duplicate is True
 
 
-# --- clock / hook faults, robustness ------------------------------------------------------
+# --- сбои часов и хуков, устойчивость ---------------------------------------------------
 
 
 def test_clock_failure_is_logged_and_counted(env: Env, caplog: pytest.LogCaptureFixture) -> None:
@@ -964,7 +964,7 @@ def test_verdicts_without_clock_reading_fail_closed(
     assert env.pipeline.process(b"{}") == PipelineOutcome(ReasonCode.SCHEMA_ERROR, ())
 
 
-# --- tasks --------------------------------------------------------------------------------
+# --- задачи -----------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -995,7 +995,7 @@ def test_multiple_tasks_one_result_each(env: Env) -> None:
     assert rejected.items[0].processing_id != rejected.items[1].processing_id
 
 
-# --- feature builder ----------------------------------------------------------------------
+# --- генератор признаков ----------------------------------------------------------------
 
 
 def test_flatten_features() -> None:

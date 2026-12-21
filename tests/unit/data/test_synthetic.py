@@ -1,4 +1,4 @@
-"""Tests for the deterministic synthetic raw generator."""
+"""Тесты детерминированного генератора синтетических сырых данных."""
 
 from __future__ import annotations
 
@@ -52,7 +52,7 @@ def _items(details: dict[str, int | str]) -> tuple[tuple[str, int | str], ...]:
     return tuple(sorted(details.items()))
 
 
-# ---------------------------------------------------------------- determinism
+# ---------------------------------------------------------------- детерминизм
 
 
 def test_generate_twice_equal() -> None:
@@ -105,7 +105,7 @@ def test_fixtures_not_drifted(tmp_path: Path) -> None:
     assert syn.extract_defect_block(readme) == table, f"README table drifted; {DRIFT_HINT}"
 
 
-# ------------------------------------------------- catalog vs file (independent)
+# ------------------------------------------------- каталог vs файл (независимо)
 
 
 def _load_raw() -> pd.DataFrame:
@@ -119,14 +119,14 @@ def _detect(raw: pd.DataFrame, stale_len: int) -> dict[DefectKind, Detected]:
         sym = str(symbol)
         grp = grp.reset_index(drop=True)  # noqa: PLW2901
 
-        # misaligned timestamps
+        # невыровненные метки времени
         off = grp["timestamp"] % MINUTE
         for ts, offset in zip(grp["timestamp"][off != 0], off[off != 0], strict=True):
             found[DefectKind.MISALIGNED_TIMESTAMP].add(
                 (sym, int(ts), "", (("offset_ms", int(offset)),))
             )
 
-        # duplicates
+        # дубликаты
         for _, rows in grp.groupby("timestamp"):
             if len(rows) < 2:
                 continue
@@ -134,7 +134,7 @@ def _detect(raw: pd.DataFrame, stale_len: int) -> dict[DefectKind, Detected]:
             kind = DefectKind.FULL_DUPLICATE if same else DefectKind.CONFLICTING_DUPLICATE
             found[kind].add((sym, int(rows["timestamp"].iloc[0]), "", ()))
 
-        # gaps on aligned, deduplicated minutes
+        # гэпы на выровненных минутах без дублей
         aligned = np.sort(grp.loc[off == 0, "timestamp"].unique())
         steps = np.diff(aligned)
         for idx in np.flatnonzero(steps > MINUTE):
@@ -147,7 +147,7 @@ def _detect(raw: pd.DataFrame, stale_len: int) -> dict[DefectKind, Detected]:
                 )
             )
 
-        # stale runs
+        # зависшие серии
         vals = grp[value_cols]
         change = (vals != vals.shift(1)).any(axis=1).cumsum()
         for _, run in grp.groupby(change):
@@ -156,7 +156,7 @@ def _detect(raw: pd.DataFrame, stale_len: int) -> dict[DefectKind, Detected]:
                     (sym, int(run["timestamp"].iloc[0]), "", (("length", len(run)),))
                 )
 
-        # OHLC rules
+        # правила OHLC
         body_hi = grp[["open", "close"]].max(axis=1)
         body_lo = grp[["open", "close"]].min(axis=1)
         for i in range(len(grp)):
@@ -173,7 +173,7 @@ def _detect(raw: pd.DataFrame, stale_len: int) -> dict[DefectKind, Detected]:
                     (sym, int(row["timestamp"]), "", (("subtype", subtypes[0]),))
                 )
 
-        # zero volume
+        # нулевой объём
         for ts in grp.loc[grp["volume"] == 0, "timestamp"].to_numpy(dtype=np.int64):
             found[DefectKind.ZERO_VOLUME].add((sym, int(ts), "", ()))
     return found
@@ -246,7 +246,7 @@ def test_defect_ordering_and_row_order() -> None:
     assert order.equals(order.sort_values(["timestamp", "symbol"], kind="stable"))
 
 
-# --------------------------------------------------------------------- schema
+# --------------------------------------------------------------------- схема
 
 
 def test_schema_and_dtypes() -> None:
@@ -261,7 +261,7 @@ def test_schema_and_dtypes() -> None:
     assert frame["signal_barrier"].dtype == np.int64
 
 
-# --------------------------------------------------------- leakiness / causality
+# --------------------------------------------------------- утечки / причинность
 
 
 def _forward_past(close: np.ndarray, horizon: int) -> tuple[np.ndarray, np.ndarray]:
@@ -286,10 +286,10 @@ def test_signal_barrier_is_leaky_by_construction() -> None:
         total += int(usable.sum())
         assert (signal[-cfg.barrier_horizon :] == 0).all()
     assert total > 1000
-    # Forward agreement is ~1.0 by construction (the label is a function of the forward return).
+    # Совпадение с будущим ~1.0 по построению (метка зависит от будущей доходности).
     assert fwd_hits / total >= 0.9
-    # Past agreement is above 0.5 only because regimes persist (drift 0.1 sigma): the past H
-    # return shares the regime of the next H minutes. Measured 0.614; 0.65 leaves a thin margin.
+    # Совпадение с прошлым выше 0.5 лишь из-за инерции режимов (дрейф 0.1 sigma): прошлые H минут
+    # часто в том же режиме, что следующие H. Замер 0.614; порог 0.65 оставляет небольшой запас.
     assert past_hits / total <= 0.65
 
 
@@ -311,7 +311,7 @@ def test_rd_value_is_causal_and_correlated(monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setattr(syn, "_rd_value", spy)
     frame = syn._clean_series(cfg, 0).frame
     close, noise = captured["close"], captured["noise"]
-    # wiring: rd_value in the real series is computed from exactly these closes
+    # проверка связки: rd_value в ряду считается ровно по этим close
     np.testing.assert_array_equal(close, frame["close"].to_numpy())
     sigma, alpha = cfg.sigmas[0], cfg.rd_ema_alpha
     base = real(close, noise, sigma, alpha)
@@ -319,11 +319,11 @@ def test_rd_value_is_causal_and_correlated(monkeypatch: pytest.MonkeyPatch) -> N
 
     cut = 4000
     perturbed = close.copy()
-    perturbed[cut:] *= np.linspace(1.1, 1.5, len(close) - cut)  # factor != 1 at every index
+    perturbed[cut:] *= np.linspace(1.1, 1.5, len(close) - cut)  # множитель != 1 в каждой точке
     changed = real(perturbed, noise, sigma, alpha)
     np.testing.assert_array_equal(base[:cut], changed[:cut])
     assert changed[cut - 1] == base[cut - 1]
-    assert changed[cut] != base[cut]  # a one-step lookahead would break the line above
+    assert changed[cut] != base[cut]  # подглядывание на шаг сломало бы строку выше
     assert not np.array_equal(base[cut:], changed[cut:])
 
     past = np.log(close[10:] / close[:-10])
@@ -331,7 +331,7 @@ def test_rd_value_is_causal_and_correlated(monkeypatch: pytest.MonkeyPatch) -> N
     assert corr > 0.3
 
 
-# -------------------------------------------------------------------- regimes
+# -------------------------------------------------------------------- режимы
 
 
 def test_regimes_have_expected_drift_sign() -> None:
@@ -360,12 +360,12 @@ def test_regimes_csv_matches_segments() -> None:
         assert (grp["start_ts_ms"].iloc[1:].to_numpy() == grp["end_ts_ms"].iloc[:-1] + MINUTE).all()
 
 
-# ------------------------------------------------------------ clean validation
+# ------------------------------------------------------------ проверка чистой серии
 
 
 def test_clean_series_has_no_defects() -> None:
     frame = syn._clean_series(SyntheticConfig(), 2).frame
-    syn._validate_clean(frame)  # does not raise
+    syn._validate_clean(frame)  # не бросает исключение
     assert (frame["volume"] > 0).all()
 
 
@@ -410,7 +410,7 @@ def test_validate_clean_detects_each_problem(
         syn._validate_clean(frame)
 
 
-# -------------------------------------------------------------- config / misc
+# -------------------------------------------------------------- конфиг и прочее
 
 
 @pytest.mark.parametrize(

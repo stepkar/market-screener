@@ -1,8 +1,7 @@
-"""In-process test contour: worker / service app -> HttpPublisher -> mock receiver (no Docker).
+"""In-process тест контура: воркер / сервис -> HttpPublisher -> mock-приёмник (без Docker).
 
-The receiver is ``deployment/mock_receiver/receiver.py`` behind ``httpx.MockTransport``; the
-stream is ``fixtures/streams/contour.jsonl``. The same scenario runs in Docker in
-``test_contour.py`` (marker ``e2e``).
+Приёмник — ``deployment/mock_receiver/receiver.py`` за ``httpx.MockTransport``, входной поток —
+``fixtures/streams/contour.jsonl``. Тот же сценарий в Docker — в ``test_contour.py`` (``e2e``).
 """
 
 from __future__ import annotations
@@ -35,13 +34,13 @@ if TYPE_CHECKING:
     from e2e.conftest import Contour, Prepared, ReceiverLike
     from ms_trend.core.config import ServiceSettings
 
-ENQUEUED = 11  # 12 items - 1 DUPLICATE; two NO_SIGNAL collapse in the outbox (same delivery key)
+ENQUEUED = 11  # 12 элементов - 1 DUPLICATE; два NO_SIGNAL схлопываются в outbox по ключу
 DELIVERED = 9
 
 
 @pytest.fixture
 def via_mock(monkeypatch: pytest.MonkeyPatch) -> Callable[[httpx.MockTransport], None]:
-    """Route every ``httpx.Client`` the publisher builds through ``transport``."""
+    """Направляет каждый ``httpx.Client`` издателя через ``transport``."""
     real = httpx.Client
 
     def install(transport: httpx.MockTransport) -> None:
@@ -58,7 +57,7 @@ def _run_worker(
     contour: type[Contour],
     transport: httpx.MockTransport,
 ) -> WorkerCounters:
-    """Worker with explicit wiring: no real sleeps between retries."""
+    """Воркер с явной сборкой зависимостей: без реальных пауз между ретраями."""
     clock = ReplayClock(stream_start(contour.stream))
     with StateStore(settings.state_db) as store:
         pipeline = build_pipeline(settings, store, clock)
@@ -99,7 +98,7 @@ def test_mifi_signal_contour_delivers_only_ok_once(
     contour: type[Contour],
     via_mock: Callable[[httpx.MockTransport], None],
 ) -> None:
-    """``MS_OUTPUT_FORMAT=mifi-signal.v0``: the receiver gets the 3 OK windows, nothing else."""
+    """``MS_OUTPUT_FORMAT=mifi-signal.v0``: приёмник получает ровно 3 OK-окна и ничего лишнего."""
     receiver = contour.make_receiver()
     seen: list[httpx.Request] = []
 
@@ -121,7 +120,7 @@ def test_mifi_signal_contour_delivers_only_ok_once(
     assert {p["contract_version"] for p in payloads} == {"mifi-signal.v0"}
     assert {p["status"] for p in payloads} == {"OK"}
     ok_golden = [m for m in contour.golden() if m["status"] == "OK"]
-    # the view never changes the idempotency key: it is still the ms-result processing_id
+    # формат не меняет ключ идемпотентности: это по-прежнему processing_id из ms-result
     assert [e["idempotency_key"] for e in report["items"]] == [
         m["processing_id"] for m in ok_golden
     ]
@@ -161,7 +160,7 @@ def test_second_pass_adds_nothing(
     contour: type[Contour],
     via_mock: Callable[[httpx.MockTransport], None],
 ) -> None:
-    """Restart with the same state: nothing new at the receiver, no duplicates."""
+    """Повторный запуск с тем же state: новых сообщений и дубликатов на приёмнике нет."""
     receiver = contour.make_receiver()
     via_mock(contour.transport_for(receiver))
     settings = prepared.settings()
@@ -169,14 +168,14 @@ def test_second_pass_adds_nothing(
     first = receiver.received()
     again = run_source(settings, contour.stream)
     second = receiver.received()
-    assert again.duplicates == 4  # 3 OK windows from the state store + duplicate_b
+    assert again.duplicates == 4  # 3 OK-окна из хранилища состояния + duplicate_b
     assert second["count"] == first["count"] == DELIVERED
     assert second["duplicates"] == 0
     assert second["items"] == first["items"]
 
 
 def test_lost_ack_is_deduplicated_by_receiver(prepared: Prepared, contour: type[Contour]) -> None:
-    """Publish ok but the response is lost (503): retry repeats the key, receiver keeps one."""
+    """Запрос дошёл, но ответ потерян (503): ретрай шлёт тот же ключ, приёмник оставляет один."""
     receiver = contour.make_receiver()
     lost: list[str] = []
 
@@ -193,7 +192,7 @@ def test_lost_ack_is_deduplicated_by_receiver(prepared: Prepared, contour: type[
     )
     report = receiver.received()
     assert counters.pending == 0
-    assert report["duplicates"] == 1  # the repeat was seen and ignored
+    assert report["duplicates"] == 1  # повтор замечен и отброшен
     assert report["count"] == DELIVERED
     contour.assert_matches_golden([e["payload"] for e in report["items"]])
 
@@ -201,7 +200,7 @@ def test_lost_ack_is_deduplicated_by_receiver(prepared: Prepared, contour: type[
 def test_receiver_outage_then_recovery_delivers_everything_once(
     prepared: Prepared, contour: type[Contour]
 ) -> None:
-    """Receiver down during the pass (503): rows stay pending; a later run delivers them once."""
+    """Приёмник недоступен (503): записи ждут в outbox, следующий запуск доставляет их по разу."""
     receiver = contour.make_receiver()
     settings = prepared.settings()
     down = _run_worker(
@@ -219,7 +218,7 @@ def test_receiver_outage_then_recovery_delivers_everything_once(
 
 
 def test_contract_violation_is_not_retried(prepared: Prepared, contour: type[Contour]) -> None:
-    """A receiver that wants a token answers 401: fatal, no in-call retries, nothing stored."""
+    """Приёмник требует токен (401): фатально, без ретраев в вызове, ничего не сохранено."""
     receiver: ReceiverLike = contour.make_receiver(token="secret")  # noqa: S106
     calls: list[str] = []
 
@@ -233,7 +232,7 @@ def test_contract_violation_is_not_retried(prepared: Prepared, contour: type[Con
     report = receiver.received()
     assert report["count"] == 0
     assert report["rejected"] == len(calls)
-    # one call at enqueue + one at the final flush per row; a retry loop would give 3 (max_attempts)
+    # по вызову на постановку и финальный flush на запись; цикл ретраев дал бы 3 (max_attempts)
     assert set(Counter(calls).values()) == {2}
     assert len(set(calls)) == DELIVERED
     assert counters.failed >= DELIVERED

@@ -1,4 +1,4 @@
-"""``ms-trend labels`` commands."""
+"""Команды ``ms-trend labels``."""
 
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ def _load_config(task: str, tf: str, path: Path | None) -> DirectionStateLabeler
 
 
 @labels_app.command("build")
-def labels_build(  # noqa: PLR0913, PLR0917  # one CLI option per parameter
+def labels_build(  # noqa: PLR0913, PLR0917  # по одной CLI-опции на параметр
     task: Annotated[
         Literal["direction_state"], typer.Option(help="Label task.")
     ] = "direction_state",
@@ -58,7 +58,7 @@ def labels_build(  # noqa: PLR0913, PLR0917  # one CLI option per parameter
         Path, typer.Option(help="Label definition JSON.")
     ] = _DEFAULT_DEFINITION,
 ) -> None:
-    """Build direction-state labels from clean-v1 (reads only close, segment_id, stale_run)."""
+    """Построить метки состояния направления из clean-v1 (читает close, segment_id, stale_run)."""
     clean_manifest_path = clean_manifest
     if clean_manifest_path is None and clean_dir == _DEFAULT_CLEAN_DIR:
         if _DEFAULT_CLEAN_MANIFEST.is_file():

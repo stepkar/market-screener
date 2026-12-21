@@ -1,7 +1,7 @@
-"""Statistics of direction-state labels: balance, state durations, switches (Arch. §5.4, §5.5).
+"""Статистика меток состояния направления: баланс классов, длительности серий, переключения.
 
-Every function takes a period mask, so the sensitivity analysis can look at train bars only
-(the mask selects rows by ``event_ts``; the test period is never touched by accident).
+Каждая функция принимает маску периода, чтобы анализ чувствительности смотрел только на
+train-бары (маска фильтрует строки по ``event_ts``; test-период случайно не задевается).
 """
 
 from __future__ import annotations
@@ -22,13 +22,13 @@ if TYPE_CHECKING:
 
 Array = np.ndarray[Any, Any]
 PeriodMask = Callable[[pd.DataFrame], Array]
-"""Maps a label frame (of one symbol) to a boolean array of the rows that belong to the period."""
+"""Функция, возвращающая булеву маску строк фрейма меток одного символа для заданного периода."""
 
 _NDIGITS: Final = 6
 
 
 class RunStats(BaseModel):
-    """Lengths (bars) of maximal series of one class."""
+    """Длины (в барах) максимальных серий одного класса."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -39,7 +39,7 @@ class RunStats(BaseModel):
 
 
 class LabelStats(BaseModel):
-    """Balance, durations and switching of the labels inside a period."""
+    """Баланс классов, длительности и переключения меток внутри периода."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -62,7 +62,7 @@ def _epoch_ms(moment: dt.datetime | int) -> int:
 
 
 def event_period_mask(start: dt.datetime | int, end: dt.datetime | int) -> PeriodMask:
-    """Mask of bars whose ``event_ts`` lies in ``[start, end)`` (datetimes in UTC or epoch ms)."""
+    """Маска баров с ``event_ts`` в ``[start, end)`` (datetime в UTC или epoch ms)."""
     low, high = _epoch_ms(start), _epoch_ms(end)
 
     def mask(frame: pd.DataFrame) -> Array:
@@ -79,7 +79,7 @@ def event_period_mask(start: dt.datetime | int, end: dt.datetime | int) -> Perio
 def _symbol_part(
     frame: pd.DataFrame, mask: PeriodMask | None
 ) -> tuple[int, Array, Array, Array, dict[str, int]]:
-    """Rows in the period, labels / adjacency of its defined bars and undefined tallies."""
+    """Строки периода, метки и смежность определённых баров, а также счётчики пропусков."""
     keep = np.ones(len(frame), dtype=bool) if mask is None else np.asarray(mask(frame), dtype=bool)
     if keep.shape != (len(frame),):
         raise DataValidationError("period mask must give one boolean per label row")
@@ -94,7 +94,7 @@ def _symbol_part(
 
 
 def _series_edges(rows: Array, values: Array, segment: Array) -> tuple[Array, Array]:
-    """Start flags of series and flags of switches between neighbouring defined bars."""
+    """Флаги начала серий и флаги переключений между соседними определёнными барами."""
     adjacent = np.zeros(rows.size, dtype=bool)
     adjacent[1:] = (np.diff(rows) == 1) & (segment[1:] == segment[:-1])
     changed = np.zeros(rows.size, dtype=bool)
@@ -107,10 +107,11 @@ def _series_edges(rows: Array, values: Array, segment: Array) -> tuple[Array, Ar
 def direction_label_stats(
     labels: Mapping[str, pd.DataFrame] | pd.DataFrame, *, mask: PeriodMask | None = None
 ) -> LabelStats:
-    """Balance, series lengths and switches per 1000 defined bars within ``mask``.
+    """Баланс, длины серий и переключения на 1000 определённых баров внутри ``mask``.
 
-    ``labels`` is one label frame or ``{symbol: frame}``. Series never join across symbols,
-    segments or masked-out bars; a series cut by the mask edge counts with its visible length.
+    ``labels`` — один фрейм меток или ``{symbol: frame}``. Серии не склеиваются через
+    границы символов, сегментов или отфильтрованных баров; обрезанная маской серия
+    учитывается со своей видимой длиной.
     """
     frames = [labels] if isinstance(labels, pd.DataFrame) else [labels[s] for s in sorted(labels)]
     total_rows = 0

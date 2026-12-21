@@ -1,4 +1,4 @@
-"""Test access guard and journal (S2.3): needs a frozen split, journals only on success."""
+"""Защита доступа к test и журнал: нужен замороженный сплит, запись только при успехе."""
 
 from __future__ import annotations
 
@@ -90,7 +90,7 @@ def test_failed_evaluation_leaves_the_journal_untouched(frozen: Path, tmp_path: 
     with pytest.raises(BoomError):
         final_evaluation(boom, manifest_path=frozen, log_path=log, model="m1")
     assert not log.exists()
-    # also when an earlier success is already journaled
+    # и когда в журнале уже есть успешная запись
     final_evaluation(lambda _: 1, manifest_path=frozen, log_path=log, model="m1", now=NOW)
     before = log.read_bytes()
     with pytest.raises(BoomError):
@@ -169,6 +169,6 @@ def test_corrupt_journal_is_an_error_not_overwritten(frozen: Path, tmp_path: Pat
     calls: list[SplitManifest] = []
     with pytest.raises(DataValidationError, match="cannot read test access log"):
         final_evaluation(calls.append, manifest_path=frozen, log_path=log, model="m")
-    assert calls == []  # the test period was not evaluated unjournaled
+    assert calls == []  # тестовый период не оценивался без записи в журнал
     assert json.loads(log.read_text(encoding="utf-8"))["log_version"] == 9
     assert read_access_log(tmp_path / "none.json") == []

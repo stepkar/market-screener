@@ -1,41 +1,43 @@
-"""Direction-state baselines (Arch. §8.1): majority, stratified random, rule-based.
+"""Бейзлайны задачи направления: majority, стратифицированный случайный и rule-based.
 
-All three follow the :class:`~ms_trend.core.protocols.Model` protocol, classes ``(-1, 0, 1)``,
-and persist as ``model.baseline.json`` (JSON only, format ``baseline-json``) inside a regular
-artifact written by :func:`make_baseline_artifact`.
+Все три реализуют протокол :class:`~ms_trend.core.protocols.Model`, классы ``(-1, 0, 1)``,
+и сохраняются в ``model.baseline.json`` (только JSON, формат ``baseline-json``) внутри обычного
+артефакта через :func:`make_baseline_artifact`.
 
-* :class:`MajorityBaseline` -- ``fit`` takes the labels it is given; the caller passes TRAIN labels
-  of the universe only (``y[split.parts['train'].mask]``), never val/test. ``predict_proba`` returns
-  the (weighted) train class shares, so argmax is the majority class (ties -> lowest code).
-* :class:`StratifiedRandomBaseline` -- one-hot of a class drawn with the train class shares. The
-  draw is a pure function of ``(seed, row content)`` (blake2b of the row), so it does not depend
-  on batch composition or call history: same input, same seed -> same class, offline and online.
-* :class:`RuleBasedDirection` -- mirror of the label rule on the PAST. Its input is the raw
-  window ``(N, L, 6)`` in ``DS_COLUMNS`` order (the model has nothing else online), not features;
-  ``input_kind == "windows"``. Arrays are converted to float64 (feed float64: float32 closes lose
-  parity with the labeler).
-* :class:`RdMomentumRule` -- not an artifact: a parameter-free reading of ``rd_value`` (labeler
-  ``H`` and ``k``, the model's rd lag) that ``evaluate`` scores next to the baselines.
+* :class:`MajorityBaseline` — ``fit`` принимает переданные метки; вызывающий код подаёт только
+  TRAIN-метки (``y[split.parts['train'].mask]``), никогда val/test. ``predict_proba`` возвращает
+  (взвешенные) доли классов на train, поэтому argmax — мажоритарный класс (при равенстве —
+  меньший код).
+* :class:`StratifiedRandomBaseline` — one-hot класса, сэмплированного по долям классов train.
+  Выбор — чистая функция от ``(seed, содержимое строки)`` (blake2b от строки), поэтому результат
+  не зависит от состава батча и истории вызовов: одинаковый вход и seed дают тот же класс и
+  офлайн, и онлайн.
+* :class:`RuleBasedDirection` — зеркало правила разметки на ПРОШЛОМ. На вход подаётся сырое окно
+  ``(N, L, 6)`` в порядке ``DS_COLUMNS`` (в онлайне у модели нет других данных), а не фичи;
+  ``input_kind == "windows"``. Массивы приводятся к float64 (подавайте float64: float32-цены
+  close теряют совпадение с разметчиком).
+* :class:`RdMomentumRule` — не артефакт, а беспараметрическое правило по ``rd_value`` (``H`` и
+  ``k`` из разметчика, lag из модели), которое ``evaluate`` оценивает рядом с бейзлайнами.
 
-Rule-based definition at window position ``i`` (``close`` only, ``lc = ln close``)::
+Определение rule-based в позиции окна ``i`` (только ``close``, ``lc = ln close``)::
 
     b       = i - H
     p_j     = lc[b + j] - lc[b],  j = 1..H          (p_H = lc[i] - lc[i-H])
-    sigma_i = std_ddof0(lc[x] - lc[x-1], x = i-W+1..i)        # W returns = W+1 closes
+    sigma_i = std_ddof0(lc[x] - lc[x-1], x = i-W+1..i)  # W доходностей = W+1 цен close
     delta_i = max(k * sigma_i * sqrt(H), delta_min_bps / 1e4)
-    raw_i   = BUY / SELL by the same three conditions as the labeler (deadband, share >= rho,
-              drawdown <= alpha * delta)
+    raw_i   = BUY / SELL по тем же трём условиям, что и в разметчике (deadband, доля >= rho,
+              просадка <= alpha * delta)
 
-DEVIATION (documented, forced by the 64-bar window): the labeler's analogue of the path start
-``b`` would use ``sigma_b`` (volatility BEFORE the path); that needs ``H + W + 1 = 71 > 64``
-closes. Here ``sigma_i`` (volatility ending at the evaluated bar, which includes the path) is used.
+ОТКЛОНЕНИЕ (вынужденное, из-за окна в 64 бара): аналог начала пути ``b`` в разметчике использовал
+бы ``sigma_b`` (волатильность ДО пути), но для этого нужно ``H + W + 1 = 71 > 64`` цен close.
+Здесь используется ``sigma_i`` — волатильность по окну до оцениваемого бара, включающая сам путь.
 
-Causal duration filter: the output at the last bar ``t`` is BUY/SELL only if ``raw`` is the same
-non-neutral class at the last ``m`` positions ``t-m+1..t``; otherwise NEUTRAL. Each of these
-positions needs its own sigma, so ``(W + 1) + (m - 1) <= L`` i.e. ``m <= L - W`` (``m <= 4`` for
-``W = 60, L = 64``); the oldest path start ``t-m+1-H`` must also be inside the window. A
-violation is a ``ConfigError``. Only bars of the window are read; ``signal_barrier``, ``rating``,
-``rd_value``, ``volume`` and future bars cannot influence the output.
+Каузальный фильтр длительности: на последнем баре ``t`` выдаётся BUY/SELL только если ``raw``
+одинаков и ненейтрален на всех последних ``m`` позициях ``t-m+1..t``; иначе NEUTRAL. Каждой из этих
+позиций нужна своя sigma, поэтому ``(W + 1) + (m - 1) <= L``, т. е. ``m <= L - W`` (``m <= 4`` при
+``W = 60, L = 64``); старт самого раннего пути ``t-m+1-H`` тоже обязан лежать внутри окна.
+Нарушение — ``ConfigError``. Читаются только бары окна; ``signal_barrier``, ``rating``,
+``rd_value``, ``volume`` и будущие бары на выход не влияют.
 """
 
 from __future__ import annotations
@@ -96,7 +98,7 @@ _U64: Final = float(1 << 64)
 _PostFloat = np.float32
 
 
-def _as_matrix(X: npt.NDArray[Any]) -> npt.NDArray[Any]:  # noqa: N803  # sklearn convention
+def _as_matrix(X: npt.NDArray[Any]) -> npt.NDArray[Any]:  # noqa: N803  # соглашение sklearn
     arr = np.asarray(X)
     if arr.ndim < 1:
         msg = "X must have at least one dimension"
@@ -146,36 +148,36 @@ def _check_shares(value: object, where: str) -> tuple[float, float, float]:
 
 
 class _BaselineBase:
-    """Shared protocol surface and JSON persistence."""
+    """Общий интерфейс протокола модели и сохранение в JSON."""
 
     kind: ClassVar[Kind]
 
     @property
     def task(self) -> Task:
-        """Task this model serves."""
+        """Задача, которую решает модель."""
         return Task.DIRECTION_STATE
 
     @property
     def classes_(self) -> tuple[int, ...]:
-        """Class codes, in the column order of ``predict_proba``."""
+        """Коды классов в порядке столбцов ``predict_proba``."""
         return CLASS_CODES
 
     def _params(self) -> dict[str, Any]:
         raise NotImplementedError
 
     def to_bytes(self) -> bytes:
-        """Canonical JSON encoding of the model."""
+        """Каноническая JSON-сериализация модели."""
         doc = {"format": BASELINE_FORMAT, "kind": self.kind, "params": self._params()}
         return f"{json.dumps(doc, sort_keys=True, indent=2)}\n".encode()
 
     def save(self, path: Path) -> None:
-        """Write ``model.baseline.json`` into the directory ``path`` (created if missing)."""
+        """Записать ``model.baseline.json`` в каталог ``path`` (создаётся при отсутствии)."""
         path.mkdir(parents=True, exist_ok=True)
         (path / BASELINE_MODEL_FILE).write_bytes(self.to_bytes())
 
     @classmethod
     def load(cls, path: Path) -> Self:
-        """Read ``model.baseline.json`` from the directory ``path``; JSON only."""
+        """Прочитать ``model.baseline.json`` из каталога ``path``; только JSON."""
         try:
             data = (path / BASELINE_MODEL_FILE).read_bytes()
         except OSError as exc:
@@ -189,12 +191,12 @@ class _BaselineBase:
 
     @classmethod
     def from_params(cls, params: Mapping[str, Any]) -> Self:
-        """Restore from the ``params`` object of the JSON document."""
+        """Восстановить модель из объекта ``params`` JSON-документа."""
         raise NotImplementedError
 
 
 class MajorityBaseline(_BaselineBase):
-    """No-skill model: train class shares; argmax = most frequent train class."""
+    """Тривиальная модель: доли классов train; argmax — самый частый класс на train."""
 
     kind: ClassVar[Kind] = "majority"
     input_kind: ClassVar[str] = "any"
@@ -204,12 +206,12 @@ class MajorityBaseline(_BaselineBase):
 
     @property
     def shares(self) -> tuple[float, float, float] | None:
-        """Class shares in ``classes_`` order; ``None`` until fitted."""
+        """Доли классов в порядке ``classes_``; ``None`` до обучения."""
         return self._shares
 
     @property
     def majority_class(self) -> int:
-        """Most frequent class (ties -> lowest code)."""
+        """Самый частый класс (при равенстве — меньший код)."""
         return CLASS_CODES[int(np.argmax(self._fitted()))]
 
     def _fitted(self) -> tuple[float, float, float]:
@@ -220,18 +222,18 @@ class MajorityBaseline(_BaselineBase):
 
     def fit(
         self,
-        X: npt.NDArray[np.float32],  # noqa: N803  # sklearn convention
+        X: npt.NDArray[np.float32],  # noqa: N803  # соглашение sklearn
         y: npt.NDArray[np.int8],
         *,
         eval_set: tuple[npt.NDArray[np.float32], npt.NDArray[np.int8]] | None = None,
         sample_weight: npt.NDArray[np.float64] | None = None,
     ) -> Self:
-        """Take class shares of ``y`` (pass TRAIN labels only); ``eval_set`` is ignored."""
+        """Вычислить доли классов по ``y`` (только TRAIN-метки); ``eval_set`` игнорируется."""
         self._shares = _shares(y, sample_weight)
         return self
 
-    def predict_proba(self, X: npt.NDArray[np.float32]) -> npt.NDArray[np.float32]:  # noqa: N803  # sklearn convention
-        """Constant rows ``(len(X), 3)`` with the train shares."""
+    def predict_proba(self, X: npt.NDArray[np.float32]) -> npt.NDArray[np.float32]:  # noqa: N803  # соглашение sklearn
+        """Константные строки ``(len(X), 3)`` с долями классов из train."""
         shares = self._fitted()
         n = len(_as_matrix(X))
         return np.tile(np.asarray(shares, dtype=_PostFloat), (n, 1))
@@ -241,13 +243,13 @@ class MajorityBaseline(_BaselineBase):
 
     @classmethod
     def from_params(cls, params: Mapping[str, Any]) -> Self:
-        """Restore from JSON params."""
+        """Восстановить из JSON-параметров."""
         raw = params.get("shares")
         return cls(None if raw is None else _check_shares(raw, "majority"))
 
 
 class StratifiedRandomBaseline(_BaselineBase):
-    """No-skill model: one-hot of a class drawn with train shares, deterministic per row."""
+    """Тривиальная модель: one-hot класса по долям train, детерминированно для каждой строки."""
 
     kind: ClassVar[Kind] = "stratified"
     input_kind: ClassVar[str] = "any"
@@ -261,28 +263,28 @@ class StratifiedRandomBaseline(_BaselineBase):
 
     @property
     def seed(self) -> int:
-        """Draw seed."""
+        """Seed генератора выбора."""
         return self._seed
 
     @property
     def shares(self) -> tuple[float, float, float] | None:
-        """Class shares in ``classes_`` order; ``None`` until fitted."""
+        """Доли классов в порядке ``classes_``; ``None`` до обучения."""
         return self._shares
 
     def fit(
         self,
-        X: npt.NDArray[np.float32],  # noqa: N803  # sklearn convention
+        X: npt.NDArray[np.float32],  # noqa: N803  # соглашение sklearn
         y: npt.NDArray[np.int8],
         *,
         eval_set: tuple[npt.NDArray[np.float32], npt.NDArray[np.int8]] | None = None,
         sample_weight: npt.NDArray[np.float64] | None = None,
     ) -> Self:
-        """Take class shares of ``y`` (pass TRAIN labels only); ``eval_set`` is ignored."""
+        """Вычислить доли классов по ``y`` (только TRAIN-метки); ``eval_set`` игнорируется."""
         self._shares = _shares(y, sample_weight)
         return self
 
-    def predict_proba(self, X: npt.NDArray[np.float32]) -> npt.NDArray[np.float32]:  # noqa: N803  # sklearn convention
-        """One-hot ``(len(X), 3)``; the class of a row is a pure function of seed and row."""
+    def predict_proba(self, X: npt.NDArray[np.float32]) -> npt.NDArray[np.float32]:  # noqa: N803  # соглашение sklearn
+        """One-hot ``(len(X), 3)``; класс строки — чистая функция от seed и содержимого строки."""
         if self._shares is None:
             msg = "StratifiedRandomBaseline is not fitted"
             raise ValueError(msg)
@@ -304,7 +306,7 @@ class StratifiedRandomBaseline(_BaselineBase):
 
     @classmethod
     def from_params(cls, params: Mapping[str, Any]) -> Self:
-        """Restore from JSON params."""
+        """Восстановить из JSON-параметров."""
         raw = params.get("shares")
         seed = params.get("seed")
         if isinstance(seed, bool) or not isinstance(seed, int):
@@ -317,12 +319,12 @@ class StratifiedRandomBaseline(_BaselineBase):
 
 
 class RuleBasedDirection(_BaselineBase):
-    """Causal mirror of the direction labeler on the last ``H`` bars of a ``(L, 6)`` window."""
+    """Каузальное зеркало разметчика направления на последних ``H`` барах окна ``(L, 6)``."""
 
     kind: ClassVar[Kind] = "rule_based"
     input_kind: ClassVar[str] = "windows"
 
-    def __init__(  # noqa: PLR0913  # mirrors the labeler config
+    def __init__(  # noqa: PLR0913  # повторяет конфиг разметчика
         self,
         *,
         horizon: int = 10,
@@ -370,7 +372,7 @@ class RuleBasedDirection(_BaselineBase):
     def from_labeler_config(
         cls, cfg: DirectionStateLabelerConfig, *, window_length: int = LOOKBACK_STEPS
     ) -> Self:
-        """Same deadband / robustness / duration parameters as the labels."""
+        """Те же параметры deadband, устойчивости и длительности, что и в разметчике."""
         return cls(
             horizon=cfg.horizon,
             vol_window=cfg.vol_window,
@@ -384,17 +386,17 @@ class RuleBasedDirection(_BaselineBase):
 
     def fit(
         self,
-        X: npt.NDArray[np.float32],  # noqa: N803  # sklearn convention
+        X: npt.NDArray[np.float32],  # noqa: N803  # соглашение sklearn
         y: npt.NDArray[np.int8],
         *,
         eval_set: tuple[npt.NDArray[np.float32], npt.NDArray[np.int8]] | None = None,
         sample_weight: npt.NDArray[np.float64] | None = None,
     ) -> Self:
-        """No-op (parameters come from the labeler config); returns self."""
+        """Заглушка (параметры задаются конфигом разметчика); возвращает ``self``."""
         return self
 
     def _raw_states(self, lc: npt.NDArray[np.float64]) -> npt.NDArray[np.int8]:
-        """Raw state at the last ``m`` positions of every window: ``(n, m)`` of -1/0/1."""
+        """Сырое состояние на последних ``m`` позициях каждого окна: ``(n, m)`` из -1/0/1."""
         length = self.window_length
         m, h, w = self.min_duration, self.horizon, self.vol_window
         pos = np.arange(length - m, length)
@@ -412,8 +414,8 @@ class RuleBasedDirection(_BaselineBase):
         )
         return np.asarray(buy.astype(np.int8) - sell.astype(np.int8), dtype=np.int8)
 
-    def predict_class(self, X: npt.NDArray[Any]) -> npt.NDArray[np.int8]:  # noqa: N803  # sklearn convention
-        """Hard classes ``(n,)`` of windows ``(n, L, 6)`` (DS_COLUMNS order)."""
+    def predict_class(self, X: npt.NDArray[Any]) -> npt.NDArray[np.int8]:  # noqa: N803  # соглашение sklearn
+        """Жёсткие классы ``(n,)`` для окон ``(n, L, 6)`` в порядке ``DS_COLUMNS``."""
         arr = np.asarray(X)
         if arr.ndim != 3 or arr.shape[1:] != (self.window_length, _N_COLUMNS):  # noqa: PLR2004
             msg = f"X must have shape (n, {self.window_length}, {_N_COLUMNS}), got {arr.shape}"
@@ -431,8 +433,8 @@ class RuleBasedDirection(_BaselineBase):
             out[begin : begin + _CHUNK_ROWS] = np.where(stable, last, 0)
         return out
 
-    def predict_proba(self, X: npt.NDArray[np.floating[Any]]) -> npt.NDArray[np.float32]:  # noqa: N803  # sklearn convention
-        """One-hot ``(n, 3)``; ``X`` is a window batch ``(n, L, 6)``, see the module docstring."""
+    def predict_proba(self, X: npt.NDArray[np.floating[Any]]) -> npt.NDArray[np.float32]:  # noqa: N803  # соглашение sklearn
+        """One-hot ``(n, 3)``; ``X`` — батч окон ``(n, L, 6)``, см. докстринг модуля."""
         classes = self.predict_class(X)
         out = np.zeros((len(classes), len(CLASS_CODES)), dtype=_PostFloat)
         out[np.arange(len(classes)), classes.astype(np.int64) + 1] = 1.0
@@ -452,7 +454,7 @@ class RuleBasedDirection(_BaselineBase):
 
     @classmethod
     def from_params(cls, params: Mapping[str, Any]) -> Self:
-        """Restore from JSON params; invalid values raise ``ArtifactError``."""
+        """Восстановить из JSON-параметров; некорректные значения дают ``ArtifactError``."""
         try:
             return cls(**dict(params))
         except (TypeError, ConfigError) as exc:
@@ -461,19 +463,19 @@ class RuleBasedDirection(_BaselineBase):
 
 
 class RdMomentumRule:
-    """Reference rule on ``rd_value``: no fitted state, no artifact; scored by ``evaluate``.
+    """Эталонное правило по ``rd_value``: без обучения и артефакта; оценивается в ``evaluate``.
 
-    With ``e = L - 1 - lag`` (the newest rd row the model may read)::
+    При ``e = L - 1 - lag`` (последняя строка ``rd_value``, доступная модели)::
 
         move    = rd[e] - rd[e - H]
-        sigma   = std_ddof0(rd[x] - rd[x-1], x = 1..e, steps across 00:00 UTC left out)
-        BUY  if move >=  k * sigma * sqrt(H),   SELL if move <= -k * sigma * sqrt(H)
+        sigma   = std_ddof0(rd[x] - rd[x-1], x = 1..e, шаги через 00:00 UTC исключены)
+        BUY,  если move >=  k * sigma * sqrt(H);   SELL, если move <= -k * sigma * sqrt(H)
 
-    and NEUTRAL when ``sigma == 0`` or a UTC midnight (the rd reset) lies in ``(e - H, e]``. ``H``
-    and ``k`` are the labeler's; the deadband is in units of rd's own steps, because the scale of
-    rd differs between instruments. The rule shows what a transparent reading of rd gets, so the
-    model is not only compared with price rules. Rows of the window are minutes ending at
-    ``end_ts``; nothing after row ``e`` is read.
+    и NEUTRAL при ``sigma == 0`` либо если полночь UTC (сброс ``rd_value``) попадает в
+    ``(e - H, e]``. ``H`` и ``k`` берутся из разметчика; deadband задаётся в единицах шагов
+    ``rd_value``, так как масштаб ``rd_value`` различается между инструментами. Правило показывает,
+    чего достигает прозрачное чтение ``rd_value``, чтобы модель сравнивалась не только с ценовыми
+    правилами. Строки окна — минуты, заканчивающиеся на ``end_ts``; строки после ``e`` не читаются.
     """
 
     def __init__(
@@ -496,10 +498,10 @@ class RdMomentumRule:
 
     def predict_class(
         self,
-        X: npt.NDArray[Any],  # noqa: N803  # sklearn convention
+        X: npt.NDArray[Any],  # noqa: N803  # соглашение sklearn
         end_ts_ms: npt.NDArray[np.int64],
     ) -> npt.NDArray[np.int8]:
-        """Hard classes ``(n,)`` of windows ``(n, L, 6)`` ending at ``end_ts_ms``."""
+        """Жёсткие классы ``(n,)`` для окон ``(n, L, 6)``, заканчивающихся в ``end_ts_ms``."""
         arr = np.asarray(X, dtype=np.float64)
         ends = np.asarray(end_ts_ms, dtype=np.int64)
         if arr.ndim != 3 or arr.shape[1:] != (self.window_length, _N_COLUMNS):  # noqa: PLR2004
@@ -529,7 +531,7 @@ class RdMomentumRule:
 
 
 def load_baseline(data: bytes) -> MajorityBaseline | StratifiedRandomBaseline | RuleBasedDirection:
-    """Parse ``model.baseline.json``; JSON only, any irregularity is an ``ArtifactError``."""
+    """Разобрать ``model.baseline.json``; только JSON, любое отклонение — ``ArtifactError``."""
     try:
         raw: object = json.loads(data.decode("utf-8"))
     except ValueError as exc:
@@ -564,7 +566,7 @@ def _json_bytes(obj: object) -> bytes:
     return f"{json.dumps(obj, sort_keys=True, indent=2, ensure_ascii=False)}\n".encode()
 
 
-def make_baseline_artifact(  # noqa: PLR0913  # explicit lineage inputs
+def make_baseline_artifact(  # noqa: PLR0913  # явные входы метаданных
     artifacts_dir: Path,
     model: MajorityBaseline | StratifiedRandomBaseline | RuleBasedDirection,
     *,
@@ -573,11 +575,11 @@ def make_baseline_artifact(  # noqa: PLR0913  # explicit lineage inputs
     label_definition: Mapping[str, object] | None = None,
     metrics: Mapping[str, object] | None = None,
 ) -> Path:
-    """Write a ``direction_state/1m`` artifact holding ``model``; return its directory.
+    """Записать артефакт ``direction_state/1m`` с моделью ``model`` и вернуть его каталог.
 
-    Same inputs and ``created_at`` produce byte-identical files and the same version. The default
-    feature schema is a placeholder: majority/stratified read no features, rule-based reads raw
-    ``(64, 6)`` windows (``input: raw_windows``).
+    Одинаковые входы и ``created_at`` дают побайтово идентичные файлы и ту же версию. Схема фич
+    по умолчанию — заглушка: majority/stratified фич не читают, rule-based читает сырые окна
+    ``(64, 6)`` (``input: raw_windows``).
     """
     if isinstance(model, MajorityBaseline | StratifiedRandomBaseline) and model.shares is None:
         msg = "model must be fitted before it is written to an artifact"
@@ -622,7 +624,7 @@ def make_baseline_artifact(  # noqa: PLR0913  # explicit lineage inputs
         "label_definition": {"version": str(definition.get("version", "baseline-0"))},
         "classes": {str(int(c)): c.name for c in sorted(DirectionState)},
         "output_mapping": {name: name for name in names},
-        "params": model._params(),  # same module
+        "params": model._params(),  # тот же модуль
         "calibration": calibration,
         "postprocess": postprocess,
         "metrics_summary": {},

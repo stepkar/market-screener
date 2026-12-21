@@ -1,4 +1,4 @@
-"""train_direction: determinism, no test access, stride and weights, and the artifact export."""
+"""train_direction: детерминизм, изоляция test, шаг и веса классов, экспорт артефакта."""
 
 from __future__ import annotations
 
@@ -92,7 +92,7 @@ def trained(
 def retrained(
     direction_matrix: DirectionMatrix, direction_split: SplitResult
 ) -> dict[str, TrainResult]:
-    """A second, independent training of every model (fresh model objects)."""
+    """Повторное независимое обучение каждой модели (свежие экземпляры)."""
     return {kind: train_direction(direction_matrix, direction_split, SPECS[kind]) for kind in KINDS}
 
 
@@ -105,17 +105,17 @@ def reference(
     direction_split: SplitResult,
     trained: dict[str, TrainResult],
 ) -> Reference:
-    """The chain of the fixture minutes and what was trained on it."""
+    """Цепочка по фикстурным минуткам и обученные на ней модели."""
     return direction_matrix, direction_split, trained
 
 
 def _poisoned_csv(target: Path, mode: str) -> Path:
-    """The sample minutes with the raw ``signal_barrier`` column poisoned (or dropped)."""
+    """Фикстурные минутки с испорченной (или удалённой) колонкой ``signal_barrier``."""
     with SAMPLE.open(encoding="utf-8", newline="") as handle:
         rows = list(csv.reader(handle))
     header, body = rows[0], rows[1:]
     column = header.index("signal_barrier")
-    rng = random.Random(11)  # noqa: S311  # a reproducible poison, not cryptography
+    rng = random.Random(11)  # noqa: S311  # воспроизводимая порча, не криптография
     values = [r[column] for r in body]
     if mode == "shuffle":
         rng.shuffle(values)
@@ -135,11 +135,11 @@ def _poisoned_csv(target: Path, mode: str) -> Path:
 
 
 def _poison(matrix: DirectionMatrix, mask: Array, *, keys: bool) -> DirectionMatrix:
-    """``matrix`` with every label of the ``mask`` rows changed and every feature garbage.
+    """Копия ``matrix`` с изменёнными метками и мусорными фичами в строках ``mask``.
 
-    ``keys=True`` also puts garbage into their ``timestamp``, ``label_available_ts`` and
-    ``symbol``. That is for rows outside train and val: the masks stay as they are, so the values
-    matter only to code that would read those rows (a statistic over every timestamp, say).
+    При ``keys=True`` мусор пишется также в ``timestamp``, ``label_available_ts`` и
+    ``symbol``. Это для строк вне train и val: маски остаются прежними, так что значения
+    повлияют лишь на код, который реально читает эти строки (например, общую статистику).
     """
     rng = np.random.default_rng(99)
     rows = np.flatnonzero(mask)
@@ -183,12 +183,12 @@ def _assert_same(first: TrainResult, second: TrainResult) -> None:
 
 
 def _grid(matrix: DirectionMatrix, split: SplitResult, stride: int) -> Array:
-    """The train rows on the minute grid ``minute % stride == 0``, worked out by hand."""
+    """Строки train на минутной сетке ``minute % stride == 0``, посчитанные вручную."""
     on_grid = (matrix.timestamps // MINUTE_MS) % stride == 0
     return np.asarray(split.parts["train"].mask & on_grid)
 
 
-# ------------------------------------------------------------------ determinism
+# ------------------------------------------------------------------ детерминизм
 
 
 @pytest.mark.parametrize("kind", KINDS)
@@ -238,11 +238,11 @@ def test_with_row_and_column_sampling_the_seed_decides_the_trees(
         return train_direction(direction_matrix, direction_split, spec)
 
     first, again, other = train(42), train(42), train(43)
-    assert first.model_sha256 == again.model_sha256  # the same seed: the same hash
+    assert first.model_sha256 == again.model_sha256  # тот же seed — тот же хеш
     assert first.metrics["trees_sha256"] == again.metrics["trees_sha256"]
     assert (
         first.metrics["trees_sha256"] != other.metrics["trees_sha256"]
-    )  # another seed: other trees
+    )  # другой seed — другие деревья
     assert first.model_sha256 != other.model_sha256
 
 
@@ -251,7 +251,7 @@ Lineage = tuple[dict[str, Any], dict[str, Any]]
 
 @pytest.fixture(scope="module")
 def lineage(feature_schema: dict[str, Any], label_definition: dict[str, Any]) -> Lineage:
-    """The feature schema and the label definition an artifact is written with."""
+    """Схема фичей и определение меток, с которыми записывается артефакт."""
     return feature_schema, label_definition
 
 
@@ -284,10 +284,10 @@ def test_artifacts_of_independent_trainings_with_one_created_at_are_byte_identic
         assert file.read_bytes() == (second / file.name).read_bytes(), file.name
     day_later = STAMP + dt.timedelta(days=1)
     other = _write(trained[kind], tmp_path / "c", lineage, created_at=day_later)
-    assert other.name != first.name  # the creation date is part of the version
+    assert other.name != first.name  # дата создания входит в версию
 
 
-# ------------------------------------------------------------------ no test access
+# ------------------------------------------------------------------ без доступа к test
 
 
 @pytest.mark.parametrize("kind", KINDS)
@@ -302,7 +302,7 @@ def test_rows_outside_train_and_val_change_nothing(
     parts = direction_split.parts
     mask = parts["test"].mask if which == "test" else ~(parts["train"].mask | parts["val"].mask)
     assert mask.sum() > 1000
-    poisoned = _poison(direction_matrix, mask, keys=True)  # labels, features AND keys
+    poisoned = _poison(direction_matrix, mask, keys=True)  # метки, фичи И ключи
     _assert_same(train_direction(poisoned, direction_split, SPECS[kind]), trained[kind])
 
 
@@ -315,15 +315,15 @@ def test_poisoned_val_rows_do_change_the_metrics_and_the_lgbm_model(
 ) -> None:
     poisoned = _poison(direction_matrix, direction_split.parts["val"].mask, keys=False)
     other = train_direction(poisoned, direction_split, SPECS[kind])
-    assert other.metrics["val"] != trained[kind].metrics["val"]  # the poison shows
-    if kind == "lightgbm":  # val decides how many trees are kept
+    assert other.metrics["val"] != trained[kind].metrics["val"]  # порча заметна
+    if kind == "lightgbm":  # val определяет число деревьев
         assert other.model_sha256 != trained[kind].model_sha256
-    else:  # val only scores a logistic regression
+    else:  # для логрегрессии val только считает метрики
         assert other.model_sha256 == trained[kind].model_sha256
 
 
 class _NoTest(Mapping[str, Any]):
-    """Split parts that fail the moment anything touches the ``test`` entry."""
+    """Части сплита, падающие при любой попытке прочитать ``test``."""
 
     def __init__(self, parts: Mapping[str, Any]) -> None:
         self._parts = dict(parts)
@@ -360,22 +360,22 @@ def test_a_matrix_whose_rows_are_in_another_order_is_a_leak_not_a_silent_mix(
     kind: str, direction_matrix: DirectionMatrix, direction_split: SplitResult
 ) -> None:
     order = np.random.default_rng(5).permutation(len(direction_matrix))
-    shuffled = direction_matrix.take(order)  # the same rows, the same length, another order
+    shuffled = direction_matrix.take(order)  # те же строки и длина, но другой порядок
     assert len(shuffled) == len(direction_matrix)
     with pytest.raises(LeakageError, match="outside the calendar of the split"):
         train_direction(shuffled, direction_split, SPECS[kind])
     poisoned = _poison(direction_matrix, direction_split.parts["val"].mask, keys=True)
     with pytest.raises(LeakageError, match="outside the calendar of the split"):
-        train_direction(poisoned, direction_split, SPECS[kind])  # val keys are read, test keys not
+        train_direction(poisoned, direction_split, SPECS[kind])  # ключи val читаются, test — нет
 
 
 MIN = 60_000
 TRAIN_END, VAL_END, EMBARGO, MARGIN = 1_000 * MIN, 2_000 * MIN, 64 * MIN, 2 * MIN
-TRAIN_OK = (900 * MIN, 990 * MIN)  # (timestamp, label_available_ts) of a row that fits train
+TRAIN_OK = (900 * MIN, 990 * MIN)  # (timestamp, label_available_ts) валидной строки train
 VAL_OK = (1500 * MIN, 1600 * MIN)
 INT64_MAX = 2**63 - 1
 CALENDAR = {
-    # name: (train row, val row, rows that break the calendar as (train, val); None: all fit)
+    # имя: (строка train, строка val, нарушившие календарь (train, val); None — всё валидно)
     "train_label_known_at_the_limit": ((999 * MIN, 998 * MIN), VAL_OK, None),
     "train_starts_at_its_end": ((1000 * MIN, 900 * MIN), VAL_OK, (1, 0)),
     "train_label_known_a_minute_late": ((900 * MIN, 999 * MIN), VAL_OK, (1, 0)),
@@ -392,7 +392,7 @@ CALENDAR = {
 
 @pytest.mark.parametrize("name", list(CALENDAR))
 def test_each_calendar_rule_of_the_split_is_held_by_the_rows_under_the_masks(name: str) -> None:
-    """Two rows, one under each mask; the split has an embargo and a purge margin of its own."""
+    """Две строки, по одной под маской; у сплита заданы эмбарго и запас purge."""
     train, val, broken = CALENDAR[name]
     keys = pd.DataFrame(
         {
@@ -414,7 +414,7 @@ def test_each_calendar_rule_of_the_split_is_held_by_the_rows_under_the_masks(nam
         counts = f"{broken[0]} train and {broken[1]} val rows"
         with pytest.raises(LeakageError, match=f"{counts} of the matrix lie outside the calendar"):
             train_direction(matrix, split, spec)
-    else:  # the calendar passes; the two-row "data" then lacks classes, which is another error
+    else:  # календарь пройден; дальше не хватает классов на 2 строках — это другая ошибка
         with pytest.raises(DataValidationError, match="classes without any example"):
             train_direction(matrix, split, spec)
 
@@ -423,7 +423,7 @@ def test_each_calendar_rule_of_the_split_is_held_by_the_rows_under_the_masks(nam
 def test_signal_barrier_poison_changes_nothing_in_the_model_layer(
     mode: str, reference: Reference, build_chain: Callable[..., Any], tmp_path: Path
 ) -> None:
-    """The whole chain once from the raw minutes and once from minutes with a poisoned barrier."""
+    """Полная цепочка по сырым минуткам и по минуткам с испорченным signal_barrier."""
     matrix, split, results = reference
     poisoned_csv = _poisoned_csv(tmp_path / "poisoned.csv", mode)
     assert poisoned_csv.read_bytes() != SAMPLE.read_bytes()
@@ -436,7 +436,7 @@ def test_signal_barrier_poison_changes_nothing_in_the_model_layer(
         _assert_same(train_direction(poisoned, poisoned_split, SPECS[kind]), results[kind])
 
 
-# ------------------------------------------------------------------ stride and class weights
+# ------------------------------------------------------------------ шаг и веса классов
 
 
 @pytest.mark.parametrize("kind", KINDS)
@@ -458,7 +458,7 @@ def test_class_weights_come_from_the_train_labels_after_the_stride(
     assert train["n_after_stride"] == n == result.n_train
     all_train = direction_split.parts["train"].mask
     assert train["n_before_stride"] == int(all_train.sum()) > n
-    # the weights of the unstrided train part differ, so it is the stride that decides them
+    # без шага веса train были бы другими, значит их определяет именно прореживание
     assert balanced_class_weights(direction_matrix.labels[all_train]) != expected
 
 
@@ -509,7 +509,7 @@ def test_a_stride_that_removes_every_example_is_refused(
         train_direction(direction_matrix, direction_split, SPECS["logreg"], train_stride=10**9)
 
 
-# ------------------------------------------------------------------ the result
+# ------------------------------------------------------------------ результат
 
 
 @pytest.mark.parametrize("kind", KINDS)
@@ -538,7 +538,7 @@ def test_the_result_describes_the_fit(
     predicted = np.array([-1, 0, 1])[proba.argmax(axis=1)]
     val = _section(result, "val")
     assert val["n"] == int(rows.sum()) == result.n_val
-    assert val["used_for_early_stopping"] is (kind == "lightgbm")  # val chose the trees: optimistic
+    assert val["used_for_early_stopping"] is (kind == "lightgbm")  # val выбирал деревья
     assert val["log_loss"] == pytest.approx(log_loss(y, exact, labels=[-1, 0, 1]), rel=1e-12)
     macro_f1 = f1_score(y, predicted, labels=[-1, 0, 1], average="macro", zero_division=0)
     assert val["macro_f1"] == pytest.approx(macro_f1, rel=1e-12)
@@ -582,7 +582,7 @@ def test_the_real_config_describes_a_model_this_code_can_build() -> None:
     assert ModelSpec(kind="lightgbm").train_stride == 1
 
 
-# ------------------------------------------------------------------ the artifact
+# ------------------------------------------------------------------ артефакт
 
 
 @pytest.mark.parametrize("kind", KINDS)
@@ -601,8 +601,8 @@ def test_the_artifact_describes_the_model_and_its_lineage(
     assert manifest.model_name == ("lgbm-direction" if kind == "lightgbm" else "logreg-direction")
     assert manifest.params == result.model.params_summary()
     model_file = "model.lgb.txt" if kind == "lightgbm" else "model.logreg.json"
-    assert manifest.files[model_file] == result.model_sha256  # the hash TrainResult reports
-    assert manifest.params.get("trees_sha256") == result.metrics["trees_sha256"]  # None: logreg
+    assert manifest.files[model_file] == result.model_sha256  # хеш из TrainResult
+    assert manifest.params.get("trees_sha256") == result.metrics["trees_sha256"]  # None у logreg
     assert manifest.classes == {"-1": "SELL_HOLD", "0": "NEUTRAL", "1": "BUY_HOLD"}
     assert manifest.output_mapping == {n: n for n in ("SELL_HOLD", "NEUTRAL", "BUY_HOLD")}
     assert manifest.training_env.lightgbm == (lgb.__version__ if kind == "lightgbm" else None)
@@ -646,7 +646,7 @@ def test_the_artifact_takes_the_given_calibration_postprocess_name_and_data_info
     assert json.loads((path / "postprocess.json").read_text()) == postprocess
     assert manifest.model_name == "my-logreg"
     assert manifest.data == info
-    assert manifest.code_version == "unknown" or len(manifest.code_version) == 40  # a git sha
+    assert manifest.code_version == "unknown" or len(manifest.code_version) == 40  # git sha
 
 
 def test_the_export_refuses_what_it_cannot_write_faithfully(
@@ -659,7 +659,7 @@ def test_the_export_refuses_what_it_cannot_write_faithfully(
     with pytest.raises(ArtifactError, match=r"metrics\.json is not JSON-serialisable"):
         _write(result, tmp_path / "a", lineage, metrics=nan)
     with pytest.raises(ArtifactError, match=r"calibrator\.json: unknown method"):
-        _write(result, tmp_path / "b", lineage, calibration={"x": object()})  # S3.3b: strict
+        _write(result, tmp_path / "b", lineage, calibration={"x": object()})  # строгая проверка
     unversioned = {k: v for k, v in feature_schema.items() if k != "version"}
     with pytest.raises(ArtifactError, match=r"feature-schema\.json needs a non-empty string"):
         _write(result, tmp_path / "c", (unversioned, label_definition))
@@ -677,7 +677,7 @@ def test_the_export_refuses_what_it_cannot_write_faithfully(
             data_info=DATA_INFO,
             metrics={},
         )
-    assert not list(tmp_path.glob("*/direction_state"))  # nothing was written
+    assert not list(tmp_path.glob("*/direction_state"))  # ничего не записано
 
 
 def test_the_export_refuses_a_model_trained_on_other_features_than_the_schema_lists(
@@ -697,8 +697,8 @@ def test_the_export_refuses_a_model_trained_on_other_features_than_the_schema_li
     for broken in (swapped, renamed, shorter):
         with pytest.raises(DataValidationError, match="feature names differ"):
             _write(trained["logreg"], tmp_path / "bad", (broken, definition))
-    assert not (tmp_path / "bad").exists()  # nothing was written
-    placeholder = {"version": "p-0", "features": []}  # not a full schema: not checked
+    assert not (tmp_path / "bad").exists()  # ничего не записано
+    placeholder = {"version": "p-0", "features": []}  # неполная схема не проверяется
     written = _write(trained["logreg"], tmp_path / "placeholder", (placeholder, definition))
     assert verify_artifact(written).feature_schema.version == "p-0"
-    assert names == [f["name"] for f in schema["features"]]  # the real schema does match
+    assert names == [f["name"] for f in schema["features"]]  # реальная схема совпадает

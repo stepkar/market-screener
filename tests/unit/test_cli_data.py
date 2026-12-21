@@ -1,4 +1,4 @@
-"""`ms-trend data ...` commands."""
+"""Команды `ms-trend data ...`."""
 
 from __future__ import annotations
 

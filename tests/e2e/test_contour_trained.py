@@ -1,9 +1,9 @@
-"""Test contour on a trained LightGBM artifact instead of the dummy one (no Docker).
+"""Тест контура на обученном артефакте LightGBM вместо dummy-модели (без Docker).
 
-The artifact is trained by ``reproduce part1 --fixtures`` in a module temp directory; a second
-case runs the active artifact of the repository (real data), skipped when there is none. The
-golden file belongs to the dummy artifact, so the checks here are semantic: statuses and reasons,
-model binding, probabilities, parity with the offline head and an idempotent second pass.
+Артефакт обучается через ``reproduce part1 --fixtures`` во временном каталоге модуля; второй кейс
+прогоняет активный артефакт репозитория (на реальных данных) и пропускается, если его нет. Эталон
+относится к dummy-артефакту, поэтому здесь проверяется семантика: статусы, причины, привязка к
+модели, вероятности, совпадение с офлайн-головой и идемпотентность повторного прохода.
 """
 
 from __future__ import annotations
@@ -49,7 +49,7 @@ def _in_repo() -> Iterator[None]:
 
 @pytest.fixture(scope="module")
 def trained(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """Artifacts directory with the fixture-trained LightGBM model active."""
+    """Каталог артефактов с активной моделью LightGBM, обученной на фикстурах."""
     work = tmp_path_factory.mktemp("trained")
     with _in_repo():
         run_reproduce_part1(raw_dir=Path(), workdir=work, fixtures=True)
@@ -59,7 +59,7 @@ def trained(tmp_path_factory: pytest.TempPathFactory) -> Path:
 def _active(artifacts: Path) -> Path | None:
     try:
         version = Registry(artifacts).active(KEY)
-    except Exception:  # no registry, no pointer: nothing to run
+    except Exception:  # нет реестра или указателя — запускать нечего
         return None
     if version is None:
         return None
@@ -96,10 +96,10 @@ def via_mock(monkeypatch: pytest.MonkeyPatch) -> Callable[[httpx.MockTransport],
 
 
 def _offline(artifact: Path, item: dict[str, Any]) -> tuple[list[float], int, float]:
-    """Reported probabilities, label code and confidence of the head on the item's window.
+    """Итоговые вероятности, код класса и уверенность головы на окне элемента.
 
-    The feature config is the artifact's own, as in the service: the repository model may be
-    an older feature version than the committed task config.
+    Конфиг признаков берётся из самого артефакта, как в сервисе: модель из репозитория
+    может использовать более старую версию признаков, чем текущий конфиг задачи.
     """
     head = _direction_head(load_artifact(artifact))
     window = np.asarray(item["features"], dtype=np.float64)
@@ -151,7 +151,7 @@ def _run_contour(
         assert confidence == pytest.approx(offline_confidence, abs=1e-6)
     again = run_source(settings, contour.stream)
     second = receiver.received()
-    assert again.duplicates == 4  # 3 OK windows from the state store + duplicate_b
+    assert again.duplicates == 4  # 3 OK-окна из хранилища состояния + duplicate_b
     assert second["count"] == first["count"]
     assert second["duplicates"] == 0
     assert second["items"] == first["items"]

@@ -1,18 +1,18 @@
-"""Write a trained direction model as a model artifact.
+"""Запись обученной модели направления в виде артефакта модели.
 
-``write_direction_artifact`` is the one door from a fitted ``LgbmDirection`` / ``LogRegDirection`` /
-``XgbDirection`` / ``CatDirection`` to ``<artifacts_dir>/direction_state/1m/<version>/``. The
-caller passes everything that is not the model: the feature schema, the label definition, the
-data lineage, the metrics and the creation time. Same inputs and the same ``created_at`` give the
-same version and byte-identical files. Calibration and post-processing default to the identity /
-no smoothing; ``calibration`` and ``postprocess`` (from ``models/tuning.py``) are parsed strictly
-before anything is written.
+``write_direction_artifact`` — единая точка записи обученной ``LgbmDirection`` /
+``LogRegDirection`` / ``XgbDirection`` / ``CatDirection`` в
+``<artifacts_dir>/direction_state/1m/<version>/``. Вызывающий код передаёт всё, что не входит в
+саму модель: схему фич, определение разметки, происхождение данных, метрики и время создания.
+Одинаковые входные данные и ``created_at`` дают ту же версию и побайтово идентичные файлы.
+Калибровка и постпроцессинг по умолчанию — identity и без сглаживания; переданные ``calibration``
+и ``postprocess`` (из ``models/tuning.py``) строго валидируются до записи на диск.
 
-Hashes: ``manifest.feature_schema.hash`` is the canonical-JSON sha256 of the whole schema file,
-which is what the loader compares with ``expected_feature_schema_hash``. It is neither the
-``schema_hash`` field inside the schema (sha256 of the schema without that field) nor the
-placeholder ``FlattenWindowFeatures.schema_hash()``. A builder wired to the service must report
-``canonical_json_sha256(build_feature_schema(cfg))`` of the very schema written here.
+Хеши: ``manifest.feature_schema.hash`` — это SHA-256 канонического JSON всего файла схемы, с ним
+загрузчик сравнивает ``expected_feature_schema_hash``. Это не поле ``schema_hash`` внутри самой
+схемы (SHA-256 схемы без этого поля) и не заглушка ``FlattenWindowFeatures.schema_hash()``.
+Построитель фич в сервисе должен возвращать ``canonical_json_sha256(build_feature_schema(cfg))``
+именно той схемы, которая записана здесь.
 """
 
 from __future__ import annotations
@@ -73,11 +73,10 @@ def _json_bytes(name: str, obj: object) -> bytes:
 
 
 def _check_model_features(model: DirectionModel, schema: Mapping[str, object]) -> None:
-    """The model must be trained on the features the schema lists, in the order it lists them.
+    """Проверить, что модель обучена на фичах из схемы в точности в том же порядке.
 
-    A schema without a non-empty ``features`` list (a placeholder) is not checked, as the loader
-    does not check it either. The loader refuses a mismatch, so it is refused here, before
-    anything is written.
+    Схема без непустого списка ``features`` (заглушка) не проверяется, как и в загрузчике.
+    Загрузчик отклонит несовпадение, поэтому отсекаем его здесь ещё до записи.
     """
     features = schema.get("features")
     if not isinstance(features, list) or not features:
@@ -92,7 +91,7 @@ def _check_model_features(model: DirectionModel, schema: Mapping[str, object]) -
 
 
 def _check_postprocess(document: Mapping[str, object], schema: Mapping[str, object]) -> None:
-    """Strict parse, and ``k`` must fit the window next to the rows the feature set reads."""
+    """Строгий разбор постпроцессинга и проверка, что ``k`` умещается в окно вместе с фичами."""
     processor = Postprocessor.from_json(dict(document))
     rows = schema.get("min_window_rows")
     if (
@@ -108,10 +107,10 @@ def _check_postprocess(document: Mapping[str, object], schema: Mapping[str, obje
 
 
 def _format_of(model: Model) -> tuple[str, str, str, str]:
-    """``(model_format, model_file, default model name, training_env key)`` of a shippable model.
+    """Вернуть ``(model_format, model_file, имя по умолчанию, ключ training_env)`` для модели.
 
-    XGBoost and CatBoost models name themselves (``MODEL_FORMAT`` ...), so this module does not
-    import those optional libraries; a learner without a safe format (scikit-learn) is refused.
+    Модели XGBoost и CatBoost объявляют формат сами (``MODEL_FORMAT``), чтобы этот модуль не
+    импортировал опциональные библиотеки; модели без безопасного формата (scikit-learn) отклоняются.
     """
     if isinstance(model, LgbmDirection):
         return LGBM_FORMAT, LGBM_MODEL_FILE, "lgbm-direction", "lightgbm"
@@ -142,7 +141,7 @@ def _version_of(name: str, document: Mapping[str, object], *keys: str) -> str:
     raise ArtifactError(msg)
 
 
-def write_direction_artifact(  # noqa: PLR0913  # explicit lineage inputs
+def write_direction_artifact(  # noqa: PLR0913  # явные входы метаданных
     artifacts_dir: Path,
     model: DirectionModel,
     *,
@@ -156,12 +155,12 @@ def write_direction_artifact(  # noqa: PLR0913  # explicit lineage inputs
     calibration: Mapping[str, JsonValue] | None = None,
     postprocess: Mapping[str, JsonValue] | None = None,
 ) -> Path:
-    """Write ``model`` as a ``direction_state/1m`` artifact and return its directory.
+    """Записать ``model`` как артефакт ``direction_state/1m`` и вернуть его каталог.
 
-    ``feature_schema`` is ``build_feature_schema(cfg)``; ``label_definition`` a label definition
-    (``version`` or ``label_version`` names its version); ``data_info`` the manifest ``data``
-    section; ``metrics`` is stored as ``metrics.json`` and as ``metrics_summary``. ``None`` for
-    ``calibration`` / ``postprocess`` means the identity calibrator and no smoothing.
+    ``feature_schema`` — результат ``build_feature_schema(cfg)``; ``label_definition`` — описание
+    разметки (версия берётся из ``version`` или ``label_version``); ``data_info`` — блок ``data``
+    манифеста; ``metrics`` пишется в ``metrics.json`` и ``metrics_summary``. ``None`` для
+    ``calibration`` / ``postprocess`` задаёт identity-калибратор и отсутствие сглаживания.
     """
     if isinstance(model, SkDirection):
         msg = f"{model.params_summary()['kind']} is a research-only learner: it has no safe format"

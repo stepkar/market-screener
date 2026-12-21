@@ -2,7 +2,7 @@
   "$defs": {
     "DsWindowItem": {
       "additionalProperties": false,
-      "description": "One symbol window of the DS envelope.",
+      "description": "Окно одного инструмента из конверта DS.",
       "properties": {
         "expectedPoints": {
           "minimum": 0,
@@ -66,7 +66,7 @@
       "type": "object"
     },
     "Timeframe": {
-      "description": "Supported bar aggregation timeframes.",
+      "description": "Поддерживаемые таймфреймы агрегации баров.",
       "enum": [
         "1m",
         "5m",
@@ -79,7 +79,7 @@
       "type": "string"
     },
     "WindowState": {
-      "description": "Readiness of an input window.",
+      "description": "Готовность входного окна.",
       "enum": [
         "READY",
         "WARMUP",

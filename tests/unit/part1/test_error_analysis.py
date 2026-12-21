@@ -1,4 +1,4 @@
-"""``research error-analysis`` on the fixture chain: no test read, numbers, figures, rows."""
+"""``research error-analysis`` на фикстурах: без чтения test, метрики, графики, строки."""
 
 from __future__ import annotations
 
@@ -48,11 +48,11 @@ if TYPE_CHECKING:
 NONE = np.iinfo(np.int64).max
 
 
-# ------------------------------------------------------------------ pure pieces
+# ------------------------------------------------------------------ чистые функции
 
 
 def test_boundary_distance_by_hand() -> None:
-    # run 0: states 0 0 1 1 1 0 0 -> changes before rows 2 and 5; run 1 has no change
+    # участок 0: состояния 0 0 1 1 1 0 0 -> смены перед строками 2 и 5; участок 1 без смен
     y = np.array([0, 0, 1, 1, 1, 0, 0, 0, 0, 0], dtype=np.int8)
     groups = np.array([0] * 7 + [1] * 3, dtype=np.int64)
     distance, after = boundary_distance(y, groups)
@@ -75,7 +75,7 @@ def test_boundary_distance_by_hand() -> None:
 
 def test_boundary_distance_never_crosses_a_run() -> None:
     y = np.array([0, 0, 1, 1], dtype=np.int8)
-    groups = np.array([0, 0, 1, 1], dtype=np.int64)  # the state change is a run boundary
+    groups = np.array([0, 0, 1, 1], dtype=np.int64)  # смена состояния на границе участков
     distance, _ = boundary_distance(y, groups)
     assert distance.tolist() == [NONE] * 4
 
@@ -93,7 +93,7 @@ def test_boundary_buckets_split_at_the_horizon() -> None:
 
 
 def test_error_types_by_hand() -> None:
-    cm = [[2, 1, 1], [3, 10, 2], [0, 4, 5]]  # rows true SELL / NEUTRAL / BUY
+    cm = [[2, 1, 1], [3, 10, 2], [0, 4, 5]]  # строки — истинные SELL / NEUTRAL / BUY
     t = error_types(cm)
     assert t["event_rows"] == 4 + 9
     assert t["neutral_rows"] == 15
@@ -130,7 +130,7 @@ def test_segments_add_up_to_every_row() -> None:
     assert sum(r["error_share"] for r in rows) == pytest.approx(1.0)
 
 
-# ------------------------------------------------------------------ the fixture chain
+# ------------------------------------------------------------------ цепочка на фикстурах
 
 
 def _request(part1: Part1, tmp: Path, **over: object) -> ErrorAnalysisRequest:
@@ -234,7 +234,7 @@ def test_every_cut_adds_up_to_the_scored_rows(val_scores: ValScores) -> None:
 def test_test_labels_do_not_change_the_val_analysis(
     part1: Part1, val_scores: ValScores, tmp_path: Path
 ) -> None:
-    """Test labels set to NaN: val rows, predictions and tables stay equal."""
+    """Метки test обнулены в NaN: строки, прогнозы и таблицы по val не меняются."""
     manifest = read_split_manifest(part1.work / "manifests" / "split-manifest.json")
     train_end, test_start = manifest.boundaries.train_end, manifest.boundaries.test_start
     split = tmp_path / "split.dates.yaml"
@@ -252,7 +252,7 @@ def test_test_labels_do_not_change_the_val_analysis(
         frame = pd.read_parquet(path)
         stamps = pd.DatetimeIndex(frame["timestamp"]).as_unit("ms").asi8
         late = np.flatnonzero((stamps >= test_start.ms) & frame["label"].notna().to_numpy())
-        if late.size > 1:  # keep the last defined row so that the test part exists
+        if late.size > 1:  # оставляем последнюю метку, чтобы часть test не опустела
             frame.loc[frame.index[late[:-1]], "label"] = pd.NA
             poisoned += late.size - 1
         frame.to_parquet(path)
@@ -293,7 +293,7 @@ def test_the_evaluation_must_be_the_final_test_run_of_that_model(
         read_test_report(dev.run_dir / "evaluation.json", val_scores.version)
 
 
-# ------------------------------------------------------------------ text and figures
+# ------------------------------------------------------------------ текст и графики
 
 
 def test_text_numbers_come_from_the_analysis(analysis_with_ablation: dict[str, Any]) -> None:

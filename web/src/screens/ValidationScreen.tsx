@@ -52,7 +52,7 @@ export function ValidationScreen({ data }: Props) {
         </span>
       </div>
 
-      {/* Split Calendar Timeline */}
+      {/* Календарная шкала разбиения */}
       <div className="card">
         <div className="card-title">
           <span>Временное разбиение (27 календарных дней, {data.split.universe_symbols} монет universe)</span>
@@ -90,7 +90,7 @@ export function ValidationScreen({ data }: Props) {
         </div>
       </div>
 
-      {/* Test Access Journal */}
+      {/* Журнал обращений к test */}
       <div className="card">
         <div className="card-title">
           <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
@@ -129,7 +129,7 @@ export function ValidationScreen({ data }: Props) {
         </div>
       </div>
 
-      {/* Model Zoo Table */}
+      {/* Таблица Model Zoo */}
       <div className="card">
         <div className="card-title">
           <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
@@ -186,7 +186,7 @@ export function ValidationScreen({ data }: Props) {
         </div>
       </div>
 
-      {/* Ablation Chart */}
+      {/* График ablation-исследования */}
       <div className="card">
         <div className="card-title">
           <span>Ablation-исследование на val: вклад лага RD и групп признаков</span>

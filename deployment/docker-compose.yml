@@ -1,16 +1,16 @@
-# Compose profiles (run from the repo root; `make up|demo|down|docker-train` wrap them).
-#   contour  mock-receiver + service + fixture-source on the real active artifact (read-only mount)
-#   live     mock-receiver + service + api-worker polling the customer API (MS_SOURCE_URL, auth per
-#            MS_SOURCE_AUTH); the worker keeps state, outbox and the raw recordings (state/api-raw)
-#            in the named volume live-state, the HTTP service in tmpfs (it is shared with
-#            `contour`, whose demo must start from empty state every time). `make live`
-#   live-mock  the same against mock-api (synthetic windows shifted to "now"; MOCK, not customer
-#            data): mock-api + mock-receiver + service + api-worker-mock, own volume live-mock-state.
-#            Demo fallback when the customer API is down. `make live-mock`
-#   train    one-shot clean-room `make reproduce-part1` in Dockerfile.train into build/train-out,
-#            raw data mounted read-only
-# Settings come from deployment/.env (copy deployment/.env.example); no secrets in the repo.
-# Host paths below are relative to this file.
+# Профили compose (запуск из корня репозитория; обёртки — `make up|demo|down|docker-train`).
+#   contour    mock-receiver + service + fixture-source на реальном активном артефакте (read-only)
+#   live       mock-receiver + service + api-worker, опрашивающий API заказчика (MS_SOURCE_URL,
+#              авторизация по MS_SOURCE_AUTH); воркер хранит состояние, outbox и сырые записи
+#              (state/api-raw) в именованном томе live-state, а HTTP-сервис — в tmpfs (он общий с
+#              `contour`, где демо всегда должно стартовать с чистого состояния). `make live`
+#   live-mock  то же самое против mock-api (синтетические окна со сдвигом к «сейчас»; MOCK, не
+#              данные заказчика): mock-api + mock-receiver + service + api-worker-mock, отдельный
+#              том live-mock-state. Запасной демо-режим на случай недоступности API. `make live-mock`
+#   train      одноразовый чистый прогон `make reproduce-part1` в Dockerfile.train с выводом в
+#              build/train-out, сырые данные монтируются read-only
+# Настройки берутся из deployment/.env (скопируйте deployment/.env.example); секретов в репо нет.
+# Пути на хосте ниже указаны относительно этого файла.
 name: ms-trend
 
 x-ms-env: &ms-env
@@ -34,7 +34,7 @@ x-api-worker-env: &api-worker-env
   MS_SOURCE_TIMEOUT_S: ${MS_SOURCE_TIMEOUT_S:-20}
   MS_SOURCE_MAX_BYTES: ${MS_SOURCE_MAX_BYTES:-33554432}
   MS_CLOCK_SKEW_S: ${MS_CLOCK_SKEW_S:-0}
-  # read-only live status (/live/status, /live/recent, /live/paper); published on 127.0.0.1 only
+  # read-only статус (/live/status, /live/recent, /live/paper); публикуется только на 127.0.0.1
   MS_STATUS_PORT: "8100"
   MS_STATUS_HOST: 0.0.0.0
 
@@ -96,7 +96,7 @@ services:
       mock-receiver:
         condition: service_healthy
 
-  # Customer API (profile live). Credentials only in deployment/.env or the shell.
+  # API заказчика (профиль live). Учётные данные только в deployment/.env или окружении shell.
   api-worker:
     profiles: [live]
     image: ms-trend-service:${MS_IMAGE_TAG:-dev}
@@ -118,8 +118,8 @@ services:
       MS_SOURCE_PARAMS: ${MS_SOURCE_PARAMS:-}
     volumes:
       - *artifacts
-      # idempotency state + outbox + recordings must survive restarts (tmpfs would re-send or lose
-      # them); /app/state is owned by the app user in the image, so the new volume inherits that owner
+      # состояние идемпотентности + outbox + записи должны переживать перезапуски (tmpfs привёл бы к
+      # повторной отправке или потере); /app/state принадлежит пользователю app, том наследует владельца
       - live-state:/app/state
     stop_grace_period: 30s
     restart: "no"
@@ -129,7 +129,7 @@ services:
       mock-receiver:
         condition: service_healthy
 
-  # Synthetic stand-in of the customer API (profile live-mock only).
+  # Синтетическая заглушка API заказчика (только профиль live-mock).
   mock-api:
     profiles: [live-mock]
     image: ms-mock-api:${MS_MOCK_API_VERSION:-1.0}
@@ -174,9 +174,9 @@ services:
       mock-receiver:
         condition: service_healthy
 
-  # Clean-room: every output (data, manifests, artifacts, runs, reports, reproduce-check.json) goes
-  # to MS_TRAIN_OUT_HOST; the repo's manifests/, reports/ and artifacts/ are not mounted, the frozen
-  # split and the reference come from the copy baked into the image. Serve the result with
+  # Чистый прогон: весь вывод (data, manifests, artifacts, runs, reports, reproduce-check.json) идёт
+  # в MS_TRAIN_OUT_HOST; manifests/, reports/ и artifacts/ из репозитория не монтируются, замороженный
+  # сплит и эталон берутся из копии внутри образа. Поднять результат на демо:
   # MS_ARTIFACTS_HOST=../build/train-out/artifacts make demo
   train:
     profiles: [train]

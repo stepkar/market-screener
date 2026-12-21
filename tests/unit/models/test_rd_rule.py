@@ -1,4 +1,4 @@
-"""Reference rule on rd_value: loop reference, rd reset at UTC midnight, causality by lag."""
+"""Эталонное правило по rd_value: цикл-эталон, сброс rd в полночь UTC, каузальность по лагу."""
 
 from __future__ import annotations
 
@@ -65,7 +65,7 @@ def test_trend_signs_and_flat_rd() -> None:
 def test_reset_at_midnight_is_neutral_and_left_out_of_sigma() -> None:
     rule = RdMomentumRule(horizon=15, k=0.5, lag=0)
     up = np.arange(L, dtype=np.float64) + 0.1 * np.sin(np.arange(L))
-    reset_at = 55  # row of the first minute of the new day
+    reset_at = 55  # строка первой минуты нового дня
     rd = up.copy()
     rd[reset_at:] -= 1000.0
     end_after_reset = MIDNIGHT + (L - 1 - reset_at) * MINUTE

@@ -1,1 +1,1 @@
-"""Inference service: contract, validation, pipeline, and HTTP app."""
+"""Сервис инференса: контракт, валидация, пайплайн и HTTP-приложение."""

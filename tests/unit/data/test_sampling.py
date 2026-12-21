@@ -1,4 +1,4 @@
-"""Window sampler: no window crosses a break, counts match a manual calculation."""
+"""Сэмплер окон: окна не пересекают разрывы, счётчики совпадают с ручным расчётом."""
 
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ def make_frame(
     stale_rows: set[int] | None = None,
     t0: int = 1_767_225_600_000,
 ) -> pd.DataFrame:
-    """Runs of consecutive minutes; ``gaps[i]`` extra missing minutes before run i+1."""
+    """Серии подряд идущих минут; ``gaps[i]`` пропущенных минут перед серией i+1."""
     ts: list[int] = []
     seg: list[int] = []
     cur = t0
@@ -57,7 +57,7 @@ def make_frame(
 
 
 def manual_count(frame: pd.DataFrame, window: int = W) -> int:
-    """Naive loop: per segment, ends j >= window-1 whose rows contain no stale."""
+    """Наивный цикл: по сегментам концы j >= window-1 без stale-строк внутри окна."""
     total = 0
     for _, grp in frame.groupby("segment_id", sort=True):
         flags = [bool(x) for x in grp["stale_run"]]
@@ -70,12 +70,12 @@ def manual_count(frame: pd.DataFrame, window: int = W) -> int:
 def test_simple_counts_and_reasons() -> None:
     frame = make_frame([100, 70], [3], stale_rows={80})
     sw = sample_symbol("AAA", frame)
-    # seg0: ends 63..99 (37) minus those with row 80 in window: j in 80..99 (20) -> 17
-    # seg1: 70 rows -> 7
+    # seg0: концы 63..99 (37) минус окна со строкой 80: j в 80..99 (20) -> 17
+    # seg1: 70 строк -> 7
     assert len(sw) == 24 == manual_count(frame)
     assert sw.exclusions == {
         "warmup": 63,
-        "segment_break": 63,  # ends 100..162 cross the boundary
+        "segment_break": 63,  # концы 100..162 пересекают границу
         "stale_run": 20,
     }
     assert sum(sw.exclusions.values()) + len(sw) == len(frame)
@@ -97,7 +97,7 @@ def test_view_is_zero_copy_and_shape() -> None:
 
 def test_timestamp_gap_inside_same_segment_id_excluded() -> None:
     frame = make_frame([100], [])
-    frame.loc[50:, "timestamp"] += MINUTE_MS  # silent gap, same segment_id
+    frame.loc[50:, "timestamp"] += MINUTE_MS  # скрытый гэп при том же segment_id
     sw = sample_symbol("AAA", frame)
     assert len(sw) == 0
     assert sw.exclusions["segment_break"] > 0

@@ -1,4 +1,4 @@
-"""Derived dataset manifest: canonical JSON, atomic idempotent write, output verification."""
+"""Манифест производного датасета: канонический JSON, атомарная запись, проверка выходов."""
 
 from __future__ import annotations
 

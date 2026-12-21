@@ -48,7 +48,7 @@ export function ContourScreen({
     try {
       let payload = lastValidPayload;
       if (!payload) {
-        // Build a deterministic fresh demo window from ARB and send it twice
+        // Собираем детерминированное свежее демо-окно по ARB и отправляем дважды
         const bars = testCandles.data["ARB"]?.bars?.slice(100, 164) ?? [];
         const endTs = (Math.floor(Date.now() / 60_000) - 2) * 60_000;
         payload = {
@@ -138,7 +138,7 @@ export function ContourScreen({
         </div>
       )}
 
-      {/* Delivery Counters */}
+      {/* Счётчики доставки */}
       <div className="grid grid-4">
         <div className="card card-green">
           <div className="kpi-label">Принято (count)</div>
@@ -164,7 +164,7 @@ export function ContourScreen({
         </div>
       </div>
 
-      {/* Container Architecture Diagram */}
+      {/* Схема архитектуры контейнеров */}
       <div className="card">
         <div className="card-title">
           <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
@@ -201,7 +201,7 @@ make demo    # → шлёт фикстуры + повтор (проверка д
         </pre>
       </div>
 
-      {/* Live Received Feed Table */}
+      {/* Таблица живой ленты принятых сообщений */}
       <div className="card">
         <div className="card-title">
           <span>Живая лента mock-receiver (последние {rx?.items?.length ?? 0} сообщений)</span>

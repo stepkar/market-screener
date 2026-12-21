@@ -1,4 +1,4 @@
-"""Data audit: exact catalog match, hand-computed golden cases, leakage, poison, determinism."""
+"""Аудит данных: совпадение с каталогом, эталонные кейсы, утечки, poison-тесты, детерминизм."""
 
 from __future__ import annotations
 
@@ -59,7 +59,7 @@ def row(  # noqa: PLR0913
     sb: int | str = 0,
     offset: int = 0,
 ) -> str:
-    """CSV line for minute ``i``; every value is distinct per minute unless overridden."""
+    """CSV-строка для минуты ``i``; по умолчанию значения уникальны для каждой минуты."""
     base = 100.0 + i * 0.01 if price is None else price
     rd_value = i * 0.001 if rd is None else rd
     o = base if open_ is None else open_
@@ -93,7 +93,7 @@ def sample_dir(tmp_path: Path) -> Path:
     return directory
 
 
-# ------------------------------------------------------------------ fixtures: catalog
+# ------------------------------------------------------------------ фикстуры: каталог
 
 
 def _key(entry: dict[str, Any]) -> tuple[str, int, str, str]:
@@ -111,21 +111,21 @@ def test_audit_matches_defect_catalog_exactly(sample_dir: Path) -> None:
     view = defects_view(audit)
     assert len(view) == len(catalog) == 30
     assert sorted(view, key=_key) == sorted(catalog, key=_key)
-    # the catalog file is stored sorted by (symbol, timestamp_ms, kind): same order expected
+    # каталог хранится отсортированным по (symbol, timestamp_ms, kind): ждём тот же порядок
     stored = [(d["symbol"], d["timestamp_ms"], d["kind"]) for d in catalog]
     assert [(d["symbol"], d["timestamp_ms"], d["kind"]) for d in view] == stored
 
 
 def test_fixture_outliers_only_near_catalogued_defects(sample_dir: Path) -> None:
-    """Natural outliers must not exist at the default k: flagged rows (currently none)
-    may only sit within +-1 minute of a catalogued defect."""
+    """Естественных выбросов при k по умолчанию быть не должно: помеченные строки (сейчас их нет)
+    могут попадать только в +-1 минуту от дефекта из каталога."""
     audit = run_audit(sample_dir, **FIXED)
     catalog = json.loads((RAW_FIXTURES / "defects.json").read_text(encoding="utf-8"))["defects"]
     for symbol, sym in audit.symbols.items():
         near = [d["timestamp_ms"] for d in catalog if d["symbol"] == symbol]
         for outlier in sym.outliers.items:
             assert any(abs(outlier.timestamp_ms - t) <= MIN for t in near), outlier
-    assert all(sym.outliers.items == [] for sym in audit.symbols.values())  # none by chance
+    assert all(sym.outliers.items == [] for sym in audit.symbols.values())  # ни одного случайного
     assert not audit.schema_audit.critical
     assert audit.notes == []
     assert audit.symbol_check.variants == []
@@ -166,7 +166,7 @@ def test_fixture_common_period_and_coverage(sample_dir: Path) -> None:
         assert 0.98 < sym.coverage.coverage < 1.0
 
 
-# ------------------------------------------------------------------ golden: stale runs
+# ------------------------------------------------------------------ эталон: зависшие серии
 
 
 def _identical(i: int) -> str:
@@ -174,20 +174,20 @@ def _identical(i: int) -> str:
 
 
 def test_stale_run_is_broken_by_a_gap(tmp_path: Path) -> None:
-    lines = [_identical(i) for i in [*range(5), *range(6, 11)]]  # minute 5 missing
+    lines = [_identical(i) for i in [*range(5), *range(6, 11)]]  # минута 5 пропущена
     two = audit_of(tmp_path, lines, config=AuditConfig(stale_min_run=5)).symbols["AAA"]
     assert [(r.timestamp_ms, r.length) for r in two.stale_runs.items] == [(ts(0), 5), (ts(6), 5)]
     assert two.gaps.items[0].timestamp_ms == ts(5)
     assert two.gaps.items[0].missing_minutes == 1
     assert two.stale_runs.rows_in_runs == 10
-    # without gap-breaking this would be one run of 10 >= 6
+    # без разрыва по гэпу получилась бы одна серия длиной 10 >= 6
     none = run_audit(tmp_path / "raw", config=AuditConfig(stale_min_run=6), **FIXED)
     assert none.symbols["AAA"].stale_runs.items == []
     assert none.symbols["AAA"].stale_runs.count == 0
 
 
 def test_stale_threshold_exact(tmp_path: Path) -> None:
-    lines = [row(0), *(_identical(i) for i in range(1, 5)), row(5)]  # exactly 4 identical rows
+    lines = [row(0), *(_identical(i) for i in range(1, 5)), row(5)]  # ровно 4 одинаковые строки
     at = audit_of(tmp_path, lines, config=AuditConfig(stale_min_run=4)).symbols["AAA"]
     assert [(r.timestamp_ms, r.length) for r in at.stale_runs.items] == [(ts(1), 4)]
     below = run_audit(tmp_path / "raw", config=AuditConfig(stale_min_run=5), **FIXED)
@@ -210,7 +210,7 @@ def test_nan_inside_a_run_breaks_it(tmp_path: Path) -> None:
 
 
 def test_stale_on_grid_ignores_duplicate_rows(tmp_path: Path) -> None:
-    # a full duplicate row must not lengthen the run: the grid keeps one row per minute
+    # полный дубль не должен удлинять серию: сетка хранит по одной строке на минуту
     lines = [_identical(0), _identical(1), _identical(1), _identical(2)]
     sym = audit_of(tmp_path, lines, config=AuditConfig(stale_min_run=4)).symbols["AAA"]
     assert sym.stale_runs.items == []
@@ -218,7 +218,7 @@ def test_stale_on_grid_ignores_duplicate_rows(tmp_path: Path) -> None:
     assert [(r.timestamp_ms, r.length) for r in sym3.stale_runs.items] == [(ts(0), 3)]
 
 
-# ------------------------------------------------------------------ golden: duplicates
+# ------------------------------------------------------------------ эталон: дубликаты
 
 
 def test_conflicting_duplicate_with_three_copies(tmp_path: Path) -> None:
@@ -226,7 +226,7 @@ def test_conflicting_duplicate_with_three_copies(tmp_path: Path) -> None:
         row(0),
         row(1),
         row(1, close=101.5),
-        row(1, close=101.5),  # two of three copies are equal, still conflicting
+        row(1, close=101.5),  # две из трёх копий равны, но конфликт остаётся
         row(2),
     ]
     dup = audit_of(tmp_path, lines).symbols["AAA"].duplicates
@@ -259,7 +259,7 @@ def test_duplicates_are_per_symbol(tmp_path: Path) -> None:
     assert all(s.duplicates.full == [] for s in audit.symbols.values())
 
 
-# ------------------------------------------------------------------ golden: timestamps
+# ------------------------------------------------------------------ эталон: метки времени
 
 
 def test_misaligned_row_is_reported_and_off_grid(tmp_path: Path) -> None:
@@ -270,8 +270,8 @@ def test_misaligned_row_is_reported_and_off_grid(tmp_path: Path) -> None:
         (ts(3) + 59_999, 59_999),
     ]
     assert sym.rows == 5
-    assert sym.grid_rows == 3  # minutes 0, 1, 2
-    assert sym.gaps.count == 0  # misaligned rows never close a gap
+    assert sym.grid_rows == 3  # минуты 0, 1, 2
+    assert sym.gaps.count == 0  # невыровненные строки не закрывают гэп
     assert sym.duplicates.full == sym.duplicates.conflicting == []
 
 
@@ -280,7 +280,7 @@ def test_non_monotonic_file_order(tmp_path: Path) -> None:
     sym = audit_of(tmp_path, lines).symbols["AAA"]
     assert sym.timestamps.non_monotonic_steps == 1
     assert sym.timestamps.timezone == "epoch-ms UTC"
-    assert sym.gaps.count == 0  # the grid is sorted: 0..4 contiguous
+    assert sym.gaps.count == 0  # сетка отсортирована: 0..4 подряд
     assert sym.grid_rows == 5
 
 
@@ -294,20 +294,20 @@ def test_nat_rows_counted_not_on_grid(tmp_path: Path) -> None:
     assert sym.ohlc.rows_without_timestamp == 1
 
 
-# ------------------------------------------------------------------ golden: OHLC
+# ------------------------------------------------------------------ эталон: OHLC
 
 
 def test_ohlc_priority_and_side_counters(tmp_path: Path) -> None:
     lines = [
         row(0),
-        # close <= 0, high < max(open, close) and low > min(open, close) -> non_positive_price
+        # close <= 0, high < max(open, close) и low > min(open, close) -> non_positive_price
         row(1, open_=10.0, high=5.0, low=20.0, close=0.0),
-        # high below max(open, close) and low above min(open, close) -> high_below_max_oc
+        # high ниже max(open, close) и low выше min(open, close) -> high_below_max_oc
         row(2, open_=10.0, high=9.0, low=10.5, close=10.2),
         row(3, open_=10.0, high=11.0, low=10.5, close=10.8),  # low_above_min_oc
-        row(4, volume=-3.0),  # negative volume only
-        row(5, open_=10.0, high=11.0, low=9.0, close=-1.0),  # negative close
-        row(6, close=float("inf")),  # non-finite price (+inf is above high)
+        row(4, volume=-3.0),  # только отрицательный объём
+        row(5, open_=10.0, high=11.0, low=9.0, close=-1.0),  # отрицательный close
+        row(6, close=float("inf")),  # бесконечная цена (+inf выше high)
     ]
     ohlc = audit_of(tmp_path, lines).symbols["AAA"].ohlc
     assert [(i.timestamp_ms, i.subtype) for i in ohlc.primary] == [
@@ -322,7 +322,7 @@ def test_ohlc_priority_and_side_counters(tmp_path: Path) -> None:
         "high_below_max_oc": 2,
         "low_above_min_oc": 1,
     }
-    assert ohlc.high_below_low == 2  # row 1: high 5 < low 20, row 2: high 9 < low 10.5
+    assert ohlc.high_below_low == 2  # строка 1: high 5 < low 20, строка 2: high 9 < low 10.5
     assert ohlc.negative_volume == 1
     assert ohlc.non_finite_price == 1
     assert ohlc.rows_checked == 7
@@ -350,11 +350,11 @@ def test_zero_volume_is_listed_from_grid(tmp_path: Path) -> None:
     assert sym.zero_volume.count == 1
 
 
-# ------------------------------------------------------------------ golden: gaps
+# ------------------------------------------------------------------ эталон: гэпы
 
 
 def test_gap_values_and_distribution(tmp_path: Path) -> None:
-    # minutes 0,1 | missing 2 | 3 | missing 4..8 (5) | 9 | missing 10..12 (3) | 13
+    # минуты 0,1 | пропуск 2 | 3 | пропуск 4..8 (5) | 9 | пропуск 10..12 (3) | 13
     minutes = [0, 1, 3, 9, 13]
     sym = audit_of(tmp_path, [row(i) for i in minutes]).symbols["AAA"]
     assert [(g.timestamp_ms, g.missing_minutes) for g in sym.gaps.items] == [
@@ -366,7 +366,7 @@ def test_gap_values_and_distribution(tmp_path: Path) -> None:
     assert sym.gaps.total_missing_minutes == 9
     d = sym.gaps.duration
     assert (d.min, d.median, d.max) == (1.0, 3.0, 5.0)
-    assert d.p90 == pytest.approx(4.6)  # linear interpolation of [1, 3, 5] at 0.9
+    assert d.p90 == pytest.approx(4.6)  # линейная интерполяция [1, 3, 5] в точке 0.9
 
 
 def test_no_gaps_has_empty_distribution(tmp_path: Path) -> None:
@@ -377,7 +377,7 @@ def test_no_gaps_has_empty_distribution(tmp_path: Path) -> None:
     assert sym.gaps.duration.max is None
 
 
-# ------------------------------------------------------------------ golden: symbols
+# ------------------------------------------------------------------ эталон: символы
 
 
 def test_empty_symbols_and_variants(tmp_path: Path) -> None:
@@ -386,7 +386,7 @@ def test_empty_symbols_and_variants(tmp_path: Path) -> None:
         row(1, "btc "),
         row(2, ""),
         row(3, "   "),
-        "abc,,1,1,1,1,1,1,0",  # empty symbol and no timestamp
+        "abc,,1,1,1,1,1,1,0",  # пустой символ и нет метки времени
         row(4, "ETH"),
     ]
     audit = audit_of(tmp_path, lines)
@@ -395,17 +395,17 @@ def test_empty_symbols_and_variants(tmp_path: Path) -> None:
     assert check.empty_symbol_rows == 3
     assert check.empty_symbol_nat_rows == 1
     assert [(v.normalized, v.variants) for v in check.variants] == [("BTC", ["BTC", "btc "])]
-    assert list(audit.symbols) == ["BTC", "ETH", "btc "]  # exact strings, not normalised
+    assert list(audit.symbols) == ["BTC", "ETH", "btc "]  # точные строки, без нормализации
     assert audit.symbols["btc "].rows == 1
     assert audit.symbols["BTC"].rows == 1
 
 
-# ------------------------------------------------------------------ golden: coverage
+# ------------------------------------------------------------------ эталон: покрытие
 
 
 def test_coverage_and_common_period_two_symbols(tmp_path: Path) -> None:
     lines = [row(i, "AAA") for i in range(10)]  # 0..9
-    lines += [row(i, "BBB") for i in [5, 6, 8, 9, 10, 11, 12, 13, 14]]  # 5..14, minute 7 missing
+    lines += [row(i, "BBB") for i in [5, 6, 8, 9, 10, 11, 12, 13, 14]]  # 5..14, нет минуты 7
     audit = audit_of(tmp_path, lines)
     a, b = audit.symbols["AAA"].coverage, audit.symbols["BBB"].coverage
     assert (a.expected_minutes, a.present_minutes, a.coverage) == (10, 10, 1.0)
@@ -428,7 +428,7 @@ def test_disjoint_periods_have_no_common_period(tmp_path: Path) -> None:
 
 
 def test_symbol_without_usable_rows_has_empty_coverage(tmp_path: Path) -> None:
-    lines = [row(0, "AAA"), row(1, "AAA"), row(0, "BBB", offset=5)]  # BBB: only misaligned
+    lines = [row(0, "AAA"), row(1, "AAA"), row(0, "BBB", offset=5)]  # BBB: только со сдвигом
     audit = audit_of(tmp_path, lines)
     cov = audit.symbols["BBB"].coverage
     assert (cov.first_ts, cov.expected_minutes, cov.coverage) == (None, 0, None)
@@ -446,7 +446,7 @@ def test_single_row_grid(tmp_path: Path) -> None:
     assert sym.rd_value.autocorr == {"1": None, "5": None, "60": None}
 
 
-# ------------------------------------------------------------------ outliers / rd_value
+# ------------------------------------------------------------------ выбросы / rd_value
 
 
 def _walk_lines(n: int, *, jump_at: int | None = None) -> list[str]:
@@ -482,7 +482,7 @@ def test_outlier_flag_matches_independent_computation(tmp_path: Path) -> None:
     assert sym.outliers.median == pytest.approx(med, rel=1e-8)
     assert flagged.z == pytest.approx((r[149] - med) / sigma, rel=1e-8)
     assert sym.outliers.returns_used == 299
-    # rd_value is 100 * same-bar log-return up to rounding -> same-bar correlation ~ 1
+    # rd_value = 100 * лог-доходность того же бара с точностью до округления -> корр. ~ 1
     assert sym.rd_value.corr_same_bar == pytest.approx(1.0, abs=1e-3)
     lax = run_audit(tmp_path / "raw", config=AuditConfig(outlier_k=1e6), **FIXED)
     assert lax.symbols["AAA"].outliers.items == []
@@ -491,9 +491,9 @@ def test_outlier_flag_matches_independent_computation(tmp_path: Path) -> None:
 def test_returns_are_not_computed_across_gaps_or_bad_closes(tmp_path: Path) -> None:
     lines = _walk_lines(60)
     lines[30] = row(30, open_=1.0, high=2.0, low=0.5, close=-5.0)  # close <= 0
-    del lines[40]  # gap
+    del lines[40]  # гэп
     sym = audit_of(tmp_path, lines).symbols["AAA"]
-    # 59 rows -> 58 steps; minus the gap (1 step), minus the 2 steps touching the bad close
+    # 59 строк -> 58 шагов; минус гэп (1 шаг) и 2 шага, касающиеся битого close
     assert sym.outliers.returns_used == 58 - 1 - 2
 
 
@@ -505,7 +505,7 @@ def test_zero_mad_flags_nothing(tmp_path: Path) -> None:
 
 
 def test_rd_value_statistics(tmp_path: Path) -> None:
-    lines = [row(i, rd=float(i % 4)) for i in range(120)]  # periodic 0,1,2,3
+    lines = [row(i, rd=float(i % 4)) for i in range(120)]  # период 0,1,2,3
     rd = audit_of(tmp_path, lines).symbols["AAA"].rd_value
     values = np.arange(120) % 4
     assert rd.count == 120
@@ -519,18 +519,18 @@ def test_rd_value_statistics(tmp_path: Path) -> None:
     expected_lag1 = float(np.corrcoef(values[:-1], values[1:])[0, 1])
     assert rd.autocorr["1"] == pytest.approx(expected_lag1, abs=1e-9)
     assert rd.autocorr["5"] == pytest.approx(float(np.corrcoef(values[:-5], values[5:])[0, 1]))
-    assert rd.autocorr["60"] == pytest.approx(1.0)  # period 4 divides 60
+    assert rd.autocorr["60"] == pytest.approx(1.0)  # 60 кратно периоду 4
     assert rd.nan_runs == 0
 
 
 def test_autocorrelation_uses_consecutive_minutes_only(tmp_path: Path) -> None:
-    # rd = minute index, minutes 0..4 and 10..14: lag-1 pairs exist only inside each block
+    # rd = индекс минуты, минуты 0..4 и 10..14: пары с лагом 1 есть только внутри блоков
     minutes = [*range(5), *range(10, 15)]
     lines = [row(i, rd=float(i)) for i in minutes]
     rd = audit_of(tmp_path, lines).symbols["AAA"].rd_value
     expected = float(np.corrcoef([0, 1, 2, 3, 10, 11, 12, 13], [1, 2, 3, 4, 11, 12, 13, 14])[0, 1])
     assert rd.autocorr["1"] == pytest.approx(expected)
-    assert rd.autocorr["5"] is None  # no pair of rows is exactly 5 minutes apart
+    assert rd.autocorr["5"] is None  # нет пар строк с разницей ровно 5 минут
 
 
 def test_rd_value_nan_runs_and_quantiles_with_all_nan(tmp_path: Path) -> None:
@@ -542,7 +542,7 @@ def test_rd_value_nan_runs_and_quantiles_with_all_nan(tmp_path: Path) -> None:
     assert set(rd.quantiles.values()) == {None}
 
 
-# ------------------------------------------------------------------ leakage
+# ------------------------------------------------------------------ утечки
 
 
 def _sb_lines(n: int, *, source: str, horizon: int = 10, threshold: float = 0.001) -> list[str]:
@@ -577,13 +577,13 @@ def test_signal_barrier_from_future_return_is_high_risk(tmp_path: Path) -> None:
     own = sb.per_symbol["AAA"].future[2].spearman
     assert own is not None
     assert own > 0.5
-    assert all(h.spearman is None for h in sb.future)  # pooled figures carry no rank correlation
+    assert all(h.spearman is None for h in sb.future)  # для сводных метрик ранговой корр. нет
 
 
 def test_leakage_lookup_is_by_timestamp_not_by_row(tmp_path: Path) -> None:
-    # minutes 3..5 are missing and sb = 1 at minutes 0, 2, 6. A row-shift would pair minute 2
-    # with minute 7 (91 < 102, disagree) and minute 6 with minute 2 for the past return
-    # (90 < 102, disagree); a timestamp lookup finds neither (minute 4 / minute 4 are missing).
+    # минуты 3..5 пропущены, sb = 1 в минутах 0, 2, 6. Сдвиг по строкам спарил бы минуту 2
+    # с минутой 7 (91 < 102, несовпадение) и минуту 6 с минутой 2 для прошлой доходности
+    # (90 < 102, несовпадение); поиск по времени не найдёт ни ту, ни другую (минуты 4 нет).
     close = {0: 100.0, 1: 101.0, 2: 102.0, 6: 90.0, 7: 91.0, 8: 92.0}
     lines = []
     for i, c in close.items():
@@ -592,9 +592,9 @@ def test_leakage_lookup_is_by_timestamp_not_by_row(tmp_path: Path) -> None:
     cfg = AuditConfig(leak_horizons=(2,))
     audit = audit_of(tmp_path, lines, config=cfg)
     future = audit.signal_barrier.per_symbol["AAA"].future[0]
-    assert (future.n, future.agree) == (2, 2)  # minute 0 -> 2 (up), minute 6 -> 8 (up)
+    assert (future.n, future.agree) == (2, 2)  # минута 0 -> 2 (вверх), 6 -> 8 (вверх)
     past = audit.signal_barrier.per_symbol["AAA"].past[0]
-    assert (past.n, past.agree) == (1, 1)  # only minute 2 has a past point (minute 0, up)
+    assert (past.n, past.agree) == (1, 1)  # прошлая точка есть лишь у минуты 2 (0, вверх)
 
 
 def test_signal_barrier_absent_column_still_audits(tmp_path: Path) -> None:
@@ -631,7 +631,7 @@ def test_leak_risk_none_available_is_low() -> None:
     assert module._leak_risk([], [], 0.1) == "LOW"
 
 
-# ------------------------------------------------------------------ poison / determinism
+# ------------------------------------------------------------------ poison / детерминизм
 
 
 def test_poison_shuffled_signal_barrier_changes_only_its_subtree(sample_dir: Path) -> None:
@@ -640,7 +640,7 @@ def test_poison_shuffled_signal_barrier_changes_only_its_subtree(sample_dir: Pat
     lines = target.read_text(encoding="utf-8").splitlines()
     header, body = lines[0], [line.split(",") for line in lines[1:]]
     values = [r[-1] for r in body]
-    random.Random(0).shuffle(values)  # noqa: S311  # test data, not crypto
+    random.Random(0).shuffle(values)  # noqa: S311  # тестовые данные, не криптография
     for r, v in zip(body, values, strict=True):
         r[-1] = v
     target.write_text("\n".join([header, *(",".join(r) for r in body)]) + "\n", encoding="utf-8")
@@ -692,7 +692,7 @@ def test_created_at_naive_is_utc_and_default_code_version(tmp_path: Path) -> Non
     assert now.created_at.endswith("Z")
 
 
-# ------------------------------------------------------------------ inputs / manifest / io
+# ------------------------------------------------------------------ входы / манифест / IO
 
 
 def test_manifest_verification(sample_dir: Path, tmp_path: Path) -> None:
@@ -735,7 +735,7 @@ def test_write_audit_json_atomic_and_never_inside_raw(sample_dir: Path, tmp_path
     out = tmp_path / "deep" / "dir" / "audit.json"
     write_audit_json(audit, out, raw_dir=sample_dir)
     assert out.read_text(encoding="utf-8") == audit_json(audit)
-    assert [p.name for p in out.parent.iterdir()] == ["audit.json"]  # no temp leftovers
+    assert [p.name for p in out.parent.iterdir()] == ["audit.json"]  # без временных хвостов
     with pytest.raises(DataValidationError, match="raw data directory"):
         write_audit_json(audit, sample_dir / "audit.json", raw_dir=sample_dir)
     assert not (sample_dir / "audit.json").exists()
@@ -753,7 +753,7 @@ def test_atomic_write_cleans_temp_on_failure(
     assert list(tmp_path.iterdir()) == []
 
 
-# ------------------------------------------------------------------ schema degradation
+# ------------------------------------------------------------------ деградация схемы
 
 
 def test_missing_critical_columns_still_return_an_audit(tmp_path: Path) -> None:
@@ -761,7 +761,7 @@ def test_missing_critical_columns_still_return_an_audit(tmp_path: Path) -> None:
     audit = audit_of(tmp_path, ["AAA,1,1,1,1,1,1,0"], header=header)
     assert audit.schema_audit.critical
     assert any("timestamp" in n for n in audit.notes)
-    sym = audit.symbols["AAA"]  # no timestamp column: every row has no timestamp
+    sym = audit.symbols["AAA"]  # колонки timestamp нет: все строки без времени
     assert (sym.rows, sym.timestamps.nat_rows, sym.grid_rows) == (1, 1, 0)
     assert audit.common_period is None
 
@@ -810,7 +810,7 @@ def test_run_audit_with_frame_and_grids(sample_dir: Path) -> None:
         assert grid["ts"].is_unique
 
 
-# ------------------------------------------------------------------ config
+# ------------------------------------------------------------------ конфиг
 
 
 def test_config_validation() -> None:
@@ -870,7 +870,7 @@ def test_misaligned_duplicate_is_full_duplicate_on_misaligned_ts(tmp_path: Path)
 
 
 def test_rd_value_next_bar_correlation_skips_pairs_across_gaps(tmp_path: Path) -> None:
-    minutes = [0, 1, 2, 3, 5, 6, 7, 8]  # minute 4 missing
+    minutes = [0, 1, 2, 3, 5, 6, 7, 8]  # минута 4 пропущена
     close = [100.0, 101.0, 100.5, 102.0, 101.0, 103.0, 102.0, 104.5]
     rd = [0.3, -1.0, 0.8, 0.1, 2.0, -0.5, 1.5, 0.7]
     lines = [
@@ -878,7 +878,7 @@ def test_rd_value_next_bar_correlation_skips_pairs_across_gaps(tmp_path: Path) -
         for m, c, r in zip(minutes, close, rd, strict=True)
     ]
     stats = audit_of(tmp_path, lines).symbols["AAA"].rd_value
-    # rd at grid row i pairs with log(c[i+1]/c[i]); the pair (minute 3 -> 5) crosses the gap
+    # rd в строке сетки i парный к log(c[i+1]/c[i]); пара (минута 3 -> 5) через гэп отброшена
     pairs = [(i, i + 1) for i in range(7) if minutes[i + 1] - minutes[i] == 1]
     assert len(pairs) == 6
     x = [rd[i] for i, _ in pairs]
@@ -898,11 +898,11 @@ def _h(agreement: float | None) -> module.LeakHorizon:
 @pytest.mark.parametrize(
     ("future", "past", "expected"),
     [
-        ([0.75], [0.5], "LOW"),  # difference exactly equals the margin (0.25): strict >
-        ([0.76], [0.5], "HIGH"),  # slightly above the margin
-        ([0.5, 0.75], [0.5, 0.3], "LOW"),  # maxima are compared: 0.75 - 0.5
+        ([0.75], [0.5], "LOW"),  # разница равна порогу (0.25): строгое >
+        ([0.76], [0.5], "HIGH"),  # чуть выше порога
+        ([0.5, 0.75], [0.5, 0.3], "LOW"),  # сравниваются максимумы: 0.75 - 0.5
         ([0.3, 0.76], [0.1, 0.5], "HIGH"),
-        ([0.9], [], "LOW"),  # future present, past absent
+        ([0.9], [], "LOW"),  # будущее есть, прошлого нет
         ([], [0.9], "LOW"),
         ([None], [0.5], "LOW"),
         ([0.9], [None], "LOW"),

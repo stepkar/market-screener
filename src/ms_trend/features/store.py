@@ -1,13 +1,13 @@
-"""Offline feature matrix: ``data/features/1m/<version>/<SYMBOL>.parquet`` + derived manifest.
+"""Оффлайн-матрица фич: ``data/features/1m/<version>/<SYMBOL>.parquet`` + производный манифест.
 
-One file per symbol with the keys ``(symbol, timestamp)`` (``timestamp`` = open time of the
-window's last row, ``datetime64[ms, UTC]`` like the labels) and one float32 column per feature in
-schema order. Rows are exactly the sampler's valid windows (``data/sampling.py``); windows are
-gathered and featurised in chunks so the ``(N, 64, 6)`` tensor never exists whole.
+По одному файлу на символ с ключами ``(symbol, timestamp)`` (``timestamp`` — время открытия
+последней строки окна, ``datetime64[ms, UTC]``, как у меток) и одним float32-столбцом на фичу
+в порядке схемы. Строки в точности соответствуют валидным окнам сэмплера
+(``data/sampling.py``); окна собираются и превращаются в фичи чанками, чтобы тензор
+``(N, 64, 6)`` никогда не материализовался целиком.
 
-Only ``timestamp`` and the six ``DS_COLUMNS`` reach the builder (plus ``segment_id`` /
-``stale_run`` for the sampler). ``outlier``, label columns and the raw ``signal_barrier`` are not
-read.
+В билдер попадают только ``timestamp`` и шесть ``DS_COLUMNS`` (плюс ``segment_id`` /
+``stale_run`` для сэмплера). ``outlier``, столбцы меток и сырой ``signal_barrier`` не читаются.
 """
 
 from __future__ import annotations
@@ -58,18 +58,18 @@ _KEY_COLUMNS: Final = ("symbol", "timestamp")
 
 
 def manifest_name(timeframe: str = TIMEFRAME) -> str:
-    """Name of the derived manifest of a feature matrix (``features-<tf>``)."""
+    """Имя производного манифеста матрицы фич (``features-<tf>``)."""
     return f"features-{timeframe}"
 
 
 def features_dir(root: Path, config: FeatureSetConfig, timeframe: str = TIMEFRAME) -> Path:
-    """``<root>/<tf>/<version>``."""
+    """Путь ``<root>/<tf>/<version>``."""
     return root / timeframe / config.version
 
 
 @dataclass(frozen=True, eq=False)
 class FeatureBuild:
-    """Outcome of :func:`build_feature_dataset`."""
+    """Результат :func:`build_feature_dataset`."""
 
     manifest: DerivedManifest
     schema: dict[str, Any]
@@ -84,7 +84,7 @@ class FeatureBuild:
 def feature_chunks(
     windows: SymbolWindows, config: FeatureSetConfig, chunk_size: int = DEFAULT_CHUNK_SIZE
 ) -> Iterator[tuple[np.ndarray[Any, Any], np.ndarray[Any, Any]]]:
-    """Yield ``(end timestamps (n,), features (n, F) float32)`` for consecutive valid windows."""
+    """Отдавать ``(конечные timestamps (n,), фичи (n, F) float32)`` по чанкам валидных окон."""
     if chunk_size < 1:
         msg = "chunk_size must be >= 1"
         raise ValueError(msg)
@@ -99,7 +99,7 @@ def feature_chunks(
 def _symbol_frame(
     windows: SymbolWindows, config: FeatureSetConfig, chunk_size: int
 ) -> pd.DataFrame:
-    """Keys plus features of one symbol, featurised chunk by chunk."""
+    """Ключи и фичи одного символа, посчитанные по чанкам."""
     stamps: list[np.ndarray[Any, Any]] = []
     matrices: list[np.ndarray[Any, Any]] = []
     for ts_ms, matrix in feature_chunks(windows, config, chunk_size):
@@ -115,7 +115,7 @@ def _symbol_frame(
 
 
 def read_features(path: Path) -> pd.DataFrame:
-    """One symbol's feature file: ``symbol``, ``timestamp`` and the float32 feature columns."""
+    """Файл фич одного символа: ``symbol``, ``timestamp`` и float32-столбцы фич."""
     return pd.read_parquet(path, engine="pyarrow")
 
 
@@ -128,9 +128,9 @@ def _clean_files(clean_dir: Path, manifest: Path | None) -> list[Path]:
 
 
 def _publish(staged: Path, final: Path) -> None:
-    """Replace ``final`` by ``staged``; only an earlier feature directory may be replaced."""
+    """Заменить ``final`` на ``staged``; заменять можно только старый каталог фич."""
     backup = final.with_name(f"{final.name}.old")
-    if backup.exists() and not final.exists():  # an earlier run died between the two renames
+    if backup.exists() and not final.exists():  # прошлый запуск упал между двумя переименованиями
         backup.replace(final)
     if final.exists():
         for entry in final.iterdir():
@@ -164,7 +164,7 @@ class _Staged:
 
 
 def _check_restricted(out_dir: Path, wanted: Collection[str] | None) -> None:
-    """A restricted build replaces the whole directory: it must not drop other symbols."""
+    """Ограниченная сборка переписывает каталог целиком и не должна удалять чужие символы."""
     if wanted is None or not out_dir.is_dir():
         return
     keep = {symbol_filename(s) for s in wanted}
@@ -184,7 +184,7 @@ def _stage_symbols(
     config: FeatureSetConfig,
     chunk_size: int,
 ) -> _Staged:
-    """Featurise the clean files one symbol at a time into ``staged``."""
+    """Посчитать фичи из clean-файлов по одному символу в каталог ``staged``."""
     result = _Staged([], [], dict.fromkeys((r.value for r in SampleExclusion), 0), [], 0)
     seen: set[str] = set()
     for source in files:
@@ -232,11 +232,11 @@ def build_feature_dataset(  # noqa: PLR0913
     created_at: dt.datetime | None = None,
     code_version: str | None = None,
 ) -> FeatureBuild:
-    """Featurise every valid window of ``clean-v1`` and store matrix, manifest and schema.
+    """Посчитать фичи для каждого валидного окна ``clean-v1`` и сохранить матрицу, манифест, схему.
 
-    ``clean_manifest`` makes the clean files be verified by SHA-256 first. Symbols are read and
-    written one at a time; the parquet directory is staged and swapped in; ``clean_dir`` is only
-    read. ``symbols`` restricts the build (e.g. to a universe).
+    С ``clean_manifest`` исходные clean-файлы сперва проверяются по SHA-256. Символы читаются
+    и пишутся по одному; каталог Parquet готовится во временной директории и подменяется;
+    ``clean_dir`` открывается только на чтение. ``symbols`` ограничивает сборку подмножеством.
     """
     cfg = config or default_config()
     if chunk_size < 1:

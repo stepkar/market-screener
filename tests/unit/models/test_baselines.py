@@ -1,4 +1,4 @@
-"""Tests for the direction baselines: majority, stratified random, rule-based."""
+"""Тесты бейзлайнов направления: majority, stratified random, rule-based."""
 
 from __future__ import annotations
 
@@ -44,7 +44,7 @@ CLOSE = DS_COLUMNS.index("close")
 
 
 def windows_from_close(close: Array, length: int | None = None) -> Array:
-    """``(n, length, 6)`` windows whose close is given as ``(n, length)``; other columns junk."""
+    """Окна ``(n, length, 6)`` с заданным close ``(n, length)``; остальные колонки — мусор."""
     n = len(close)
     length = close.shape[1] if length is None else length
     out = np.ones((n, length, 6), dtype=np.float64)
@@ -58,7 +58,7 @@ def small(**kw: Any) -> RuleBasedDirection:
     return RuleBasedDirection(**params)
 
 
-# ---------------------------------------------------------------- majority / stratified
+# ---------------------------------------------------------------- majority / стратифицированный
 
 
 def test_protocol_and_task() -> None:
@@ -74,12 +74,12 @@ def test_protocol_and_task() -> None:
 
 def test_majority_uses_only_the_given_train_labels() -> None:
     y = np.array([1, 1, 1, 1, 0, -1, -1, 0, 0, 0], dtype=np.int8)
-    train = np.arange(y.size) < 6  # the mask of the split's train part
+    train = np.arange(y.size) < 6  # маска train-части сплита
     model = MajorityBaseline().fit(np.zeros((6, 2), dtype=np.float32), y[train])
     assert model.shares == (1 / 6, 1 / 6, 4 / 6)
     assert model.majority_class == 1
     all_rows = MajorityBaseline().fit(np.zeros((10, 2), dtype=np.float32), y)
-    assert all_rows.majority_class == 0  # would differ if val/test labels leaked in
+    assert all_rows.majority_class == 0  # при утечке меток val/test результат бы отличался
     proba = model.predict_proba(np.zeros((5, 2), dtype=np.float32))
     assert proba.dtype == np.float32
     assert proba.shape == (5, 3)
@@ -92,7 +92,7 @@ def test_majority_weights_ties_and_errors() -> None:
     tie = MajorityBaseline().fit(x, np.array([-1, 0, 1, 1], dtype=np.int8))
     assert tie.majority_class == 1
     tie = MajorityBaseline().fit(x, np.array([-1, -1, 1, 1], dtype=np.int8))
-    assert tie.majority_class == -1  # lowest code on ties
+    assert tie.majority_class == -1  # при равенстве побеждает меньший код
     weighted = MajorityBaseline().fit(
         x, np.array([-1, 0, 0, 1], dtype=np.int8), sample_weight=np.array([5.0, 1, 1, 1])
     )
@@ -124,7 +124,7 @@ def test_stratified_deterministic_classes_and_shares() -> None:
     assert (a.sum(axis=1) == 1.0).all()
     freq = a.mean(axis=0)
     assert np.allclose(freq, [0.2, 0.5, 0.3], atol=0.04)
-    # a class may only be drawn if the train had it
+    # выпадать могут только классы, присутствующие в train
     only = StratifiedRandomBaseline(1).fit(x[:3], np.array([0, 0, 1], dtype=np.int8))
     assert only.predict_proba(x)[:, 0].sum() == 0.0
 
@@ -193,11 +193,11 @@ def test_load_wrong_kind_and_missing(tmp_path: Path) -> None:
         MajorityBaseline.load(tmp_path / "missing")
 
 
-# ---------------------------------------------------------------- rule-based: config
+# ---------------------------------------------------------------- rule-based: конфиг
 
 
 def test_config_limit_on_min_duration() -> None:
-    RuleBasedDirection(min_duration=4)  # W=60, L=64: 61 + 3 = 64 closes
+    RuleBasedDirection(min_duration=4)  # W=60, L=64: 61 + 3 = 64 значения close
     with pytest.raises(ConfigError, match=r"min_duration=5.*<= window_length - vol_window"):
         RuleBasedDirection(min_duration=5)
     with pytest.raises(ConfigError, match="exceeds"):
@@ -245,7 +245,7 @@ def test_shape_and_close_validation() -> None:
     assert model.predict_proba(np.ones((0, 8, 6))).shape == (0, 3)
 
 
-# ---------------------------------------------------------------- rule-based: hand numbers
+# ---------------------------------------------------------------- rule-based: ручные кейсы
 
 
 def _predict(model: RuleBasedDirection, close: list[float]) -> int:
@@ -253,12 +253,12 @@ def _predict(model: RuleBasedDirection, close: list[float]) -> int:
 
 
 def test_golden_hand_cases_h3_w3_m2() -> None:
-    # i=7: base=4 (100), path ln(101.5/100), ln(103/100), ln(104.5/100) > 0, share 3/3, final 4.4%.
-    # i=6: base=3 (100), path 0, ln(101.5/100), ln(103/100): share 2/3 < rho=0.7 -> raw NEUTRAL.
+    # i=7: база=4 (100), путь ln(101.5/100), ln(103/100), ln(104.5/100) > 0, доля 3/3, итог 4.4%.
+    # i=6: база=3 (100), путь 0, ln(101.5/100), ln(103/100): доля 2/3 < rho=0.7 -> сырой NEUTRAL.
     up = [100, 100, 100, 100, 100, 101.5, 103, 104.5]
     assert _predict(small(min_duration=1), up) == 1
-    assert _predict(small(min_duration=2), up) == 0  # duration filter needs 2 raw BUY in a row
-    # one more bar of the same drift: i=6 has share 3/3 as well -> BUY with m=2.
+    assert _predict(small(min_duration=2), up) == 0  # фильтр длительности ждёт 2 BUY подряд
+    # ещё один бар того же дрейфа: для i=6 доля тоже 3/3 -> BUY при m=2.
     up2 = [100, 100, 100, 100.5, 101.5, 103, 104.5, 106]
     assert _predict(small(min_duration=2), up2) == 1
     down = [100, 100, 100, 100, 100, 98.5, 97, 95.5]
@@ -266,7 +266,7 @@ def test_golden_hand_cases_h3_w3_m2() -> None:
     assert _predict(small(min_duration=2), down) == 0
     down2 = [100, 100, 100, 99.5, 98.5, 97, 95.5, 94]
     assert _predict(small(min_duration=2), down2) == -1
-    # a move below the delta_min deadband (5 bps) is NEUTRAL
+    # движение ниже мёртвой зоны delta_min (5 б.п.) даёт NEUTRAL
     tiny = [100.0, 100.0, 100.0, 100.0, 100.01, 100.02, 100.03, 100.04]
     assert _predict(small(min_duration=1), tiny) == 0
     assert _predict(small(min_duration=1, delta_min_bps=1.0), tiny) == 1
@@ -274,11 +274,11 @@ def test_golden_hand_cases_h3_w3_m2() -> None:
 
 
 def test_shot_and_retreat_and_drawdown_are_neutral() -> None:
-    # base=100, path 100.8 / 100 / 100.6: positive share 2/3, final 0.6% >= delta
+    # база=100, путь 100.8 / 100 / 100.6: доля плюсов 2/3, итог 0.6% >= delta
     shot = [100, 100, 100, 100, 100, 100.8, 100, 100.6]
     assert _predict(small(min_duration=1, rho=0.7, k=0.1), shot) == 0
     assert _predict(small(min_duration=1, rho=0.6, k=0.1), shot) == 1
-    # dip first: base=100, path 99 / 101 / 102 -> drawdown 1% beyond alpha * delta
+    # сначала просадка: база=100, путь 99 / 101 / 102 -> просадка 1% глубже alpha * delta
     dip = [100, 100, 100, 100, 100, 99.0, 101.0, 102.0]
     assert _predict(small(min_duration=1, rho=0.6, k=0.1), dip) == 0
     assert _predict(small(min_duration=1, rho=0.6, alpha=10.0, k=0.1), dip) == 1
@@ -290,38 +290,38 @@ def test_sigma_uses_w_returns_and_oldest_close_matters_exactly_for_m4() -> None:
     three = RuleBasedDirection(min_duration=3)
     assert int(base.predict_class(windows_from_close(drift[None]))[0]) == 1
     shifted = drift.copy()
-    shifted[0] *= 1.5  # the oldest close enters sigma of position 60 only (closes 0..60)
+    shifted[0] *= 1.5  # самый старый close входит лишь в sigma позиции 60 (индексы 0..60)
     batch = windows_from_close(shifted[None])
-    assert int(base.predict_class(batch)[0]) == 0  # sigma_60 explodes -> raw_60 NEUTRAL
-    assert int(three.predict_class(batch)[0]) == 1  # positions 61..63 never see close[0]
+    assert int(base.predict_class(batch)[0]) == 0  # sigma_60 взлетает -> raw_60 NEUTRAL
+    assert int(three.predict_class(batch)[0]) == 1  # позиции 61..63 не видят close[0]
     shifted = drift.copy()
-    shifted[1] *= 1.5  # inside every sigma window of positions 61..63 and of 60
+    shifted[1] *= 1.5  # попадает в окно sigma всех позиций 60..63
     assert int(three.predict_class(windows_from_close(shifted[None]))[0]) == 0
 
 
 def test_documented_sigma_t_instead_of_sigma_t_minus_h() -> None:
-    # Calm until the path start, then a volatile but net rising path (+2% / -1% steps).
+    # Штиль до начала пути, затем волатильный, но растущий в сумме путь (шаги +2% / -1%).
     steps = np.concatenate([np.zeros(54), np.tile([0.02, -0.01], 5)])
     close = 100.0 * np.exp(np.concatenate([[0.0], np.cumsum(steps)]))[1:]
     assert close.size == L
     lc = np.log(close)
     sigma_t = float(rolling_sigma(lc, np.array([63]), 60)[0])
-    padded = np.concatenate([np.full(10, lc[0]), lc])  # calm history before the window
+    padded = np.concatenate([np.full(10, lc[0]), lc])  # спокойная история до окна
     sigma_before = float(rolling_sigma(padded, np.array([63]), 60)[0])
     path = horizon_paths(lc, np.array([53]), 10)[0]
     assert sigma_before == 0.0
     assert (path > 0).all()
-    assert path[-1] >= 5e-4  # sigma_{t-H} = 0 would give BUY ...
-    assert path[-1] < 3.0 * sigma_t * math.sqrt(10)  # ... but delta from sigma_t blocks it
+    assert path[-1] >= 5e-4  # при sigma_{t-H} = 0 получился бы BUY...
+    assert path[-1] < 3.0 * sigma_t * math.sqrt(10)  # ...но порог delta от sigma_t его режет
     model = RuleBasedDirection(k=3.0, min_duration=1)
     assert int(model.predict_class(windows_from_close(close[None]))[0]) == 0
 
 
-# ---------------------------------------------------------------- rule-based: reference loop
+# ---------------------------------------------------------------- rule-based: эталонный цикл
 
 
 def _reference(model: RuleBasedDirection, close: Array) -> int:
-    """Per-bar loop using the labeler's own sigma / path helpers."""
+    """Побарный эталон через функции sigma и path из разметчика."""
     lc = np.log(close)
     h, w = model.horizon, model.vol_window
     raws = []
@@ -380,13 +380,13 @@ def test_chunking_does_not_change_the_result(monkeypatch: pytest.MonkeyPatch) ->
     assert np.array_equal(RuleBasedDirection(min_duration=2).predict_class(win), whole)
 
 
-# ---------------------------------------------------------------- causality / poison / parity
+# ---------------------------------------------------------------- каузальность / паритет
 
 
 def _trending_frame(
     make_series: Callable[..., pd.DataFrame], rows: int = 900, seed: int = 4
 ) -> pd.DataFrame:
-    """Valid clean-like frame with trending closes (all three classes appear)."""
+    """Валидный фрейм с трендовыми close (встречаются все три класса)."""
     frame = make_series(seed, rows)
     rng = np.random.default_rng(seed)
     drift = np.repeat(rng.normal(0.0, 1.2e-3, rows // 40 + 1), 40)[:rows]
@@ -446,7 +446,7 @@ def test_only_close_is_read_and_poison_columns_do_not_matter(
         poisoned[:, :, idx] = rng.normal(size=poisoned.shape[:2])
     assert np.array_equal(model.predict_proba(poisoned), base)
 
-    # signal_barrier / rating are not window columns at all and cannot be fed
+    # signal_barrier и rating вообще не входят в колонки окна
     assert FORBIDDEN_MODEL_INPUTS.isdisjoint(DS_COLUMNS)
     with_extra = frame.copy()
     with_extra["signal_barrier"] = rng.choice([-1, 1], size=len(frame))
@@ -463,7 +463,7 @@ def test_only_close_is_read_and_poison_columns_do_not_matter(
 
 
 def _online_window(frame: pd.DataFrame, end_row: int) -> Array:
-    """JSON envelope -> WindowValidator -> ValidatedWindow.array (batch of one)."""
+    """JSON-конверт -> WindowValidator -> ValidatedWindow.array (батч из одного окна)."""
     symbol = str(frame["symbol"].iloc[0])
     first = end_row - (L - 1)
     end_ts = int(frame["timestamp"].iloc[end_row])
@@ -510,7 +510,7 @@ def test_offline_equals_online_for_every_shifted_window(
         StratifiedRandomBaseline(5).fit(windows[:6], y),
     ]
     for model in models:
-        # save -> load must not change a single prediction
+        # save -> load не должно менять ни одного прогноза
         model.save(tmp_path / model.kind)
         model = type(model).load(tmp_path / model.kind)  # noqa: PLW2901
         offline = model.predict_proba(windows)
@@ -519,13 +519,13 @@ def test_offline_equals_online_for_every_shifted_window(
             end_row = int(positions[pos]) + (L - 1)
             online = model.predict_proba(_online_window(frame, end_row))
             assert np.array_equal(online[0], offline[pos]), (model.kind, end_row)
-        # shifting the window by one bar equals the offline window of the next end
+        # сдвиг окна на один бар совпадает с оффлайн-окном следующего момента
         a, b = int(positions[10]), int(positions[11])
         assert b == a + 1
         assert np.array_equal(model.predict_proba(_online_window(frame, b + L - 1))[0], offline[11])
 
 
-# ---------------------------------------------------------------- artifact
+# ---------------------------------------------------------------- артефакт
 
 
 def test_artifact_roundtrip_and_determinism(tmp_path: Path) -> None:

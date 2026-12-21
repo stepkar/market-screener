@@ -1,4 +1,4 @@
-"""JSON-safe serialisation shared by all evaluation result dataclasses."""
+"""JSON-безопасная сериализация для всех датаклассов результатов оценки."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ import numpy as np
 
 
 def to_jsonable(obj: object) -> Any:  # noqa: ANN401, PLR0911
-    """Convert nested results to JSON-able objects; NaN/inf become ``None``."""
+    """Преобразовать вложенные результаты в JSON-совместимый вид; NaN/inf -> ``None``."""
     if dataclasses.is_dataclass(obj) and not isinstance(obj, type):
         return {f.name: to_jsonable(getattr(obj, f.name)) for f in dataclasses.fields(obj)}
     if isinstance(obj, dict):
@@ -36,10 +36,10 @@ def _key(key: object) -> str:
 
 
 class Result:
-    """Mixin giving frozen result dataclasses a ``to_dict`` method."""
+    """Миксин, добавляющий frozen-датаклассам результатов метод ``to_dict``."""
 
     def to_dict(self) -> dict[str, object]:
-        """Return a ``json.dumps``-able dict (no NaN, class keys by name)."""
+        """Вернуть словарь для ``json.dumps`` (без NaN, ключи классов — по имени)."""
         out = to_jsonable(self)
         assert isinstance(out, dict)  # noqa: S101
         return out

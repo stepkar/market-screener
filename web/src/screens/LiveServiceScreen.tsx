@@ -68,8 +68,8 @@ export function LiveServiceScreen({
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [showRaw, setShowRaw] = useState(false);
 
-  // Map each (symbol, slider index) to its own fresh closed minute within [now-14m, now-2m]
-  // so moving the slider sends a distinct windowEndTimestamp, while re-sending the same position triggers DUPLICATE.
+  // Сопоставляем каждой паре (символ, позиция слайдера) свою свежую закрытую минуту в [now-14m, now-2m],
+  // чтобы сдвиг слайдера отправлял новый windowEndTimestamp, а повтор той же позиции давал DUPLICATE.
   const sliceSlotRef = useRef<Map<string, number>>(new Map());
   const usedBySymbolRef = useRef<Map<string, Set<number>>>(new Map());
 
@@ -88,7 +88,7 @@ export function LiveServiceScreen({
       used = new Set<number>();
       usedBySymbolRef.current.set(sym, used);
     }
-    // Prune expired slots (>14 min old)
+    // Удаляем истёкшие слоты (старше 14 мин)
     for (const ts of Array.from(used)) {
       if (ts < minFresh) used.delete(ts);
     }
@@ -250,7 +250,7 @@ export function LiveServiceScreen({
       )}
 
       <div className="grid grid-2">
-        {/* Left: Window Picker & Scenarios */}
+        {/* Слева: выбор окна и сценарии */}
         <div className="stack">
           <div className="card">
             <div className="card-title">
@@ -344,7 +344,7 @@ export function LiveServiceScreen({
           </div>
         </div>
 
-        {/* Right: Live Response Card */}
+        {/* Справа: карточка ответа сервиса */}
         <div className="card stack">
           <div className="card-title" style={{ marginBottom: 0 }}>
             <span>Ответ сервиса</span>

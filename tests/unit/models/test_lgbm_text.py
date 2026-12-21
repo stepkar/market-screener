@@ -1,9 +1,9 @@
-"""check_lgbm_text: the one canonical form of a LightGBM text model, and why it is that strict.
+"""check_lgbm_text: единственная каноничная форма текстовой модели LightGBM и её строгость.
 
-LightGBM's own parser is lenient in places (a stray ``=objective`` line replaces a header value)
-and aborts or crashes the process in others, so the check accepts only what ``model_to_string``
-writes. The tests pin that form against real models, break it in every way the review found and
-more, and fuzz it in a subprocess: whatever the check accepts must load and predict in LightGBM.
+Парсер самого LightGBM местами слишком мягкий (лишняя строка ``=objective`` перетирает поле
+заголовка), а местами падает с abort/SIGSEGV, поэтому проверка принимает только то, что пишет
+``model_to_string``. Тесты фиксируют формат по реальным моделям, ломают его всеми известными
+способами и фаззят в подпроцессе: всё, что прошло проверку, должно загружаться и предсказывать.
 """
 
 from __future__ import annotations
@@ -61,7 +61,7 @@ TREE_KEYS = [
     "is_linear",
     "shrinkage",
 ]
-CRAFTED_TREE: dict[str, str | None] = {  # a 4-leaf tree over the 6 features
+CRAFTED_TREE: dict[str, str | None] = {  # дерево на 4 листа по 6 фичам
     "num_leaves": "4",
     "split_feature": "0 1 2",
     "split_gain": "1 1 1",
@@ -86,16 +86,16 @@ def _train(x: Array, y: Array, **params: Any) -> LgbmDirection:
 
 @pytest.fixture(scope="module")
 def reference(make_xy: Callable[..., tuple[Array, Array]]) -> str:
-    """The text of a small real model: 12 trees (4 iterations), 6 features."""
+    """Текст небольшой реальной модели: 12 деревьев (4 итерации), 6 фичей."""
     x, y = make_xy(1200, 5)
     return _train(x, y).to_bytes().decode("ascii")
 
 
-# ------------------------------------------------------------------ editing helpers
+# ------------------------------------------------------------------ помощники правок
 
 
 def _blocks(text: str) -> tuple[str, list[str], str]:
-    """The header (without its blank line), the tree blocks, the tail from ``end of trees``."""
+    """Заголовок (без пустой строки), блоки деревьев и хвост с ``end of trees``."""
     head, _, rest = text.partition("\n\nTree=0\n")
     sizes = [int(s) for s in head.partition("tree_sizes=")[2].partition("\n")[0].split(" ")]
     body, blocks = f"Tree=0\n{rest}", []
@@ -106,21 +106,21 @@ def _blocks(text: str) -> tuple[str, list[str], str]:
 
 
 def _assemble(head: str, blocks: list[str], tail: str) -> bytes:
-    """Header, blocks and tail as bytes, with ``tree_sizes`` set to the block lengths."""
+    """Собирает заголовок, блоки и хвост в байты, обновляя ``tree_sizes`` по длинам блоков."""
     old = head.partition("tree_sizes=")[2].partition("\n")[0]
     sizes = " ".join(str(len(block)) for block in blocks)
     return f"{head.replace(old, sizes, 1)}\n\n{''.join(blocks)}{tail}".encode()
 
 
 def _edit_tree(text: str, index: int, change: Callable[[list[str]], list[str]]) -> bytes:
-    """``text`` with the lines of tree ``index`` changed by ``change``; the sizes stay exact."""
+    """``text`` со строками дерева ``index``, изменёнными через ``change``; размеры точны."""
     head, blocks, tail = _blocks(text)
     blocks[index] = "\n".join(change(blocks[index].rstrip("\n").split("\n"))) + "\n\n\n"
     return _assemble(head, blocks, tail)
 
 
 def _set_values(text: str, index: int, changes: Mapping[str, str | None]) -> bytes:
-    """Tree ``index`` with the value of some keys replaced (``None`` drops the line)."""
+    """Дерево ``index`` с подменой части ключей (``None`` удаляет строку)."""
 
     def change(lines: list[str]) -> list[str]:
         pairs = [line.partition("=")[::2] for line in lines]
@@ -130,13 +130,13 @@ def _set_values(text: str, index: int, changes: Mapping[str, str | None]) -> byt
 
 
 def _tokens(text: str, key: str) -> list[str]:
-    """The space-separated tokens of ``key`` in tree 0."""
+    """Токены поля ``key`` в дереве 0, разделённые пробелом."""
     lines = _blocks(text)[1][0].rstrip("\n").split("\n")
     return dict(line.partition("=")[::2] for line in lines)[key].split(" ")
 
 
 def _first_is(text: str, key: str, value: str) -> dict[str, str | None]:
-    """``{key: tokens}`` of tree 0 with the first token replaced by ``value``."""
+    """``{key: tokens}`` дерева 0 с заменой первого токена на ``value``."""
     return {key: " ".join([value, *_tokens(text, key)[1:]])}
 
 
@@ -146,7 +146,7 @@ def _sub(text: str, old: str, new: str) -> bytes:
 
 
 def _swap_sizes(text: str) -> bytes:
-    """``text`` with the sizes of its first two trees swapped, so the blocks are cut wrongly."""
+    """``text`` с переставленными размерами первых двух деревьев, чтобы сбить нарезку блоков."""
     head = text.partition("\n\nTree=0\n")[0]
     sizes = head.partition("tree_sizes=")[2].partition("\n")[0].split(" ")
     assert sizes[0] != sizes[1]
@@ -162,12 +162,12 @@ def _foreign_model(**params: Any) -> bytes:
     return lgb.train(settings, data, num_boost_round=3).model_to_string().encode()
 
 
-# ------------------------------------------------------------------ the form, pinned to LightGBM
+# ------------------------------------------------------------------ эталонный формат LightGBM
 
 
 def test_the_reference_is_the_form_lightgbm_writes(reference: str) -> None:
     head, blocks, tail = _blocks(reference)
-    assert re.fullmatch(r"[\x20-\x7e\n]*", reference)  # printable ASCII and LF only
+    assert re.fullmatch(r"[\x20-\x7e\n]*", reference)  # только печатный ASCII и LF
     lines = head.split("\n")
     assert lines[0] == "tree"
     assert [line.partition("=")[0] for line in lines[1:]] == HEADER_KEYS
@@ -179,7 +179,7 @@ def test_the_reference_is_the_form_lightgbm_writes(reference: str) -> None:
         assert block.endswith("\n\n\n")
     assert tail.startswith("end of trees\n\nfeature_importances:\n")
     assert tail.endswith("\nend of parameters\n\npandas_categorical:null\n")
-    assert int(_tokens(reference, "num_leaves")[0]) >= 4  # the tree mutations need a real tree
+    assert int(_tokens(reference, "num_leaves")[0]) >= 4  # мутациям нужно невырожденное дерево
 
 
 def test_trees_part_ends_with_end_of_trees(reference: str) -> None:
@@ -189,7 +189,7 @@ def test_trees_part_ends_with_end_of_trees(reference: str) -> None:
     assert reference.encode().startswith(part)
 
 
-# ------------------------------------------------------------------ real models of every shape
+# ------------------------------------------------------------------ реальные модели всех форм
 
 
 def _with_constant_column(x: Array) -> Array:
@@ -245,10 +245,10 @@ def test_real_models_of_every_shape_are_accepted(
     text = data.decode("ascii")
     single = [i for i, block in enumerate(_blocks(text)[1]) if "num_leaves=1\n" in block]
     if name == "single_leaf_trees_after_the_first_iteration":
-        assert any(i >= 3 for i in single)  # LightGBM keeps single-leaf trees of later iterations
+        assert any(i >= 3 for i in single)  # LightGBM оставляет однолистовые деревья
     if name == "constant_features_all_single_leaf":
         assert len(single) == model.best_iteration_ * 3
-        assert "feature_importances:\n\nparameters:\n" in text  # an empty importance list
+        assert "feature_importances:\n\nparameters:\n" in text  # пустой список важностей
         assert "feature_infos=none none none none none none\n" in text
     if name == "one_constant_column":
         assert "none" in text.partition("feature_infos=")[2].partition("\n")[0].split(" ")
@@ -257,10 +257,10 @@ def test_real_models_of_every_shape_are_accepted(
 def test_a_single_leaf_tree_has_the_same_keys_with_empty_arrays(
     make_xy: Callable[..., tuple[Array, Array]],
 ) -> None:
-    """LightGBM writes no shorter form for ``num_leaves=1``: every key, the arrays empty."""
+    """Для ``num_leaves=1`` LightGBM не сокращает формат: все ключи на месте, массивы пусты."""
     text = VARIANTS["constant_features_all_single_leaf"](*make_xy(1500, 3)).to_bytes().decode()
     _, blocks, _ = _blocks(text)
-    assert len(blocks) == 3  # one iteration: the first one is kept even if it cannot split
+    assert len(blocks) == 3  # одна итерация: первая сохраняется даже без сплитов
     for block in blocks:
         pairs = [line.partition("=")[::2] for line in block.rstrip("\n").split("\n")]
         fields = dict(pairs)
@@ -281,10 +281,10 @@ def test_a_hand_made_tree_of_the_same_form_is_accepted(reference: str) -> None:
     assert check_lgbm_text(_set_values(reference, 0, CRAFTED_TREE)) == NAMES
 
 
-# ------------------------------------------------------------------ every way to break it
+# ------------------------------------------------------------------ все способы сломать текст
 
 MALFORMED = [
-    # text and framing
+    # текст и обрамление
     "empty",
     "words",
     "not_tree_first_line",
@@ -294,7 +294,7 @@ MALFORMED = [
     "non_ascii_header",
     "non_ascii_tree",
     "non_ascii_tail",
-    # header
+    # заголовок
     "objective_line_before_tree_sizes",
     "empty_key_in_header",
     "duplicate_header_key",
@@ -323,7 +323,7 @@ MALFORMED = [
     "tree_sizes_swapped",
     "tree_sizes_zero",
     "tree_sizes_text",
-    # trees
+    # деревья
     "tree_extra_key",
     "tree_duplicate_key",
     "tree_empty_key",
@@ -353,7 +353,7 @@ MALFORMED = [
     "child_out_of_range",
     "node_used_twice",
     "unreachable_cycle",
-    # tail
+    # хвост
     "no_trailer",
     "no_importance_list",
     "importance_of_unknown_feature",
@@ -374,7 +374,7 @@ MALFORMED = [
 
 
 def _cases(text: str) -> dict[str, tuple[bytes, str]]:
-    """Every malformation: the bytes and a pattern of the ``ArtifactError`` message."""
+    """Все порчи: байты и шаблон сообщения ``ArtifactError``."""
     importance = re.search(r"feature_importances:\n(f\d)=(\d+)\n", text)
     assert importance is not None
     section, name = importance.group(0), importance.group(1)
@@ -569,7 +569,7 @@ def test_malformed_text_is_an_artifact_error_before_lightgbm_sees_it(
 
 
 def test_a_huge_numeric_token_is_refused_at_once(reference: str) -> None:
-    """A token of 300 000 digits that ends in a letter must not keep a regex busy."""
+    """Токен из 300 000 цифр с буквой в конце не должен вешать регулярку."""
     data = _set_values(reference, 0, _first_is(reference, "threshold", "1" * 300_000 + "x"))
     started = time.perf_counter()
     with pytest.raises(ArtifactError, match="threshold must hold plain numbers"):
@@ -577,7 +577,7 @@ def test_a_huge_numeric_token_is_refused_at_once(reference: str) -> None:
     assert time.perf_counter() - started < 2.0
 
 
-# ------------------------------------------------------------------ fuzz: accepted means safe
+# ------------------------------------------------------------------ фаззинг: принято = безопасно
 
 FUZZ_SCRIPT = """
 import json, sys
@@ -629,7 +629,7 @@ def _byte_op(data: bytes, rng: random.Random) -> bytes:
         return data
     i = rng.randrange(len(data))
     if rng.random() < 0.3:
-        return data[: rng.randrange(1, len(data))]  # truncated
+        return data[: rng.randrange(1, len(data))]  # обрезка
     return data[:i] + bytes([rng.randrange(256)]) + data[i + 1 :]
 
 
@@ -642,7 +642,7 @@ def _digit_op(data: bytes, rng: random.Random) -> bytes:
 
 
 def _tokens_op(data: bytes, rng: random.Random) -> bytes:
-    """Change or swap tokens of one tree array line (the value-level damage)."""
+    """Меняет или переставляет токены в одной строчке массива дерева (порча значений)."""
     lines = list(ARRAY_LINE.finditer(data))
     if not lines:
         return data
@@ -668,7 +668,7 @@ def _sizes_op(data: bytes, rng: random.Random) -> bytes:
 
 
 def _block_op(data: bytes, rng: random.Random) -> bytes:
-    """Drop or repeat one whole tree block."""
+    """Удаляет или дублирует один целый блок дерева."""
     starts = [m.start() for m in re.finditer(rb"^Tree=\d+$", data, flags=re.M)]
     if len(starts) < 2:
         return data
@@ -683,8 +683,8 @@ MUTATIONS = [_line_op, _byte_op, _sizes_op, _block_op, *[_digit_op] * 3, *[_toke
 
 
 def _fuzz_variants(reference: str, count: int) -> list[bytes]:
-    """The reference, the review's PoC and ``count - 2`` damaged copies; the seed is fixed."""
-    rng = random.Random(20_261_209)  # noqa: S311  # a reproducible fuzz, not cryptography
+    """Эталон, PoC и ``count - 2`` испорченных копий с фиксированным seed."""
+    rng = random.Random(20_261_209)  # noqa: S311  # воспроизводимый фаззинг, не криптография
     original = reference.encode()
     poc = original.replace(b"\ntree_sizes=", b"\n=objective\ntree_sizes=", 1)
     variants = [original, poc]
@@ -708,7 +708,7 @@ def test_whatever_the_check_accepts_loads_and_predicts_in_lightgbm(
         dtype=np.float32,
     )
     env = {**os.environ, "PYTHONPATH": str(ROOT / "src")}
-    proc = subprocess.run(  # noqa: S603  # fixed argv, no user input
+    proc = subprocess.run(  # noqa: S603  # фиксированный argv, без пользовательского ввода
         [sys.executable, "-c", FUZZ_SCRIPT, str(tmp_path), json.dumps(probe.tolist())],
         capture_output=True,
         text=True,
@@ -716,11 +716,11 @@ def test_whatever_the_check_accepts_loads_and_predicts_in_lightgbm(
         env=env,
         check=False,
     )
-    # a negative code is a signal (SIGSEGV, SIGABRT ...): LightGBM died on text the check accepted
+    # отрицательный код — сигнал (SIGSEGV, SIGABRT...): LightGBM упал на принятом проверкой тексте
     assert proc.returncode == 0, (proc.returncode, proc.stderr[-2000:])
     counts = json.loads(proc.stdout.strip().splitlines()[-1])
     assert counts["accepted"] + counts["rejected"] == len(variants)
-    assert counts["accepted"] >= 30  # the fuzz really reaches LightGBM with changed text ...
-    assert counts["rejected"] >= 100  # ... and the check really rejects most of the damage
-    # LightGBM may still refuse some accepted text with an exception (it knows its own parameter
-    # names, which the check does not pin): the safe outcome. Only a signal above is a failure.
+    assert counts["accepted"] >= 30  # фаззер реально доходит до LightGBM с правками...
+    assert counts["rejected"] >= 100  # ...а проверка отсеивает большую часть порчи
+    # LightGBM может отклонить часть принятого текста исключением (он сам валидирует имена
+    # параметров, которые проверка не фиксирует) — это безопасно. Провал — только сигнал выше.

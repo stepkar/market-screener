@@ -1,4 +1,4 @@
-"""Tests for the artifact format: write, verify, load."""
+"""Тесты формата артефактов: запись, проверка, загрузка."""
 
 from __future__ import annotations
 
@@ -178,7 +178,7 @@ def test_model_name_is_not_content_hashed(
     obj["model_name"] = "other"
     manifest.write_text(json.dumps(obj, sort_keys=True, indent=2) + "\n", encoding="utf-8")
     rewrite_sums(path)
-    verify_artifact(path)  # model_name is not part of the content hash: allowed
+    verify_artifact(path)  # model_name не входит в хеш содержимого: допустимо
 
 
 def test_manifest_files_and_sums_edited_together_fails_on_version(
@@ -319,7 +319,7 @@ def test_write_artifact_validates_inputs(
     fields = _fields(src)
     payload = _payload(src)
     out = tmp_path / "out"
-    write_artifact(out, manifest_fields=fields, payload=payload)  # roundtrip works
+    write_artifact(out, manifest_fields=fields, payload=payload)  # roundtrip работает
     with pytest.raises(ArtifactError, match="payload files mismatch"):
         write_artifact(out, manifest_fields=fields, payload={**payload, "extra.txt": b""})
     without = {k: v for k, v in payload.items() if k != "metrics.json"}
@@ -435,9 +435,9 @@ def test_lightgbm_loader_rejects_a_model_file_that_is_not_lightgbm_text(
     payload = _payload(src)
     payload["model.lgb.txt"] = payload.pop("model.dummy.json")
     path = write_artifact(tmp_path / "lgb", manifest_fields=fields, payload=payload)
-    assert verify_artifact(path).model_format == "lightgbm-text"  # the files are consistent ...
+    assert verify_artifact(path).model_format == "lightgbm-text"  # файлы согласованы...
     with pytest.raises(ArtifactError, match=r"model\.lgb\.txt: not a LightGBM text model"):
-        load_artifact(path)  # ... but the model file is not a LightGBM text model
+        load_artifact(path)  # ...но файл модели — не текстовая модель LightGBM
 
 
 def test_reason_mapping() -> None:
@@ -514,7 +514,7 @@ def test_load_uses_verified_bytes_not_disk(
         data = real_read(self)
         calls.append(self.name)
         if self.name == "model.dummy.json":
-            self.write_bytes(swapped)  # attacker replaces the file right after it was hashed
+            self.write_bytes(swapped)  # злоумышленник подменяет файл сразу после хеширования
         return data
 
     monkeypatch.setattr(type(path), "read_bytes", read_then_swap)
@@ -550,7 +550,7 @@ def test_deeply_nested_json_is_an_artifact_error_not_a_recursion_error(
 ) -> None:
     nested = b"[" * 100_000 + b"]" * 100_000
     path = make_artifact(artifacts_dir)
-    (path / MANIFEST_NAME).write_bytes(nested)  # the sums are rewritten: only the parse can fail
+    (path / MANIFEST_NAME).write_bytes(nested)  # суммы пересчитаны: упасть может только парсинг
     rewrite_sums(path)
     with pytest.raises(ArtifactError, match=rf"{re.escape(MANIFEST_NAME)}: invalid JSON") as info:
         verify_artifact(path)

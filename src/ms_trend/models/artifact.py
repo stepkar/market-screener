@@ -1,8 +1,8 @@
-"""Model artifact format: manifest, hashing, SHA256SUMS, atomic write, verify and load.
+"""Формат артефакта модели: манифест, хеши, SHA256SUMS, атомарная запись, проверка и загрузка.
 
-An artifact is a directory ``<artifacts_dir>/<task>/<tf>/<version>/`` holding a model file,
-JSON side files, ``model-manifest.json`` and ``SHA256SUMS``.
-Only JSON and native text formats are used.
+Артефакт — это каталог ``<artifacts_dir>/<task>/<tf>/<version>/`` с файлом модели,
+вспомогательными JSON-файлами, ``model-manifest.json`` и ``SHA256SUMS``.
+Используются только JSON и нативные текстовые форматы.
 """
 
 from __future__ import annotations
@@ -80,7 +80,7 @@ _TMP_PREFIX: Final = ".tmp-"
 
 
 class TrainingEnv(FrozenModel):
-    """Environment the model was trained in."""
+    """Окружение, в котором обучалась модель."""
 
     python: str
     lightgbm: str | None
@@ -90,7 +90,7 @@ class TrainingEnv(FrozenModel):
 
 
 class Period(FrozenModel):
-    """Closed time interval, UTC."""
+    """Замкнутый интервал времени в UTC."""
 
     start: dt.datetime
     end: dt.datetime
@@ -102,7 +102,7 @@ class Period(FrozenModel):
 
 
 class Periods(FrozenModel):
-    """Train/validation/test periods."""
+    """Периоды train/val/test."""
 
     train: Period | None = None
     val: Period | None = None
@@ -110,7 +110,7 @@ class Periods(FrozenModel):
 
 
 class DataInfo(FrozenModel):
-    """Data lineage of the model."""
+    """Происхождение данных, на которых обучалась модель."""
 
     dataset_manifest_sha256: str | None
     derived_manifest_ids: list[str]
@@ -118,7 +118,7 @@ class DataInfo(FrozenModel):
 
 
 class VersionedHash(FrozenModel):
-    """Version label plus canonical content hash."""
+    """Метка версии и канонический хеш содержимого."""
 
     version: str
     hash: str
@@ -133,14 +133,14 @@ class VersionedHash(FrozenModel):
 
 
 class Compat(FrozenModel):
-    """Contract versions the artifact was built for."""
+    """Версии контрактов, под которые собран артефакт."""
 
     result_contract_version: str
     ds_contract_version: str
 
 
 class ModelManifest(FrozenModel):
-    """Content of ``model-manifest.json``."""
+    """Содержимое файла ``model-manifest.json``."""
 
     manifest_version: Literal[1]
     model_name: str
@@ -176,7 +176,7 @@ class ModelManifest(FrozenModel):
 
 @dataclass(frozen=True, slots=True)
 class LoadedArtifact:
-    """A verified, compatible artifact with its instantiated model."""
+    """Проверенный, совместимый артефакт вместе с загруженной моделью."""
 
     path: Path
     manifest: ModelManifest
@@ -192,7 +192,7 @@ def _require_utc(value: dt.datetime) -> dt.datetime:
 
 
 def check_version(version: str) -> str:
-    """Return ``version`` if it is a well-formed version string, else raise ``ArtifactError``."""
+    """Вернуть ``version``, если строка валидна; иначе бросить ``ArtifactError``."""
     if not VERSION_RE.fullmatch(version):
         msg = f"invalid version {version!r}: expected <prefix>-<tf>-<yyyymmdd>-<hash8>"
         raise ArtifactError(msg)
@@ -200,18 +200,18 @@ def check_version(version: str) -> str:
 
 
 def sha256_hex(data: bytes) -> str:
-    """Hex sha256 of ``data``."""
+    """SHA-256 от ``data`` в шестнадцатеричном виде."""
     return hashlib.sha256(data).hexdigest()
 
 
 def canonical_json_sha256(obj: object) -> str:
-    """sha256 of the canonical JSON encoding (sorted keys, compact, UTF-8)."""
+    """SHA-256 канонического JSON (сортированные ключи, компактный формат, UTF-8)."""
     text = json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return sha256_hex(text.encode("utf-8"))
 
 
 def content_short_hash(files: Mapping[str, str]) -> str:
-    """First 8 hex of sha256 over ``"<sha>  <name>\\n"`` lines of payload files, sorted by name."""
+    """Первые 8 hex-символов SHA-256 от строк ``"<sha>  <name>\\n"`` рабочих файлов по имени."""
     payload = "".join(
         f"{digest}  {name}\n"
         for name, digest in sorted(files.items())
@@ -223,7 +223,7 @@ def content_short_hash(files: Mapping[str, str]) -> str:
 def build_version(
     task: Task, timeframe: Timeframe, created_at: dt.datetime, files: Mapping[str, str]
 ) -> str:
-    """``<prefix>-<tf>-<yyyymmdd>-<shorthash8>``; ``ValueError`` for tasks without a prefix."""
+    """``<prefix>-<tf>-<yyyymmdd>-<shorthash8>``; для задач без префикса — ``ValueError``."""
     prefix = _TASK_PREFIXES.get(task)
     if prefix is None:
         msg = f"task {task.value!r} has no artifact version prefix"
@@ -233,7 +233,7 @@ def build_version(
 
 
 def check_file_name(name: str) -> str:
-    """Return ``name`` if it is a plain file name, else raise ``ArtifactError``."""
+    """Вернуть ``name``, если это простое имя файла; иначе бросить ``ArtifactError``."""
     if not _NAME_RE.fullmatch(name) or ".." in name:
         msg = f"invalid artifact file name {name!r}"
         raise ArtifactError(msg)
@@ -332,7 +332,7 @@ def _as_utc_datetime(value: object) -> dt.datetime:
 
 
 def _commit(parent: Path, final: Path, files: Mapping[str, bytes]) -> None:
-    """Write ``files`` into a temp dir under ``parent`` and rename it to ``final``."""
+    """Записать ``files`` во временный каталог внутри ``parent`` и переименовать в ``final``."""
     try:
         parent.mkdir(parents=True, exist_ok=True)
         tmp = Path(tempfile.mkdtemp(prefix=_TMP_PREFIX, dir=parent))
@@ -360,14 +360,14 @@ def write_artifact(
     manifest_fields: Mapping[str, object],
     payload: Mapping[str, bytes],
 ) -> Path:
-    """Write a new artifact atomically and return its directory.
+    """Атомарно записать новый артефакт и вернуть его каталог.
 
-    ``manifest_fields`` holds every manifest field except ``version``, ``files`` and
-    ``manifest_version`` (computed here); ``feature_schema`` and ``label_definition`` need only
-    ``version`` (their ``hash`` is computed from the payload files). ``payload`` maps file name to
-    bytes and must hold exactly the model file for ``model_format`` plus the five JSON side files.
-    The directory is built under ``.tmp-*`` and renamed into place; existing versions are never
-    overwritten.
+    ``manifest_fields`` содержит все поля манифеста, кроме ``version``, ``files`` и
+    ``manifest_version`` (вычисляются здесь); для ``feature_schema`` и ``label_definition``
+    достаточно передать ``version`` (их ``hash`` считается по файлам из ``payload``). ``payload``
+    сопоставляет имена файлов и их байты и должен содержать ровно файл модели для ``model_format``
+    плюс пять вспомогательных JSON-файлов. Каталог собирается во временном ``.tmp-*`` и
+    переименовывается на место; существующие версии никогда не перезаписываются.
     """
     fields = dict(manifest_fields)
     task = _as_task(fields.get("task"))
@@ -477,11 +477,11 @@ def _check_file_set(present: set[str]) -> None:
 
 
 def verify_artifact(path: Path) -> ModelManifest:
-    """Check integrity of an artifact directory and return its manifest.
+    """Проверить целостность каталога артефакта и вернуть его манифест.
 
-    Raises ``ArtifactError`` naming the offending file and expected/actual hash prefixes.
-    The manifest fields ``calibration``, ``postprocess`` and ``metrics_summary`` must equal the
-    parsed content of ``calibrator.json``, ``postprocess.json`` and ``metrics.json``.
+    При расхождении бросает ``ArtifactError`` с именем файла и префиксами ожидаемого и фактического
+    хешей. Поля манифеста ``calibration``, ``postprocess`` и ``metrics_summary`` должны совпадать с
+    разобранным содержимым ``calibrator.json``, ``postprocess.json`` и ``metrics.json``.
     """
     return _verify(Path(path))[0]
 
@@ -510,7 +510,7 @@ def _check_declared_content(manifest: ModelManifest, contents: Mapping[str, byte
 
 
 def _verify(path: Path) -> tuple[ModelManifest, dict[str, bytes]]:
-    """Verify and return the manifest with the exact bytes of every file that was hashed."""
+    """Проверить артефакт и вернуть манифест вместе с точными байтами всех проверенных файлов."""
     present = _list_files(path)
     _check_file_set(present)
 
@@ -558,7 +558,7 @@ def _verify(path: Path) -> tuple[ModelManifest, dict[str, bytes]]:
 
 
 def check_contract(manifest: ModelManifest) -> None:
-    """Raise ``ModelIncompatibleError`` unless the manifest targets the running contracts."""
+    """Бросить ``ModelIncompatibleError``, если манифест собран под другие версии контрактов."""
     if manifest.compat.result_contract_version != MS_RESULT_VERSION:
         msg = (
             f"result contract mismatch: artifact={manifest.compat.result_contract_version} "
@@ -574,9 +574,9 @@ def check_contract(manifest: ModelManifest) -> None:
 
 
 def _check_head_documents(contents: Mapping[str, bytes]) -> None:
-    """``calibrator.json`` and ``postprocess.json`` must be well-formed (strict parse)."""
-    from ms_trend.models.calibration import load_calibrator  # noqa: PLC0415  # import cycle
-    from ms_trend.models.postprocess import Postprocessor  # noqa: PLC0415  # import cycle
+    """Проверить корректность ``calibrator.json`` и ``postprocess.json`` строгим разбором."""
+    from ms_trend.models.calibration import load_calibrator  # noqa: PLC0415  # цикл импортов
+    from ms_trend.models.postprocess import Postprocessor  # noqa: PLC0415  # цикл импортов
 
     calibrator = _parse_json(contents[CALIBRATOR_NAME], CALIBRATOR_NAME)
     postprocess = _parse_json(contents[POSTPROCESS_NAME], POSTPROCESS_NAME)
@@ -588,8 +588,8 @@ def _check_head_documents(contents: Mapping[str, bytes]) -> None:
 
 
 def _check_postprocess_fits(contents: Mapping[str, bytes], schema: Mapping[str, object]) -> None:
-    """The smoothing positions ``k`` need ``k - 1`` more rows than the feature window reads."""
-    from ms_trend.core.types import LOOKBACK_STEPS  # noqa: PLC0415  # keeps the import light
+    """Для ``k`` позиций сглаживания нужно на ``k - 1`` строк больше, чем читает окно фич."""
+    from ms_trend.core.types import LOOKBACK_STEPS  # noqa: PLC0415  # лёгкий импорт
 
     rows = schema.get("min_window_rows")
     if not isinstance(rows, int) or isinstance(rows, bool):
@@ -609,19 +609,19 @@ def _check_direction_model(
     feature_names: tuple[str, ...],
     classes: tuple[int, ...],
 ) -> None:
-    """Check a ``lightgbm-text`` / ``logreg-json`` model against the artifact that carries it.
+    """Проверить модель ``lightgbm-text`` / ``logreg-json`` на соответствие артефакту.
 
-    ``manifest.classes`` must list the model's class codes. A full ``feature-schema.json`` (a
-    non-empty ``features`` list and a ``schema_hash``) must carry the ``schema_hash`` that
-    ``features.schema.schema_hash`` recomputes (``ArtifactError``), and its feature names must
-    equal the model's, in order (``ModelIncompatibleError``). Placeholder schemas such as the
-    dummy artifact's ``{"version": ..., "features": []}`` are not checked.
+    ``manifest.classes`` должен перечислять коды классов модели. Полная ``feature-schema.json``
+    (непустой список ``features`` и поле ``schema_hash``) должна иметь ``schema_hash``, совпадающий
+    с пересчётом ``features.schema.schema_hash`` (иначе ``ArtifactError``), а имена фич должны
+    совпадать с фичами модели в том же порядке (иначе ``ModelIncompatibleError``). Схемы-заглушки
+    вроде ``{"version": ..., "features": []}`` из фиктивного артефакта не проверяются.
 
-    Three different hashes exist for one feature schema: ``schema['schema_hash']`` (sha256 of the
-    schema without that field), ``manifest.feature_schema.hash`` (``canonical_json_sha256`` of the
-    whole file; this is what ``expected_feature_schema_hash`` is compared with) and the
-    placeholder ``FlattenWindowFeatures.schema_hash()``. A feature builder wired to the service
-    must report ``canonical_json_sha256(build_feature_schema(cfg))``.
+    Для одной схемы фич существуют три разных хеша: ``schema['schema_hash']`` (SHA-256 схемы без
+    этого поля), ``manifest.feature_schema.hash`` (``canonical_json_sha256`` всего файла — именно с
+    ним сравнивается ``expected_feature_schema_hash``) и заглушка
+    ``FlattenWindowFeatures.schema_hash()``. Построитель фич в сервисе должен возвращать
+    ``canonical_json_sha256(build_feature_schema(cfg))``.
     """
     try:
         declared = sorted(int(code) for code in manifest.classes)
@@ -639,7 +639,7 @@ def _check_direction_model(
     features = schema.get("features")
     if not isinstance(features, list) or not features or "schema_hash" not in schema:
         return
-    from ms_trend.features.schema import schema_hash  # noqa: PLC0415  # keeps the import light
+    from ms_trend.features.schema import schema_hash  # noqa: PLC0415  # лёгкий импорт
 
     if schema["schema_hash"] != schema_hash(schema):
         msg = f"{FEATURE_SCHEMA_NAME}: schema_hash does not match the content of the schema"
@@ -655,33 +655,33 @@ def _check_direction_model(
 
 def _instantiate(manifest: ModelManifest, contents: Mapping[str, bytes]) -> Model:
     if manifest.model_format == "dummy-json":
-        from ms_trend.models.dummy import DummyDirectionModel  # noqa: PLC0415  # import cycle
+        from ms_trend.models.dummy import DummyDirectionModel  # noqa: PLC0415  # цикл импортов
 
         return DummyDirectionModel.from_bytes(contents[MODEL_FILES[manifest.model_format]])
     if manifest.model_format == "baseline-json":
-        from ms_trend.models.baselines import load_baseline  # noqa: PLC0415  # import cycle
+        from ms_trend.models.baselines import load_baseline  # noqa: PLC0415  # цикл импортов
 
         return load_baseline(contents[MODEL_FILES[manifest.model_format]])
     if manifest.model_format == "lightgbm-text":
-        from ms_trend.models.gbm import LgbmDirection  # noqa: PLC0415  # import cycle
+        from ms_trend.models.gbm import LgbmDirection  # noqa: PLC0415  # цикл импортов
 
         lgbm = LgbmDirection.from_bytes(contents[MODEL_FILES[manifest.model_format]])
         _check_direction_model(manifest, contents, lgbm.feature_names_, lgbm.classes_)
         return lgbm
     if manifest.model_format == "logreg-json":
-        from ms_trend.models.linear import LogRegDirection  # noqa: PLC0415  # import cycle
+        from ms_trend.models.linear import LogRegDirection  # noqa: PLC0415  # цикл импортов
 
         logreg = LogRegDirection.from_bytes(contents[MODEL_FILES[manifest.model_format]])
         _check_direction_model(manifest, contents, logreg.feature_names_, logreg.classes_)
         return logreg
     if manifest.model_format == "xgboost-json":
-        from ms_trend.research.xgb import XgbDirection  # noqa: PLC0415  # research extra
+        from ms_trend.research.xgb import XgbDirection  # noqa: PLC0415  # доп. пакет research
 
         xgboost = XgbDirection.from_bytes(contents[MODEL_FILES[manifest.model_format]])
         _check_direction_model(manifest, contents, xgboost.feature_names_, xgboost.classes_)
         return xgboost
     if manifest.model_format == "catboost-cbm":
-        from ms_trend.research.cat import CatDirection  # noqa: PLC0415  # research extra
+        from ms_trend.research.cat import CatDirection  # noqa: PLC0415  # доп. пакет research
 
         catboost = CatDirection.from_bytes(contents[MODEL_FILES[manifest.model_format]])
         _check_direction_model(manifest, contents, catboost.feature_names_, catboost.classes_)
@@ -706,10 +706,11 @@ def load_artifact(
     task: Task | None = None,
     timeframe: Timeframe | None = None,
 ) -> LoadedArtifact:
-    """Verify, check compatibility and instantiate the model of an artifact.
+    """Проверить артефакт, убедиться в совместимости и создать экземпляр модели.
 
-    Raises ``ModelNotFoundError`` for a missing directory, ``ArtifactError`` for integrity or
-    parse failures and ``ModelIncompatibleError`` for contract, feature schema or task mismatch.
+    Бросает ``ModelNotFoundError``, если каталог отсутствует, ``ArtifactError`` при ошибках
+    целостности или разбора, и ``ModelIncompatibleError`` при несовпадении контракта, схемы фич или
+    задачи.
     """
     path = Path(path)
     if not path.is_dir():
@@ -735,7 +736,7 @@ def load_artifact(
 
 
 def reason_for_model_error(exc: Exception) -> ReasonCode:
-    """Map a model loading error to the ``NO_SIGNAL`` reason code."""
+    """Преобразовать ошибку загрузки модели в код причины ``NO_SIGNAL``."""
     if isinstance(exc, ModelIncompatibleError):
         return ReasonCode.MODEL_INCOMPATIBLE
     return ReasonCode.MODEL_UNAVAILABLE

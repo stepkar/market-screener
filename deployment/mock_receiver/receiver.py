@@ -1,21 +1,23 @@
-"""Mock receiver core: validates ``ms-result.v1`` / ``mifi-signal.v0``, journals, dedups.
+"""Ядро mock-receiver: валидация ``ms-result.v1`` / ``mifi-signal.v0``, журнал, дедупликация.
 
-Transport-free (stdlib + ``jsonschema``), so the same logic runs behind the stdlib HTTP server
-(``server.py``) and behind ``httpx.MockTransport`` in the in-process contour test.
+Не зависит от транспорта (stdlib + ``jsonschema``), поэтому та же логика работает и за
+HTTP-сервером из stdlib (``server.py``), и за ``httpx.MockTransport`` в in-process тесте контура.
 
-Contract (mirrors ``ms_trend.transport.publishers.HttpPublisher``):
+Контракт (зеркалит ``ms_trend.transport.publishers.HttpPublisher``):
 
-* ``POST`` body = one JSON document of a known contract (``ms-result.v1`` or the draft
-  ``mifi-signal.v0``); headers ``Idempotency-Key`` (required), ``X-Schema-Version`` = that
-  contract version (required; the body is validated by it, and its own ``schema_version`` /
-  ``contract_version`` field must agree), ``Authorization: Bearer`` (only when a token is
-  configured).
-* New key -> 200 ``accepted``. Known key -> 200 ``duplicate`` (counted, first version kept, the
-  message is NOT stored again; a different body under a known key also counts as a conflict).
-* Missing/invalid headers -> 400, bad token -> 401, not JSON / schema-invalid -> 422. These are
-  non-retryable for the publisher, so rejected messages are journaled but never stored.
-* Dedup is by ``Idempotency-Key`` (the delivery key), never by the bare ``processing_id``:
-  NO_SIGNAL messages of one window share its ``processing_id`` with a later OK.
+* Тело ``POST`` — один JSON-документ известного контракта (``ms-result.v1`` или чернового
+  ``mifi-signal.v0``); заголовки ``Idempotency-Key`` (обязателен), ``X-Schema-Version`` = версия
+  этого контракта (обязателен; по ней валидируется тело, а его поле ``schema_version`` /
+  ``contract_version`` должно с ней совпадать), ``Authorization: Bearer`` (только если задан
+  токен).
+* Новый ключ -> 200 ``accepted``. Известный ключ -> 200 ``duplicate`` (учитывается в счётчике,
+  сохраняется первая версия, повторно сообщение НЕ записывается; другое тело под тем же ключом
+  дополнительно считается конфликтом).
+* Нет или некорректные заголовки -> 400, неверный токен -> 401, не JSON / невалидная схема ->
+  422. Для паблишера это неповторяемые ошибки, поэтому отклонённые сообщения пишутся в журнал,
+  но не попадают в хранилище.
+* Дедупликация идёт по ``Idempotency-Key`` (ключу доставки), но никогда не по одному
+  ``processing_id``: сообщения NO_SIGNAL одного окна делят ``processing_id`` с последующим OK.
 """
 
 from __future__ import annotations
@@ -45,7 +47,7 @@ def _now() -> str:
 
 
 class Receiver:
-    """Thread-safe in-memory store backed by an optional JSONL journal."""
+    """Потокобезопасное хранилище в памяти с опциональным JSONL-журналом."""
 
     def __init__(
         self,
@@ -82,9 +84,9 @@ class Receiver:
         *,
         token: str | None = None,
     ) -> Receiver:
-        """Build a receiver from JSON Schema file(s) (``contracts/*.schema.json``).
+        """Собирает приёмник по файлам JSON Schema (``contracts/*.schema.json``).
 
-        Each schema's ``$id`` is the contract version it validates.
+        Поле ``$id`` каждой схемы задаёт версию контракта, которую она валидирует.
         """
         paths = [schema_path] if isinstance(schema_path, Path) else list(schema_path)
         schemas = [json.loads(p.read_text(encoding="utf-8")) for p in paths]
@@ -92,17 +94,17 @@ class Receiver:
 
     @property
     def versions(self) -> list[str]:
-        """Accepted contract versions."""
+        """Поддерживаемые версии контрактов."""
         return sorted(self._validators)
 
     def health(self) -> dict[str, Any]:
-        """Body of ``GET /health``: receiver version and accepted contract versions."""
+        """Тело ``GET /health``: версия приёмника и поддерживаемые версии контрактов."""
         return {"status": "ok", "receiver_version": RECEIVER_VERSION, "accepts": self.versions}
 
     # --- API ----------------------------------------------------------------------------------
 
     def handle_post(self, headers: Mapping[str, str], body: bytes) -> tuple[int, dict[str, Any]]:
-        """Process one delivery; returns ``(http_status, json_body)``."""
+        """Обрабатывает одну доставку; возвращает ``(http_status, json_body)``."""
         lowered = {k.lower(): v for k, v in headers.items()}
         key = lowered.get(IDEMPOTENCY_HEADER, "").strip()
         with self._lock:
@@ -121,7 +123,7 @@ class Receiver:
             return self._accept(key, payload)
 
     def received(self) -> dict[str, Any]:
-        """Body of ``GET /received``: counters plus accepted messages in arrival order."""
+        """Тело ``GET /received``: счётчики и принятые сообщения в порядке поступления."""
         with self._lock:
             return {
                 "count": len(self._received),
@@ -131,7 +133,7 @@ class Receiver:
                 "items": list(self._received.values()),
             }
 
-    # --- internals ----------------------------------------------------------------------------
+    # --- внутренняя логика --------------------------------------------------------------------
 
     def _precheck(
         self, lowered: Mapping[str, str], key: str, body: bytes

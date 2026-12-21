@@ -1,15 +1,15 @@
-"""Ablation of the 1m direction model on val: ``ms-trend research ablation`` (plan S3.5).
+"""Ablation модели направления на 1m по val: ``ms-trend research ablation``.
 
-Every variant is the task config with a few fields replaced. It is retrained from scratch with
-``run_train`` and scored on val with ``run_evaluation``: the same split, labels, baselines,
-calibration and post-processing search as the model itself. The test part is never read.
+Каждый вариант берёт task-конфиг и подменяет в нём отдельные поля. Модель обучается заново через
+``run_train`` и оценивается на val через ``run_evaluation``: тот же сплит, разметка, бейзлайны,
+калибровка и подбор постобработки, что и у базовой модели. Часть test при этом не читается.
 
-* A variant whose feature set differs from the base one gets its own feature matrix (universe
-  symbols only) under ``<work>/<name>/features``, removed after the variant unless kept.
-* A finished variant writes ``<work>/<name>/result.json`` keyed by the hash of everything it
-  depends on, so an interrupted run resumes where it stopped and a changed input reruns it.
-* The summary (``rows`` + ``note``) is the table ``evaluate --final --ablation`` puts into the
-  report; it holds every finished variant, in the order of :func:`default_variants`.
+* Вариант с изменённым набором признаков собирает свою матрицу признаков (только символы universe)
+  в ``<work>/<name>/features`` и удаляет её после завершения, если не указано сохранять.
+* Завершённый вариант пишет ``<work>/<name>/result.json`` с ключом по хэшу всех входных данных,
+  поэтому прерванный прогон продолжается с места остановки, а при изменении входов пересчитывается.
+* Итоговая сводка (``rows`` + ``note``) — таблица, которую ``evaluate --final --ablation`` вставляет
+  в отчёт; в ней собраны все завершённые варианты в порядке :func:`default_variants`.
 """
 
 from __future__ import annotations
@@ -51,17 +51,17 @@ REFERENCE: Final = "reference"
 RD_LAGS: Final = (0, 1, 2, 5)
 RESULT_NAME: Final = "result.json"
 ETA_PRIOR_S: Final = 240.0
-"""Seconds per variant assumed for the ETA until one variant has run (real data, M-series CPU)."""
+"""Секунд на вариант для оценки ETA до первого завершённого прогона (реальные данные, M-CPU)."""
 _RD: Final = "rd_value"
 _TIME: Final = "time"
 
 
 @dataclass(frozen=True)
 class Variant:
-    """Fields of the task config a variant replaces.
+    """Поля task-конфига, переопределяемые вариантом.
 
-    ``features`` overrides keys of the feature set. ``params`` is merged into the model params,
-    or replaces them when ``model_kind`` changes the model.
+    ``features`` переопределяет ключи набора признаков. ``params`` объединяется с параметрами
+    модели или заменяет их полностью, если ``model_kind`` меняет тип модели.
     """
 
     name: str
@@ -74,7 +74,7 @@ class Variant:
 
 @dataclass(frozen=True)
 class AblationRequest:
-    """Inputs of :func:`run_ablation`; ``paths`` are those of the base config."""
+    """Входные параметры :func:`run_ablation`; ``paths`` относятся к базовому конфигу."""
 
     config: Path
     split_config: Path
@@ -94,7 +94,7 @@ def _ordered(groups: Sequence[str]) -> list[str]:
 
 
 def default_variants(base: TaskConfig) -> tuple[Variant, ...]:
-    """Reference, rd lag and removal, time of day, one feature group out, model and calibration."""
+    """База, лаг и удаление rd, время суток, исключение по группе, модель и калибровка."""
     groups = base.features.groups
     lag = base.features.rd_lag_bars
     out = [Variant(REFERENCE, "task config as committed")]
@@ -166,7 +166,7 @@ def default_variants(base: TaskConfig) -> tuple[Variant, ...]:
 
 
 def variant_task(base: TaskConfig, variant: Variant) -> TaskConfig:
-    """The base config with ``variant``'s fields; a changed feature set gets its own version."""
+    """Базовый конфиг с правками ``variant``; изменённый набор признаков получает свою версию."""
     data = base.model_dump(mode="json")
     features = {**data["features"], **variant.features}
     if features != data["features"]:
@@ -186,7 +186,7 @@ def variant_task(base: TaskConfig, variant: Variant) -> TaskConfig:
 
 
 def select(variants: Sequence[Variant], only: Sequence[str]) -> list[Variant]:
-    """The variants named in ``only`` (all when empty), in their default order."""
+    """Варианты из ``only`` (все, если пусто) в порядке по умолчанию."""
     known = {v.name for v in variants}
     unknown = sorted(set(only) - known)
     if unknown:
@@ -268,7 +268,7 @@ def _row(
     }
 
 
-def _run_variant(  # noqa: PLR0913, PLR0917  # explicit context of one variant
+def _run_variant(  # noqa: PLR0913, PLR0917  # явный контекст одного варианта
     request: AblationRequest,
     base: TaskConfig,
     variant: Variant,
@@ -362,7 +362,7 @@ def _run_variant(  # noqa: PLR0913, PLR0917  # explicit context of one variant
 def summarize(
     variants: Sequence[Variant], rows: dict[str, dict[str, Any]], n_boot: int
 ) -> dict[str, Any]:
-    """Rows of the finished variants in default order, deltas against the reference, the note."""
+    """Строки завершённых вариантов в порядке по умолчанию, дельты к reference и примечание."""
     ordered = [dict(rows[v.name]) for v in variants if v.name in rows]
     ref = rows.get(REFERENCE)
     for row in ordered:
@@ -391,7 +391,7 @@ def _duration(seconds: float) -> str:
 
 
 def run_ablation(request: AblationRequest, log: Callable[[str], None]) -> dict[str, Any]:
-    """Run the selected variants (resuming finished ones) and write the summary JSON and table."""
+    """Прогнать выбранные варианты (пропуская готовые) и записать сводку в JSON и Markdown."""
     base = load_config(request.config, TaskConfig)
     variants = default_variants(base)
     chosen = select(variants, request.only)

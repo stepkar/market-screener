@@ -1,4 +1,4 @@
-"""Tests for core.config."""
+"""Тесты для core.config."""
 
 from __future__ import annotations
 
@@ -54,7 +54,7 @@ def task_dict(**overrides: Any) -> dict[str, Any]:
     return data
 
 
-# --- Simple config models --------------------------------------------------------------------
+# --- Простые модели конфига ------------------------------------------------------------------
 
 
 def test_base_config_defaults() -> None:
@@ -70,7 +70,7 @@ def test_base_config_defaults() -> None:
 def test_config_models_are_frozen_and_forbid_extra() -> None:
     cfg = BaseConfig()
     with pytest.raises(ValidationError):
-        cfg.seed = 1  # type: ignore[misc]  # frozen model
+        cfg.seed = 1  # type: ignore[misc]  # замороженная модель
     with pytest.raises(ValidationError):
         BaseConfig.model_validate({"unknown": 1})
     with pytest.raises(ValidationError):
@@ -94,7 +94,7 @@ def test_base_seed_non_negative() -> None:
         BaseConfig(seed=-1)
 
 
-# --- Labelers --------------------------------------------------------------------------------
+# --- Разметчики ------------------------------------------------------------------------------
 
 
 def test_direction_labeler_defaults_and_formulas() -> None:
@@ -235,7 +235,7 @@ def test_split_defaults() -> None:
         {"val_end": T2},
         {"train_end": T2, "val_end": T1},
         {"train_end": T1, "val_end": T1},
-        {"train_end": dt.datetime(2024, 1, 1), "val_end": T2},  # naive on purpose
+        {"train_end": dt.datetime(2024, 1, 1), "val_end": T2},  # намеренно без tzinfo
         {
             "train_end": dt.datetime(2024, 1, 1, tzinfo=dt.timezone(dt.timedelta(hours=3))),
             "val_end": T2,
@@ -788,7 +788,7 @@ def test_config_hash_order_independent() -> None:
     assert config_hash(a) == config_hash(b)
 
 
-# --- Repo YAML files -------------------------------------------------------------------------
+# --- YAML-файлы репозитория ------------------------------------------------------------------
 
 
 def _all_yaml() -> list[Path]:

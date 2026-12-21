@@ -1,4 +1,4 @@
-"""Tests for core.types."""
+"""Тесты для core.types."""
 
 from __future__ import annotations
 

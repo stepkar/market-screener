@@ -1,4 +1,4 @@
-"""Mock customer API (deployment/mock_api): synthetic fresh windows, X-Mock header, auth."""
+"""Мок клиентского API (deployment/mock_api): свежие окна, заголовок X-Mock, авторизация."""
 
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ ROOT = Path(__file__).resolve().parents[3]
 SERVER_PY = ROOT / "deployment" / "mock_api" / "server.py"
 SAMPLE = ROOT / "fixtures" / "raw" / "sample_minutes.csv"
 BAR = 60_000
-NOW_MS = 1_797_524_400_000 + 17_000  # 17 s into a minute
+NOW_MS = 1_797_524_400_000 + 17_000  # 17-я секунда минуты
 
 
 @pytest.fixture(scope="module")

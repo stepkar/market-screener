@@ -1,8 +1,9 @@
-"""Output formats: ``ms-result.v1`` (internal, canonical) and ``mifi-signal.v0`` (draft view).
+"""Выходные форматы: ``ms-result.v1`` (внутренний канонический) и ``mifi-signal.v0`` (черновик).
 
-The format is a VIEW of the canonical result, applied only when a message leaves the process
-(publishers). The state store, the outbox rows and the ``Idempotency-Key`` always use
-``ms-result.v1``, so switching the format never changes a key or re-delivers a result.
+Формат — это представление канонического результата, которое применяется только при выходе
+сообщения из процесса (в публикаторах). Хранилище состояния, строки outbox и заголовок
+``Idempotency-Key`` всегда используют ``ms-result.v1``, поэтому смена формата никогда не меняет
+ключ и не приводит к повторной доставке результата.
 """
 
 from __future__ import annotations
@@ -21,12 +22,13 @@ OUTPUT_FORMATS: Final = (MS_RESULT_VERSION, MIFI_SIGNAL_VERSION)
 
 
 def to_mifi_signal(result: MsResult) -> dict[str, Any] | None:
-    """``mifi-signal.v0`` JSON object of an ``OK`` direction result, else ``None``.
+    """JSON-объект ``mifi-signal.v0`` для ``OK``-результата направления, иначе ``None``.
 
-    ``None`` means "publish nothing in this format": ``NO_SIGNAL`` results (warm-up, rejected
-    or failed windows) and tasks other than ``direction_state`` have no representation. An
-    abstained prediction is an ``OK`` result with the ``NEUTRAL`` class and is mapped as is.
-    Turn fields stay ``null``: turn detection is not delivered, ``NO_TURN`` is never faked.
+    ``None`` означает «не публиковать в этом формате»: результаты ``NO_SIGNAL`` (warmup,
+    отклонённые или сбойные окна) и задачи, отличные от ``direction_state``, не имеют
+    представления. Предсказание с воздержанием — это ``OK``-результат с классом ``NEUTRAL``,
+    который отображается как есть. Поля разворота остаются ``null``: детекция разворотов не
+    поставляется, ``NO_TURN`` никогда не подделывается.
     """
     if result.status is not ResultStatus.OK or result.task is not Task.DIRECTION_STATE:
         return None
@@ -55,7 +57,7 @@ def to_mifi_signal(result: MsResult) -> dict[str, Any] | None:
 
 
 def render_output(result: MsResult, output_format: str) -> str | None:
-    """JSON text of ``result`` in ``output_format``; ``None`` = nothing to publish."""
+    """JSON-текст ``result`` в формате ``output_format``; ``None`` — публиковать нечего."""
     if output_format == MS_RESULT_VERSION:
         return result.model_dump_json()
     if output_format == MIFI_SIGNAL_VERSION:

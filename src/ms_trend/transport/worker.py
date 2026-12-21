@@ -1,28 +1,31 @@
-"""Glue: outbox dispatcher, worker loop, and the service app wired to the outbox.
+"""Связка компонентов: диспетчер outbox, цикл воркера и приложение сервиса с outbox.
 
-Flow: a result with ``publish=True`` is stored in the outbox FIRST (durable), then sent right away.
-A failed send leaves the row pending; ``flush`` / ``flush_on_start`` retry it later. Delivery is
-at-least-once, the receiver dedups by ``Idempotency-Key`` (= the outbox ``delivery_key``, which
-is the ``processing_id`` for ``OK`` results; see ``outbox``). The step before the outbox has a gap:
-a crash after the state store kept an ``OK`` result and before ``enqueue`` would lose it. Startup
-closes the gap: :meth:`OutboxDispatcher.reconcile` enqueues every stored result the outbox does
-not know (``INSERT OR IGNORE``; rows already sent are kept, so nothing is delivered twice).
+Поток данных: результат с ``publish=True`` СНАЧАЛА надёжно сохраняется в outbox, затем сразу
+отправляется. При неудаче строка остаётся в ожидании; позже её досылают ``flush`` и
+``flush_on_start``. Доставка — at-least-once, получатель дедуплицирует по ``Idempotency-Key``
+(= ``delivery_key`` из outbox, совпадающему с ``processing_id`` для ``OK``; см. ``outbox``).
+На шаге до outbox есть зазор: падение после записи ``OK`` в хранилище состояния и до ``enqueue``
+потеряло бы результат. При старте этот зазор закрывает :meth:`OutboxDispatcher.reconcile`: он
+добавляет в outbox все сохранённые результаты, о которых outbox ещё не знает
+(``INSERT OR IGNORE``; уже отправленные строки сохраняются, поэтому повторной доставки не будет).
 
-Decisions:
+Проектные решения:
 
-* ``enqueue`` sends only the row it just stored, never the backlog, so one request does not pay
-  for N old rows during an outage. Rows that were already enqueued are not sent again by it.
-  It sends synchronously in the caller's (request) thread and can block for up to the retry
-  budget (``MS_RETRY_MAX_ELAPSED_S``); the app lifespan flushes the backlog in the background.
-* A row the receiver rejects for good (non-retryable 4xx or an invalid stored payload) is marked
-  dead after ``max_fatal_attempts`` such failures: it leaves the backlog and is logged once.
-* Before sending, a row is re-checked in the outbox (``is_pending``), so a stale snapshot of
-  ``pending`` never re-sends a row that another thread delivered meanwhile.
-* ``flush`` walks the backlog oldest first. A fatal rejection (non-retryable 4xx) is recorded and
-  the pass continues; an exhausted retry (receiver unreachable) stops the pass, because the
-  remaining rows would burn the same retry budget one by one. They stay pending.
-* The dispatcher owns the publisher and the outbox and closes both in :meth:`close`.
-* Publish failures never reach the caller of ``enqueue``; outbox storage errors do.
+* ``enqueue`` отправляет только ту строку, которую сам записал, а не весь бэклог — чтобы один
+  запрос не платил за N старых строк во время сбоя получателя. Уже поставленные строки повторно
+  им не отправляются. Отправка выполняется синхронно в потоке вызывающего (запроса) и может
+  блокироваться до бюджета повторов (``MS_RETRY_MAX_ELAPSED_S``); бэклог досылается фоновой
+  задачей в lifespan приложения.
+* Строка, которую получатель окончательно отклонил (неповторяемый 4xx или битый сохранённый
+  payload), помечается как dead после ``max_fatal_attempts`` таких отказов: она покидает бэклог
+  и один раз логируется.
+* Перед отправкой строка перепроверяется в outbox (``is_pending``), чтобы устаревший снимок
+  ``pending`` не отправил повторно строку, уже доставленную другим потоком.
+* ``flush`` обходит бэклог от старых к новым. Фатальный отказ (неповторяемый 4xx) фиксируется, и
+  проход продолжается; исчерпание повторов (получатель недоступен) прерывает проход, чтобы не
+  жечь бюджет повторов на каждой оставшейся строке. Они остаются в ожидании.
+* Диспетчер владеет публикатором и outbox и закрывает оба в :meth:`close`.
+* Ошибки публикации не пробрасываются вызывающему ``enqueue``; ошибки хранилища outbox — да.
 """
 
 from __future__ import annotations
@@ -111,7 +114,7 @@ class _Outcome(Enum):
 
 @dataclass(frozen=True, slots=True)
 class FlushReport:
-    """Result of one flush pass; ``pending`` is the outbox size after the pass."""
+    """Результат одного прохода flush; ``pending`` — размер outbox после прохода."""
 
     sent: int
     failed: int
@@ -120,7 +123,7 @@ class FlushReport:
 
 @dataclass(slots=True)
 class WorkerCounters:
-    """Totals of a worker run. ``pending`` is the outbox size at the end."""
+    """Итоги запуска воркера. ``pending`` — размер outbox в конце работы."""
 
     lines: int = 0
     items: int = 0
@@ -134,7 +137,7 @@ class WorkerCounters:
 
 
 class OutboxDispatcher:
-    """Persist results in the outbox and deliver them through a publisher. Thread-safe."""
+    """Сохраняет результаты в outbox и доставляет их через публикатор. Потокобезопасен."""
 
     def __init__(
         self,
@@ -155,7 +158,7 @@ class OutboxDispatcher:
         self._inflight: set[str] = set()
 
     def enqueue(self, result: MsResult) -> None:
-        """Store ``result`` and try to send it once. Raises only on outbox storage errors."""
+        """Записать ``result`` и один раз попробовать отправить. Бросает только ошибки outbox."""
         if not self._outbox.enqueue(result):
             return
         item = OutboxItem(
@@ -164,7 +167,7 @@ class OutboxDispatcher:
         self._send(item)
 
     def flush(self, limit: int = FLUSH_LIMIT) -> FlushReport:
-        """Send pending rows, oldest first; see the module docstring for the stop rule."""
+        """Отправить ожидающие строки от старых к новым; правило остановки — в докстринге модуля."""
         sent = 0
         failed = 0
         for item in self._outbox.pending(limit):
@@ -178,12 +181,12 @@ class OutboxDispatcher:
         return FlushReport(sent, failed, self._outbox.pending_count())
 
     def reconcile(self, store: StateStore) -> int:
-        """Enqueue stored ``OK`` results that are missing in the outbox; return how many.
+        """Поставить в outbox сохранённые ``OK``-результаты, которых там нет; вернуть их число.
 
-        Closes the state -> outbox gap (a crash between ``put_if_absent`` and ``enqueue``).
-        Rows the outbox already holds (pending, sent or dead) are left alone, so a restart never
-        re-delivers what was sent. An unreadable stored payload is logged and skipped. Nothing
-        is sent here; ``flush`` delivers.
+        Закрывает зазор между хранилищем состояния и outbox (падение между ``put_if_absent`` и
+        ``enqueue``). Строки, уже имеющиеся в outbox (pending, sent или dead), не трогаются,
+        поэтому рестарт не приводит к повторной доставке. Нечитаемый payload логируется и
+        пропускается. Отправка здесь не выполняется — доставляет ``flush``.
         """
         added = 0
         for stored in store.iter_results():
@@ -205,25 +208,25 @@ class OutboxDispatcher:
         return added
 
     def flush_on_start(self) -> FlushReport:
-        """Re-send what a previous run left pending."""
+        """Дослать то, что осталось в ожидании от предыдущего запуска."""
         return self.flush()
 
     def pending_count(self) -> int:
-        """Rows waiting for delivery."""
+        """Строки, ожидающие доставки."""
         return self._outbox.pending_count()
 
     def dead_count(self) -> int:
-        """Rows given up on after repeated non-retryable rejections."""
+        """Строки, по которым прекращены попытки после серии неповторяемых отказов."""
         return self._outbox.dead_count()
 
     def close(self) -> None:
-        """Close the publisher and the outbox."""
+        """Закрыть публикатор и outbox."""
         try:
             self._publisher.close()
         finally:
             self._outbox.close()
 
-    # --- internals --------------------------------------------------------------------------
+    # --- внутренние методы ------------------------------------------------------------------
 
     def _send(self, item: OutboxItem) -> _Outcome:
         with self._lock:
@@ -278,7 +281,7 @@ class OutboxDispatcher:
             )
 
 
-def run_worker(  # noqa: PLR0913 # explicit wiring of collaborators
+def run_worker(  # noqa: PLR0913 # явная передача зависимостей
     source: WindowSource,
     pipeline: Pipeline,
     dispatcher: OutboxDispatcher,
@@ -289,12 +292,13 @@ def run_worker(  # noqa: PLR0913 # explicit wiring of collaborators
     idle_s: float = _IDLE_S,
     on_outcome: Callable[[str, PipelineOutcome], None] | None = None,
 ) -> WorkerCounters:
-    """Feed every source line to the pipeline and every publishable result to the dispatcher.
+    """Прогнать все строки источника через пайплайн и передать публикуемые результаты диспетчеру.
 
-    ``once`` makes a single pass; otherwise the source is replayed until ``should_stop`` returns
-    true (checked after each pass, with ``idle_s`` between passes). A pipeline exception is logged
-    and counted, the loop goes on; an outbox storage error propagates. ``on_outcome(raw, outcome)``
-    sees every processed line (observability hook; it must not raise).
+    При ``once=True`` выполняется один проход; иначе источник опрашивается, пока ``should_stop``
+    не вернёт true (проверяется после каждого прохода, пауза ``idle_s`` между проходами).
+    Исключение пайплайна логируется и учитывается, цикл продолжается; ошибка хранилища outbox
+    пробрасывается наверх. ``on_outcome(raw, outcome)`` получает каждую обработанную строку
+    (хук наблюдаемости; не должен выбрасывать исключений).
     """
     counters = WorkerCounters()
     while True:
@@ -320,7 +324,7 @@ def _process_line(
     counters.lines += 1
     try:
         outcome = pipeline.process(raw)
-    except Exception as exc:  # the loop must survive a bad line
+    except Exception as exc:  # цикл должен пережить битую строку
         counters.pipeline_failures += 1
         _log.error("worker.pipeline_failure exc=%s", type(exc).__name__)
         return
@@ -340,7 +344,7 @@ def _process_line(
             dispatcher.enqueue(item.result)
 
 
-def run_source(  # noqa: PLR0913 # explicit wiring, injectable for tests
+def run_source(  # noqa: PLR0913 # явная передача зависимостей для тестов
     settings: ServiceSettings,
     stream: Path,
     *,
@@ -349,13 +353,14 @@ def run_source(  # noqa: PLR0913 # explicit wiring, injectable for tests
     sleep: Callable[[float], None] | None = None,
     client: httpx.Client | None = None,
 ) -> WorkerCounters:
-    """Run the worker for ``settings.source``: state store, pipeline, outbox and publisher.
+    """Запустить воркер для ``settings.source``: хранилище состояния, пайплайн, outbox, публикатор.
 
-    ``fixture`` replays ``stream`` on a :class:`ReplayClock`. ``api`` polls ``MS_SOURCE_URL``
-    on the wall clock (:class:`SystemClock`) every ``MS_SOURCE_POLL_S`` seconds and records each
-    response; with ``once=False`` it runs until SIGTERM/SIGINT (or ``should_stop``). Raises
-    :class:`ConfigError` for a missing stream, bad API settings, rejected credentials, or when no
-    model is usable. ``sleep``/``client`` are test hooks for the api source.
+    ``fixture`` проигрывает ``stream`` на :class:`ReplayClock`. ``api`` опрашивает
+    ``MS_SOURCE_URL`` по системным часам (:class:`SystemClock`) каждые ``MS_SOURCE_POLL_S``
+    секунд и записывает ответы; при ``once=False`` работает до SIGTERM/SIGINT (или
+    ``should_stop``). Выбрасывает :class:`ConfigError` при отсутствии файла потока, битых
+    настройках API, отклонённых учётных данных или отсутствии рабочей модели. ``sleep`` и
+    ``client`` — тестовые хуки для API-источника.
     """
     if settings.source == "api":
         return _run_api(settings, once, should_stop, sleep, client)
@@ -366,7 +371,7 @@ def run_source(  # noqa: PLR0913 # explicit wiring, injectable for tests
     return _run_pipeline(settings, clock, FixtureSource(stream, clock), once=once)
 
 
-def _run_pipeline(  # noqa: PLR0913 # shared wiring of both source branches
+def _run_pipeline(  # noqa: PLR0913 # общая обвязка для обеих веток источников
     settings: ServiceSettings,
     clock: Clock,
     source: WindowSource,
@@ -406,7 +411,7 @@ def _run_pipeline(  # noqa: PLR0913 # shared wiring of both source branches
 
 def _run_api(
     settings: ServiceSettings,
-    once: bool,  # private helper of run_source
+    once: bool,  # внутренний помощник run_source
     should_stop: Callable[[], bool] | None,
     sleep: Callable[[float], None] | None,
     client: httpx.Client | None,
@@ -420,7 +425,7 @@ def _run_api(
     stop = threading.Event()
 
     def interruptible_sleep(seconds: float) -> None:
-        stop.wait(seconds)  # returns early on SIGTERM
+        stop.wait(seconds)  # завершается досрочно при SIGTERM
 
     wait = sleep if sleep is not None else interruptible_sleep
     source = ApiSource(
@@ -476,7 +481,7 @@ def _is_loopback(host: str) -> bool:
 
 
 def _start_status_server(settings: ServiceSettings, monitor: LiveMonitor) -> StatusServer | None:
-    """Start the read-only status server when ``MS_STATUS_PORT`` is set."""
+    """Запустить read-only сервер статуса, если задан ``MS_STATUS_PORT``."""
     if settings.status_port is None:
         return None
     try:
@@ -495,7 +500,7 @@ def _start_status_server(settings: ServiceSettings, monitor: LiveMonitor) -> Sta
 
 
 class _Stoppable:
-    """Source wrapper: after a stop request ``read`` yields nothing (no poll after SIGTERM)."""
+    """Обёртка источника: после остановки ``read`` ничего не отдаёт (без опроса на SIGTERM)."""
 
     def __init__(
         self, source: ApiSource, stop: threading.Event, should_stop: Callable[[], bool] | None
@@ -516,8 +521,8 @@ class _Stoppable:
         return self.read()
 
 
-class _stop_on_signals:  # noqa: N801 # context manager used like a function
-    """Set ``stop`` on SIGTERM/SIGINT while active (main thread only); restores the handlers."""
+class _stop_on_signals:  # noqa: N801 # контекстный менеджер, используемый как функция
+    """Выставляет ``stop`` по SIGTERM/SIGINT (только главный поток); восстанавливает обработчики."""
 
     def __init__(self, stop: threading.Event, *, enabled: bool) -> None:
         self._stop = stop
@@ -534,7 +539,7 @@ class _stop_on_signals:  # noqa: N801 # context manager used like a function
 
     def __exit__(self, *_exc: object) -> None:
         for signum, previous in self._previous.items():
-            # ``None`` = handler not installed from Python; the default action is the closest
+            # ``None`` означает, что обработчик задан вне Python; ближайшее действие — SIG_DFL
             signal.signal(signum, signal.SIG_DFL if previous is None else previous)  # type: ignore[arg-type]
 
 
@@ -548,7 +553,7 @@ def _source_secrets(settings: ServiceSettings) -> tuple[str, ...]:
 
 
 def _window_logger(source: ApiSource) -> Callable[[str, PipelineOutcome], None]:
-    """Hook that logs ``api.window`` per item: age from close = receive - windowEnd - 60 s."""
+    """Хук логирования ``api.window``: возраст от закрытия = receive - windowEnd - 60 s."""
 
     def log(raw: str, outcome: PipelineOutcome) -> None:
         receive_ts = source.last_receive_ts_ms
@@ -602,7 +607,7 @@ def _raw_items(raw: str) -> list[dict[str, object]]:
     return [item if isinstance(item, dict) else {} for item in items]
 
 
-def create_service_app(  # noqa: PLR0913 # explicit wiring of collaborators
+def create_service_app(  # noqa: PLR0913 # явная передача зависимостей
     settings: ServiceSettings,
     *,
     clock: Clock | None = None,
@@ -613,14 +618,14 @@ def create_service_app(  # noqa: PLR0913 # explicit wiring of collaborators
     flush_interval_s: float | None = FLUSH_INTERVAL_S,
     max_fatal_attempts: int = MAX_FATAL_ATTEMPTS,
 ) -> FastAPI:
-    """Service app whose ``publish_hook`` stores results in the outbox and delivers them.
+    """Приложение сервиса, чей ``publish_hook`` сохраняет результаты в outbox и доставляет их.
 
-    The publisher defaults to ``build_publisher(settings)`` and the outbox to
-    ``outbox_path(settings.state_db)``. Pending rows are re-sent on startup; the dispatcher
-    (and with it the publisher and the outbox) is closed on shutdown. While the app runs, a
-    background task flushes the backlog every ``flush_interval_s`` seconds (``None`` disables
-    it); a failing pass is logged and the task keeps going. ``max_fatal_attempts`` is the number
-    of non-retryable rejections after which a row is marked dead.
+    По умолчанию публикатор создаётся через ``build_publisher(settings)``, а outbox открывается
+    по ``outbox_path(settings.state_db)``. При старте досылаются ожидающие строки; при остановке
+    диспетчер (а вместе с ним публикатор и outbox) закрывается. Во время работы приложения
+    фоновая задача чистит бэклог каждые ``flush_interval_s`` секунд (``None`` отключает её);
+    неудачный проход логируется, и задача продолжает работу. ``max_fatal_attempts`` задаёт число
+    неповторяемых отказов, после которого строка помечается как dead.
     """
     if flush_interval_s is not None and not flush_interval_s > 0:
         msg = "flush_interval_s must be positive or None"
@@ -667,18 +672,18 @@ def create_service_app(  # noqa: PLR0913 # explicit wiring of collaborators
 
 
 async def _flush_periodically(dispatcher: OutboxDispatcher, interval_s: float) -> None:
-    """Flush the backlog forever; a failed pass is logged, only cancellation ends the loop."""
+    """Периодически чистить бэклог; сбой прохода логируется, останавливается только по отмене."""
     while True:
         await asyncio.sleep(interval_s)
         try:
             await asyncio.to_thread(dispatcher.flush)
-        except Exception as exc:  # the loop must outlive a bad pass
+        except Exception as exc:  # цикл должен пережить неудачный проход
             _log.warning("worker.periodic_flush_failed exc=%s", type(exc).__name__)
 
 
 def _state_of(application: FastAPI) -> StateStore | None:
     pipeline = application.state.ctx.pipeline
-    return None if pipeline is None else pipeline._state  # no public accessor
+    return None if pipeline is None else pipeline._state  # публичного аксессора нет
 
 
 async def _flush_on_start(dispatcher: OutboxDispatcher, store: StateStore | None) -> None:
@@ -694,9 +699,9 @@ async def _flush_on_start(dispatcher: OutboxDispatcher, store: StateStore | None
 
 
 def service_app_from_env() -> FastAPI:
-    """Zero-argument factory for ``uvicorn --factory``: settings come only from ``MS_*`` env.
+    """Фабрика без аргументов для ``uvicorn --factory``: настройки берутся из ``MS_*`` env.
 
-    The app is wired to the outbox (``create_service_app``). A missing or broken model does not
-    fail the process: ``/ready`` answers 503 and windows get ``NO_SIGNAL``.
+    Приложение подключено к outbox (``create_service_app``). Отсутствующая или битая модель не
+    роняет процесс: ``/ready`` отвечает 503, а на окна выдаётся ``NO_SIGNAL``.
     """
     return create_service_app(ServiceSettings())

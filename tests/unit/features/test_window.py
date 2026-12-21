@@ -1,4 +1,4 @@
-"""Window feature builder: formulas vs an independent reference, hand numbers, finiteness."""
+"""Построитель оконных признаков: формулы против эталона, ручные числа, конечность."""
 
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ Array = np.ndarray[Any, Any]
 SeriesFactory = Callable[..., pd.DataFrame]
 MINUTE = 60_000
 DAY = 86_400_000
-MIDNIGHT = 1_790_899_200_000  # a 00:00 UTC timestamp (20728 * DAY)
+MIDNIGHT = 1_790_899_200_000  # метка 00:00 UTC (20728 * DAY)
 HAND_END = MIDNIGHT + 600 * MINUTE
 NAMES = feature_names()
 COL = {name: i for i, name in enumerate(NAMES)}
@@ -56,7 +56,7 @@ def _corr0(a: Array, b: Array) -> float:
 
 
 def reference(window: Array, end_ts: int, lf: int = 48, lag: int = 0) -> dict[str, float]:  # noqa: PLR0915
-    """Independent re-statement of Arch. §6.1 (v3) with numpy/scipy/pandas on one window."""
+    """Независимый расчёт формул признаков через numpy/scipy/pandas на одном окне."""
     eps_sigma, eps_value = 1e-6, 1e-9
     x = window[L - lf :]
     o, h, low, c, v = (x[:, i] for i in (1, 2, 3, 4, 5))
@@ -138,7 +138,7 @@ def sample(make_series: SeriesFactory) -> tuple[Array, Array]:
     return _windows(frame, _ends(3000))
 
 
-# ------------------------------------------------------------------ formulas
+# ------------------------------------------------------------------ формулы
 
 
 def test_crossing_midnight_windows_are_in_the_sample(sample: tuple[Array, Array]) -> None:
@@ -178,7 +178,7 @@ def test_other_window_lengths_match_the_reference_structure(
 
 
 def _hand_window() -> tuple[Array, int]:
-    """47 flat closes at 100 then 101 (o=h=l=c everywhere, zero volume, constant rd)."""
+    """47 плоских close по 100, затем 101 (o=h=l=c везде, нулевой объём, постоянный rd)."""
     close = np.full(L, 100.0)
     close[-1] = 101.0
     window = np.column_stack([np.zeros(L), close, close, close, close, np.zeros(L)])
@@ -188,8 +188,8 @@ def _hand_window() -> tuple[Array, int]:
 def test_hand_calculated_numbers() -> None:
     window, end_ts = _hand_window()
     out = dict(zip(NAMES, build_window_features(window, np.array(end_ts))[None][0], strict=True))
-    x = math.log(1.01)  # the only non-zero return, last bar; 47 returns in the window
-    sigma = x * math.sqrt(46) / 47  # population std: mean x/47, var x^2 * 46 / 47^2
+    x = math.log(1.01)  # единственная ненулевая доходность — последний бар; всего 47
+    sigma = x * math.sqrt(46) / 47  # генеральное std: среднее x/47, дисперсия x^2*46/47^2
     assert out["ret_z_1"] == pytest.approx(47 / math.sqrt(46), rel=1e-6)
     assert out["ret_z_2"] == pytest.approx(x / (sigma * math.sqrt(2)), rel=1e-6)
     assert out["ret_z_47"] == pytest.approx(x / (sigma * math.sqrt(47)), rel=1e-6)
@@ -201,12 +201,12 @@ def test_hand_calculated_numbers() -> None:
     assert out["trend_up_share_10"] == pytest.approx(0.1)
     assert out["trend_up_share_47"] == pytest.approx(1 / 47, rel=1e-6)
     assert out["trend_er_10"] == pytest.approx(1.0)
-    assert out["stoch_k_14"] == 1.0  # the last close is the top of the 14-bar range
+    assert out["stoch_k_14"] == 1.0  # последний close — максимум за 14 баров
     assert out["dist_high_z"] == 0.0
     assert out["candle_body_last"] == 0.0
-    assert out["signed_volume_10"] == 0.0  # no volume
+    assert out["signed_volume_10"] == 0.0  # объём нулевой
     assert out["rd_last"] == 0.0
-    assert out["rd_ret_corr"] == 0.0  # constant rd
+    assert out["rd_ret_corr"] == 0.0  # постоянный rd
     assert out["drawdown_z"] == 0.0
     assert out["dist_low_z"] == pytest.approx(x / sigma, rel=1e-6)
 
@@ -215,14 +215,14 @@ def test_last_row_is_the_window_end_and_row_16_is_the_oldest_used() -> None:
     window, end_ts = _hand_window()
     base = build_window_features(window, np.array(end_ts))
     outside = window.copy()
-    outside[: L - 48, :] = outside[L - 48, :] * 3.0  # rows 0..15: not read
+    outside[: L - 48, :] = outside[L - 48, :] * 3.0  # строки 0..15 не читаются
     assert np.array_equal(build_window_features(outside, np.array(end_ts)), base)
     oldest = window.copy()
-    oldest[L - 48, 4] *= 1.001  # row 16 is read (close)
+    oldest[L - 48, 4] *= 1.001  # строка 16 читается (close)
     assert not np.array_equal(build_window_features(oldest, np.array(end_ts)), base)
 
 
-# ------------------------------------------------------------------ finiteness and edge windows
+# ------------------------------------------------------------------ конечность и крайние окна
 
 
 def _flat_window(*, volume: float, rd: float, price: float = 123.456) -> Array:
@@ -243,7 +243,7 @@ def _flat_window(*, volume: float, rd: float, price: float = 123.456) -> Array:
     ],
     ids=["zero", "volume", "tiny-price", "huge-volume", "tinier-price"],
 )
-@pytest.mark.parametrize("end_ts", [HAND_END, MIDNIGHT])  # 00:00 UTC row too
+@pytest.mark.parametrize("end_ts", [HAND_END, MIDNIGHT])  # включая строку 00:00 UTC
 def test_flat_windows_have_finite_features(window: Array, end_ts: int) -> None:
     out = compute_window_features(window, np.array(end_ts))
     assert np.isfinite(out).all()
@@ -266,7 +266,7 @@ def test_partially_flat_and_zero_volume_series_are_finite(make_series: SeriesFac
     out = compute_window_features(windows, ts)
     assert np.isfinite(out).all()
     zero_share = out[:, COL["zero_volume_share"]]
-    assert (zero_share == 1.0).any()  # windows fully inside the flat / zero-volume stretch
+    assert (zero_share == 1.0).any()  # есть окна целиком без объёма и на флэте
     assert (out[:, COL["flat_close_share"]] == 1.0).any()
 
 
@@ -310,7 +310,7 @@ def test_rd_features_are_invariant_to_the_rd_scale_except_its_last_value(
 
 def test_a_wick_over_flat_closes_is_capped() -> None:
     window = _flat_window(volume=3.0, rd=0.0, price=100.0)
-    window[-1, 2] = 100.1  # high 0.1% above the flat close
+    window[-1, 2] = 100.1  # high на 0.1% выше плоского close
     window[-1, 3] = 99.9
     out = dict(zip(NAMES, compute_window_features(window, np.array(HAND_END)), strict=True))
     assert out["dist_high_z"] == 100.0
@@ -318,7 +318,7 @@ def test_a_wick_over_flat_closes_is_capped() -> None:
     assert out["drawdown_z"] == 0.0
 
 
-# ------------------------------------------------------------------ output shape and layout
+# ------------------------------------------------------------------ форма и порядок в памяти
 
 
 def test_shapes_dtypes_and_leading_axes(sample: tuple[Array, Array]) -> None:
@@ -418,7 +418,7 @@ def test_invalid_values_are_rejected(
     bad[1, -1, column] = value
     with pytest.raises(ValueError, match=match):
         build_window_features(bad, ts[:2])
-    bad[1, 0, column] = value  # row 0 is outside the 48 rows read: tolerated
+    bad[1, 0, column] = value  # строка 0 вне 48 читаемых строк — допускается
     bad[1, -1, column] = windows[1, -1, column]
     assert np.isfinite(build_window_features(bad, ts[:2])).all()
 
@@ -442,7 +442,7 @@ def test_rd_lag_that_does_not_fit_the_window_is_rejected(sample: tuple[Array, Ar
         build_window_features(windows[:2], ts[:2], tiny)
 
 
-# ------------------------------------------------------------------ rd: reset mask and lag
+# ------------------------------------------------------------------ rd: маска сброса и лаг
 
 
 def _crossing(frame: pd.DataFrame, end_row: int) -> tuple[Array, int]:
@@ -453,19 +453,19 @@ def _crossing(frame: pd.DataFrame, end_row: int) -> tuple[Array, int]:
 
 def test_the_midnight_step_of_rd_is_masked(make_series: SeriesFactory) -> None:
     frame = make_series(seed=2, rows=400)
-    end_row = 160  # the 00:00 UTC row is 150: window rows 97..160
+    end_row = 160  # строка 00:00 UTC — индекс 150; окно берёт строки 97..160
     assert frame["timestamp"].iloc[150] % DAY == 0
     window, end_ts = _crossing(frame, end_row)
     shifted = window.copy()
     midnight_index = 150 - (end_row - (L - 1))
-    shifted[midnight_index:, 0] += 1234.5  # the whole new day is offset: only the jump changes
+    shifted[midnight_index:, 0] += 1234.5  # весь новый день сдвинут: меняется только скачок
     a = compute_window_features(window, np.array(end_ts))
     b = compute_window_features(shifted, np.array(end_ts))
     rd_names = [n for n in NAMES if n.startswith("rd_") and n != "rd_last"]
     for name in rd_names:
         np.testing.assert_allclose(b[COL[name]], a[COL[name]], rtol=1e-9, atol=1e-9, err_msg=name)
     assert b[COL["rd_last"]] == pytest.approx(a[COL["rd_last"]] + 1234.5)
-    # the same window ending one hour "later" has no midnight inside, so the jump counts
+    # то же окно на час позже: полуночи внутри нет, скачок учитывается
     moved = end_ts + 3_600_000
     c = compute_window_features(window, np.array(moved))
     d = compute_window_features(shifted, np.array(moved))
@@ -496,8 +496,8 @@ def test_minutes_since_midnight_and_rows_since_reset() -> None:
             strict=True,
         )
     )
-    assert out["rd_rows_since_reset"] == 1.0  # the rd block ends at 23:59
-    assert out["minutes_since_utc_midnight"] == 0.0  # the wall clock does not lag
+    assert out["rd_rows_since_reset"] == 1.0  # блок rd заканчивается в 23:59
+    assert out["minutes_since_utc_midnight"] == 0.0  # время суток без лага
     out = dict(
         zip(
             feature_names(lagged),
@@ -521,7 +521,7 @@ def test_rd_lag_moves_only_the_rd_block(sample: tuple[Array, Array], lag: int) -
     }
     others = [i for i, s in enumerate(specs) if s.name not in rd_block]
     assert np.array_equal(lagged[:, others], base[:, others])
-    # rd block of lag k == rd block of the window cut k rows earlier (end timestamp too)
+    # блок rd с лагом k == блок rd окна, обрезанного на k строк раньше (включая метку конца)
     cut = compute_window_features(windows[:, : L - lag], ts - lag * MINUTE, base_cfg)
     rd_idx = [i for i, s in enumerate(specs) if s.name in rd_block]
     assert np.array_equal(lagged[:, rd_idx], cut[:, rd_idx])
@@ -545,7 +545,7 @@ def test_rd_lag_one_ignores_the_last_rd_row(sample: tuple[Array, Array]) -> None
     )
 
 
-# ------------------------------------------------------------------ groups, names, time
+# ------------------------------------------------------------------ группы, имена, время
 
 
 def test_names_are_unique_ordered_and_match_the_output_width() -> None:
@@ -587,7 +587,7 @@ def test_time_group_encodes_the_minute_of_the_utc_day() -> None:
         assert out[names.index("time_of_day_cos")] == pytest.approx(cos, abs=1e-6)
 
 
-# ------------------------------------------------------------------ inputs the builder must not see
+# ------------------------------------------------------------------ запрещённые входы
 
 
 def test_no_forbidden_or_flag_column_is_a_feature_input() -> None:
@@ -597,7 +597,7 @@ def test_no_forbidden_or_flag_column_is_a_feature_input() -> None:
 
 
 def test_no_centered_windows_or_future_shifts_in_the_feature_package() -> None:
-    """Source guard only; causality itself is proven by test_feature_causality.py (hypothesis)."""
+    """Статическая проверка кода; сама каузальность доказана в test_feature_causality.py."""
     package = Path(ms_trend.features.__file__).resolve().parent
     banned = re.compile(
         r"center\s*=|shift\(\s*-|\.rolling\(|\.ewm\(|\.expanding\(|np\.roll|\.shift\(|iloc\[[^\]]*:\s*\]"
@@ -616,10 +616,10 @@ def test_no_centered_windows_or_future_shifts_in_the_feature_package() -> None:
         for node in ast.walk(tree)
         if isinstance(node, ast.ImportFrom) and node.module
     }
-    assert "pandas" not in imports  # the builder is pure numpy
+    assert "pandas" not in imports  # построитель написан на чистом numpy
 
 
-# ------------------------------------------------------------------ declared dependencies
+# ------------------------------------------------------------------ заявленные зависимости
 
 
 @pytest.mark.parametrize("lag", [0, 2])
@@ -633,13 +633,13 @@ def test_every_feature_reads_only_its_declared_rows_and_columns(
     base = compute_window_features(windows, ts, cfg)
     for j, spec in enumerate(specs):
         assert 1 <= spec.lookback <= 48 + lag
-        older = windows.copy()  # the newest row the feature must not read
+        older = windows.copy()  # самая свежая строка, которую признак не должен читать
         older[:, L - spec.lookback - 1, :] = older[:, L - spec.lookback - 1, :] * 1.37 + 0.5
         assert np.array_equal(compute_window_features(older, ts, cfg)[:, j], base[:, j]), spec.name
         for column, name in enumerate(DS_COLUMNS):
             if name in spec.columns:
                 continue
-            other = windows.copy()  # every row of an undeclared column
+            other = windows.copy()  # все строки незаявленного столбца
             other[:, :, column] = other[:, :, column] * 1.37 + 0.5
             assert np.array_equal(compute_window_features(other, ts, cfg)[:, j], base[:, j]), (
                 spec.name,

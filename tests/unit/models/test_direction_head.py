@@ -1,8 +1,8 @@
-"""The whole direction path: window -> features -> model -> calibration -> post-processing.
+"""Полный путь направления: окно -> фичи -> модель -> калибровка -> постобработка.
 
-The online route (JSON envelope -> ``WindowValidator`` -> ``position_features`` -> artifact model
--> calibrator from the manifest -> post-processor from the manifest) must give, bit for bit, what
-the offline route gives for the same minute (rows of the stored feature matrix).
+Онлайн-путь (JSON-конверт -> ``WindowValidator`` -> ``position_features`` -> модель из
+артефакта -> калибратор и постобработка из манифеста) должен бит-в-бит совпадать с
+оффлайн-путём для той же минуты (строки сохранённой матрицы фичей).
 """
 
 from __future__ import annotations
@@ -51,7 +51,7 @@ DAY = 86_400_000
 L = 64
 STAMP = dt.datetime(2026, 12, 9, 12, 0, tzinfo=dt.UTC)
 K = 5
-CALIBRATION = TemperatureCalibrator(0.4)  # sharpens: the fixture models are weak
+CALIBRATION = TemperatureCalibrator(0.4)  # заостряем: фикстурные модели слабые
 PROCESSOR = Postprocessor("ema", K, 0.5, 2)
 SPECS = {
     "lightgbm": ModelSpec(
@@ -89,13 +89,13 @@ DATA_INFO: dict[str, Any] = {
 
 @dataclass(frozen=True, eq=False)
 class Built:
-    trained: DirectionHead  # head around the model object that was fitted
-    loaded: DirectionHead  # head around the artifact loaded back from disk
+    trained: DirectionHead  # голова вокруг только что обученной модели
+    loaded: DirectionHead  # голова вокруг артефакта, загруженного с диска
     path: Path
 
 
 @pytest.fixture(scope="module")
-def built(  # noqa: PLR0913, PLR0917  # fixtures
+def built(  # noqa: PLR0913, PLR0917  # фикстуры
     direction_matrix: DirectionMatrix,
     direction_split: SplitResult,
     feature_schema: dict[str, Any],
@@ -130,7 +130,7 @@ def built(  # noqa: PLR0913, PLR0917  # fixtures
 
 
 def _picked(matrix: DirectionMatrix, complete: Array) -> Array:
-    """Complete rows: windows over 00:00 UTC, windows with zero volume, and random ones."""
+    """Полные строки: окна через 00:00 UTC, окна с нулевым объёмом и случайные."""
     rng = np.random.default_rng(8)
     rows = np.flatnonzero(complete)
     crossing = rows[matrix.timestamps[rows] % DAY < (L - 1) * MINUTE]
@@ -167,7 +167,7 @@ def test_position_features_equal_the_stored_rows_of_those_minutes(
     feature_config: FeatureSetConfig,
     validated_window: Callable[..., tuple[Array, Array]],
 ) -> None:
-    """The k features computed from one window are the stored rows of the k last minutes."""
+    """k векторов фичей из одного окна — это сохранённые строки последних k минут."""
     matrix = direction_matrix
     symbols = matrix.keys["symbol"].astype(str).to_numpy()
     index, complete = position_index(symbols, matrix.timestamps, 9)
@@ -194,7 +194,7 @@ def test_online_artifact_path_equals_offline_matrix_rows_bit_for_bit(
     trained, loaded = built[kind].trained, built[kind].loaded
     offline = trained.predict_matrix(matrix.X, symbols, matrix.timestamps)
     from_artifact = loaded.predict_matrix(matrix.X, symbols, matrix.timestamps)
-    assert np.array_equal(offline.rows, from_artifact.rows)  # the loaded model is the trained one
+    assert np.array_equal(offline.rows, from_artifact.rows)  # загруженная модель равна обученной
     for name in OUTPUTS:
         assert np.array_equal(getattr(offline.output, name), getattr(from_artifact.output, name))
     position = {int(r): i for i, r in enumerate(offline.rows)}
@@ -219,7 +219,7 @@ def test_online_artifact_path_equals_offline_matrix_rows_bit_for_bit(
         seen["abstained"] += int(online.abstained[0])
         seen["unconfirmed"] += int(online.unconfirmed[0])
         seen["buy_sell"] += int(online.labels[0] != 0)
-    # every kind of outcome is among the compared rows, so the parity is not trivial
+    # среди сравниваемых строк есть все типы исходов, так что паритет нетривиален
     assert all(count > 0 for count in seen.values()), seen
     assert len(np.unique(out.labels)) == 3
 
@@ -241,7 +241,7 @@ def test_warmup_rows_are_not_predicted_offline_but_defined_online(
     clean_frames: dict[str, pd.DataFrame],
     validated_window: Callable[..., tuple[Array, Array]],
 ) -> None:
-    """The first k-1 sample rows of a segment lack stored neighbours; online still decides."""
+    """Первым k-1 строкам сегмента не хватает сохранённых соседей; онлайн всё равно решает."""
     matrix, head = direction_matrix, built["logreg"].loaded
     symbols = matrix.keys["symbol"].astype(str).to_numpy()
     prediction = head.predict_matrix(matrix.X, symbols, matrix.timestamps)
@@ -256,7 +256,7 @@ def test_warmup_rows_are_not_predicted_offline_but_defined_online(
         assert online.labels[0] in (-1, 0, 1)
         assert np.isfinite(online.proba).all()
         assert online.proba[0].sum() == pytest.approx(1.0)
-        # the same minute seen from the window of the row itself is the whole definition
+        # та же минута из собственного окна строки полностью определяет результат
         again = head.predict_windows(batch.copy(), end_ts.copy())
         assert np.array_equal(again.proba, online.proba)
 
@@ -267,7 +267,7 @@ def test_the_online_result_depends_on_the_window_only(
     clean_frames: dict[str, pd.DataFrame],
     validated_window: Callable[..., tuple[Array, Array]],
 ) -> None:
-    """Stateless: other windows before, in a batch, or in another order change nothing."""
+    """Без состояния: прошлые окна, размер батча и порядок ничего не меняют."""
     matrix, head = direction_matrix, built["lightgbm"].loaded
     rows = np.random.default_rng(2).choice(len(matrix), 8, replace=False)
     routed = [_online(matrix, int(r), clean_frames, validated_window) for r in rows]
@@ -287,7 +287,7 @@ def test_features_of_a_position_ignore_everything_after_it(
     feature_config: FeatureSetConfig,
     validated_window: Callable[..., tuple[Array, Array]],
 ) -> None:
-    """Changing rows after position t of the window leaves the features of t untouched."""
+    """Правка строк после позиции t окна не затрагивает фичи в позиции t."""
     matrix = direction_matrix
     symbols = matrix.keys["symbol"].astype(str).to_numpy()
     _, complete = position_index(symbols, matrix.timestamps, K)
@@ -295,10 +295,10 @@ def test_features_of_a_position_ignore_everything_after_it(
     batch, end_ts = _online(matrix, row, clean_frames, validated_window)
     base = position_features(batch, end_ts, K, feature_config)
     changed = batch.copy()
-    changed[0, -1, :] = changed[0, -1, :] * 1.07  # only the last row (the window end)
+    changed[0, -1, :] = changed[0, -1, :] * 1.07  # только последняя строка (конец окна)
     after = position_features(changed, end_ts, K, feature_config)
-    assert np.array_equal(after[0, : K - 1], base[0, : K - 1])  # earlier positions: unchanged
-    assert not np.array_equal(after[0, K - 1], base[0, K - 1])  # the end position moved
+    assert np.array_equal(after[0, : K - 1], base[0, : K - 1])  # ранние позиции не изменились
+    assert not np.array_equal(after[0, K - 1], base[0, K - 1])  # конечная позиция сдвинулась
 
 
 def test_head_and_position_checks(
@@ -320,7 +320,7 @@ def test_head_and_position_checks(
         position_features(windows, stamps, 18, feature_config)
     with pytest.raises(ConfigError, match="windows must be"):
         position_features(windows[:, :32], stamps, 2, feature_config)
-    lagged = feature_config.model_copy(update={"rd_lag_bars": 1})  # same names, other numbers
+    lagged = feature_config.model_copy(update={"rd_lag_bars": 1})  # те же имена, другие числа
     with pytest.raises(ModelIncompatibleError, match="feature config differs"):
         DirectionHead.from_artifact(
             load_artifact(built["logreg"].path, expected_feature_schema_hash=None), lagged
@@ -335,7 +335,7 @@ def test_head_and_position_checks(
     assert direction_matrix.X.shape[0] > 0
 
 
-# --------------------------------------------------------------------------- export and loader
+# --------------------------------------------------------------------------- экспорт и загрузка
 
 
 def test_export_refuses_malformed_documents_before_writing_anything(
@@ -365,7 +365,7 @@ def test_export_refuses_malformed_documents_before_writing_anything(
         write(postprocess={"smoothing": "ema", "k": 5})
     with pytest.raises(ArtifactError, match="postprocess"):
         write(postprocess={"smoothing": "ema", "k": 5, "tau_conf": 0.5, "n_confirm": 6})
-    tight = {**feature_schema, "min_window_rows": 61}  # a feature set that reads 61 rows: k <= 4
+    tight = {**feature_schema, "min_window_rows": 61}  # набор фичей читает 61 строку: k <= 4
     with pytest.raises(DataValidationError, match="needs more rows"):
         write_direction_artifact(
             tmp_path,
@@ -390,7 +390,7 @@ def test_the_loader_refuses_a_malformed_calibrator_or_postprocess(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Even if a bad document got past the writer, the loader checks it again."""
+    """Даже если битый документ прошёл запись, загрузчик перепроверит его."""
     from ms_trend.models import export  # noqa: PLC0415
 
     monkeypatch.setattr(export, "load_calibrator", lambda doc: None)
@@ -418,8 +418,8 @@ def test_the_loader_refuses_a_malformed_calibrator_or_postprocess(
         with pytest.raises(ArtifactError):
             load_artifact(path, expected_feature_schema_hash=expected)
     tight = {k: v for k, v in feature_schema.items() if k != "schema_hash"}
-    tight["min_window_rows"] = 61  # a feature set that reads 61 rows leaves room for k <= 4
-    tight["schema_hash"] = schema_hash(tight)  # a valid schema, so only the k check can fire
+    tight["min_window_rows"] = 61  # набор фичей читает 61 строку — остаётся место для k <= 4
+    tight["schema_hash"] = schema_hash(tight)  # валидная схема, сработает лишь проверка k
     path = write_direction_artifact(
         tmp_path / "tight",
         model,  # type: ignore[arg-type]
@@ -435,11 +435,11 @@ def test_the_loader_refuses_a_malformed_calibrator_or_postprocess(
         load_artifact(path, expected_feature_schema_hash=canonical_json_sha256(tight))
 
 
-# ------------------------------------------------------------------ positions vs the builder
+# ------------------------------------------------------------------ позиции и построитель
 
 
 def _series(n: int, seed: int, start_ts: int) -> tuple[Array, Array]:
-    """A valid OHLCV + rd series over midnight with zero-volume minutes: ``(n, 6)`` and times."""
+    """Валидный ряд OHLCV + rd через полночь и с нулевым объёмом: ``(n, 6)`` и метки времени."""
     rng = np.random.default_rng(seed)
     ts = start_ts + np.arange(n, dtype=np.int64) * MINUTE
     close = 100.0 * np.exp(np.cumsum(rng.normal(scale=1e-3, size=n)))
@@ -451,7 +451,7 @@ def _series(n: int, seed: int, start_ts: int) -> tuple[Array, Array]:
     steps[ts % DAY == 0] = 0.0
     rd = np.cumsum(steps)
     for i in np.flatnonzero(ts % DAY == 0):
-        rd[i:] -= rd[i]  # the indicator restarts at 00:00 UTC
+        rd[i:] -= rd[i]  # индикатор сбрасывается в 00:00 UTC
     return np.column_stack([rd, open_, high, low, close, volume]), ts
 
 
@@ -459,9 +459,9 @@ def _series(n: int, seed: int, start_ts: int) -> tuple[Array, Array]:
 def test_positions_equal_the_builder_on_the_earlier_windows_for_the_widest_k(
     lag: int, feature_config: FeatureSetConfig
 ) -> None:
-    """For k = max_positions (the oldest position has exactly the rows the builder reads), with
-    rd_lag_bars > 0, over 00:00 UTC and zero volume: position j of a window's features is the
-    stored row of that minute, i.e. the builder on the 64-bar window that ends there."""
+    """Для k = max_positions (у самой ранней позиции ровно столько строк, сколько читает
+    построитель), при rd_lag_bars > 0, через 00:00 UTC и нулевой объём: позиция j фичей окна
+    совпадает с сохранённой строкой этой минуты (построитель на 64-барном окне до неё)."""
     config = feature_config.model_copy(update={"rd_lag_bars": lag})
     k = max_positions(config)
     assert k == 17 - lag
@@ -469,7 +469,7 @@ def test_positions_equal_the_builder_on_the_earlier_windows_for_the_widest_k(
     assert (ts % DAY == 0).sum() == 1
     ends = np.arange(L - 1, len(ts))
     windows = np.stack([series[e - (L - 1) : e + 1] for e in ends])
-    stored = build_window_features(windows, ts[ends], config)  # what the feature store holds
+    stored = build_window_features(windows, ts[ends], config)  # то, что лежит в хранилище
     assert (windows[:, :, 5] == 0).any()
     for e in range(L - 1 + k - 1, len(ts)):
         window = windows[e - (L - 1)]
@@ -478,4 +478,4 @@ def test_positions_equal_the_builder_on_the_earlier_windows_for_the_widest_k(
             minute = e - (k - 1 - j)
             assert np.array_equal(got[j], stored[minute - (L - 1)]), (e, j)
     crossing = [e for e in range(L - 1, len(ts)) if ts[e] - (L - 1) * MINUTE < ts[e] // DAY * DAY]
-    assert len(crossing) >= k  # windows that contain the midnight were compared too
+    assert len(crossing) >= k  # окна через полночь тоже попали в сравнение

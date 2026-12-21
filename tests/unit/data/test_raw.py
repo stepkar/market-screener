@@ -1,4 +1,4 @@
-"""Raw CSV loader and schema diff."""
+"""Загрузчик сырых CSV и дифф схемы."""
 
 from __future__ import annotations
 
@@ -83,12 +83,12 @@ def test_fixture_loaded_untouched(tmp_path: Path) -> None:
     assert str(frame["symbol"].dtype) == "string"
     assert str(frame["signal_barrier"].dtype) == "int64"
     assert list(frame.columns) == list(RAW_COLUMNS)
-    # file order, no sort / dedup: first rows and raw ms match
+    # порядок из файла, без сортировки и дедупликации: строки и сырые мс совпадают
     ms = frame["timestamp"].dt.tz_localize(None).astype("int64")
     assert ms.tolist() == [int(r[0]) for r in rows]
     assert frame["symbol"].tolist() == [r[1] for r in rows]
     assert frame["signal_barrier"].tolist() == [int(r[8]) for r in rows]
-    assert frame.duplicated(subset=["timestamp", "symbol"]).any()  # defect catalog duplicates
+    assert frame.duplicated(subset=["timestamp", "symbol"]).any()  # дубли из каталога дефектов
     assert dataset.schema_diff.is_clean
     assert not dataset.schema_diff.critical
 

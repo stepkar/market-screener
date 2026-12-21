@@ -38,7 +38,7 @@ interface Stroke {
   points: StrokePoint[];
   mode: LaserMode;
   rgb: [number, number, number];
-  fadeStart: number | null; // set on Alt release (hold) or Esc (pin)
+  fadeStart: number | null; // задаётся при отпускании Alt (hold) или по Esc (pin)
 }
 
 interface Ripple {
@@ -121,25 +121,25 @@ function strokeLayered(
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
 
-  // Outer halo
+  // Внешний ореол
   drawPath();
   ctx.strokeStyle = `rgba(${r},${g},${b},${(alpha * 0.14).toFixed(3)})`;
   ctx.lineWidth = 14;
   ctx.stroke();
 
-  // Mid glow
+  // Среднее свечение
   drawPath();
   ctx.strokeStyle = `rgba(${r},${g},${b},${(alpha * 0.34).toFixed(3)})`;
   ctx.lineWidth = 7.5;
   ctx.stroke();
 
-  // Neon body
+  // Основная линия
   drawPath();
   ctx.strokeStyle = `rgba(${r},${g},${b},${(alpha * 0.96).toFixed(3)})`;
   ctx.lineWidth = 3.6;
   ctx.stroke();
 
-  // Hot core
+  // Яркий центр
   drawPath();
   ctx.strokeStyle = `rgba(255,255,255,${(alpha * 0.85).toFixed(3)})`;
   ctx.lineWidth = 1.4;
@@ -190,7 +190,7 @@ export function LaserPointer({ active, onToggle, resetKey }: Props) {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(prefs));
     } catch {
-      // ignore storage errors
+      // игнорируем ошибки хранилища
     }
   }, [prefs]);
 
@@ -235,18 +235,18 @@ export function LaserPointer({ active, onToggle, resetKey }: Props) {
     const h = window.innerHeight;
     ctx.clearRect(0, 0, w, h);
 
-    // Filter & render strokes
+    // Фильтруем и рисуем штрихи
     const nextStrokes: Stroke[] = [];
     for (const s of strokesRef.current) {
       if (s.mode === "fade") {
-        // Drop expired head points
+        // Удаляем устаревшие начальные точки
         while (s.points.length > 0 && now - s.points[0].time >= FADE_LIFETIME_MS) {
           s.points.shift();
         }
         if (s.points.length === 0) continue;
         nextStrokes.push(s);
 
-        // Draw smooth per-segment quadratic curves with individual fade alpha
+        // Рисуем плавные квадратичные кривые по сегментам с отдельной прозрачностью затухания
         const pts = s.points;
         if (pts.length === 1) {
           const a = fadeAlpha(now - pts[0].time);
@@ -277,7 +277,7 @@ export function LaserPointer({ active, onToggle, resetKey }: Props) {
           }
         }
       } else {
-        // "hold" or "pin"
+        // режимы "hold" и "pin"
         let alpha = 1;
         if (s.fadeStart !== null) {
           const elapsed = now - s.fadeStart;
@@ -291,7 +291,7 @@ export function LaserPointer({ active, onToggle, resetKey }: Props) {
     }
     strokesRef.current = nextStrokes;
 
-    // Render click ripples
+    // Рисуем круги от кликов
     const nextRipples: Ripple[] = [];
     for (const rp of ripplesRef.current) {
       const elapsed = now - rp.start;
@@ -346,7 +346,7 @@ export function LaserPointer({ active, onToggle, resetKey }: Props) {
     [ensureLoop, renderFrame]
   );
 
-  // Clear strokes on tab switch
+  // Очищаем штрихи при переключении вкладки
   useEffect(() => {
     if (active) {
       clearAllStrokes(false);
@@ -354,7 +354,7 @@ export function LaserPointer({ active, onToggle, resetKey }: Props) {
     }
   }, [resetKey, active, clearAllStrokes, clearSpotlight]);
 
-  // Body classes for cursor hiding / drawing selection lock
+  // Классы body для скрытия курсора и блокировки выделения при рисовании
   useEffect(() => {
     if (active && prefs.hideCursor) {
       document.body.classList.add("laser-hide-cursor");
@@ -366,7 +366,7 @@ export function LaserPointer({ active, onToggle, resetKey }: Props) {
     };
   }, [active, prefs.hideCursor]);
 
-  // Global hotkey "L" to toggle laser on/off
+  // Глобальная горячая клавиша "L" для переключения лазера
   useEffect(() => {
     const onGlobalKey = (e: KeyboardEvent) => {
       if (isEditableTarget(e.target)) return;
@@ -380,7 +380,7 @@ export function LaserPointer({ active, onToggle, resetKey }: Props) {
     return () => window.removeEventListener("keydown", onGlobalKey);
   }, [onToggle]);
 
-  // Main laser interaction listeners (only when active)
+  // Основные обработчики лазера (только в активном режиме)
   useEffect(() => {
     if (!active) {
       strokesRef.current = [];
@@ -456,7 +456,7 @@ export function LaserPointer({ active, onToggle, resetKey }: Props) {
       const y = e.clientY;
       pointerRef.current = { x, y, visible: true };
 
-      // Sync modifier keys in case keydown happened outside window
+      // Синхронизируем модификаторы, если нажатие произошло вне окна
       if (e.altKey && !altHeldRef.current) {
         altHeldRef.current = true;
         document.body.classList.add("laser-drawing");

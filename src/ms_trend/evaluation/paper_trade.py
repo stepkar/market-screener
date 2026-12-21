@@ -1,13 +1,13 @@
-"""Offline paper trading engine (F5a): positions from signals, bar returns, costs, metrics.
+"""Оффлайн-движок paper trading: позиции по сигналам, доходности баров, издержки, метрики.
 
-Pure numpy/pandas, no I/O. Timing rule (the main pitfall): the window that ends at bar ``t``
-(``t`` = bar OPEN time) closes at ``t + 60 000`` ms, so the earliest executable price is the OPEN
-of bar ``t + 1``. The signal of bar ``t`` is held over bar ``t + 1 + delay``:
-``pos[t + 1 + delay] = f(signal[t])``. A bar return is open-to-open; a position that has no
-contiguous next bar in the same segment is closed at that bar's close. A missing signal is flat.
-Nothing is forward-filled and nothing is synthesised.
+Чистый numpy/pandas, без I/O. Правило тайминга (главная ловушка): окно, заканчивающееся на
+баре ``t`` (``t`` — время OPEN бара), закрывается в ``t + 60 000`` мс, поэтому ближайшая
+исполнимая цена — OPEN бара ``t + 1``. Сигнал бара ``t`` держится на баре ``t + 1 + delay``:
+``pos[t + 1 + delay] = f(signal[t])``. Доходность бара — open-to-open; позиция без смежного
+следующего бара в том же сегменте закрывается по его close. Отсутствие сигнала — вне рынка.
+Никакого forward-fill и синтетических баров.
 
-Bars are one frame sorted by ``(symbol, ts_ms)``; every array of a run is aligned with its rows.
+Бары подаются одним датафреймом с сортировкой ``(symbol, ts_ms)``; все массивы выровнены по нему.
 """
 
 # ruff: noqa: RUF001
@@ -38,7 +38,7 @@ BAR_MS: Final = 60_000
 DAY_MS: Final = 86_400_000
 BPS: Final = 10_000.0
 NOT_SCORED: Final = -128
-"""``no_rd`` value of a row the control model did not score."""
+"""Значение ``no_rd`` для строки, которую контрольная модель не оценивала."""
 
 DISCLAIMER: Final = (
     "Not a profitability claim. Offline replay of 5-6 days, idealized execution at the next bar "
@@ -59,28 +59,28 @@ _SIGNAL_STRATEGIES: Final = ("model", "model_raw", "no_rd", "rule_based", "oracl
 
 @dataclass(frozen=True)
 class BarContext:
-    """Per-row facts of the bar frame that do not depend on a strategy."""
+    """Построчные атрибуты фрейма баров, не зависящие от стратегии."""
 
-    symbols: tuple[str, ...]  # symbol_code -> name
+    symbols: tuple[str, ...]  # symbol_code -> имя символа
     symbol_code: npt.NDArray[np.int64]
     ts_ms: npt.NDArray[np.int64]
     segment: npt.NDArray[np.int64]
-    ret: npt.NDArray[np.float64]  # return of the bar when held
-    last: npt.NDArray[np.bool_]  # no contiguous next bar: a position is closed at this close
-    prev_ok: npt.NDArray[np.bool_]  # the previous row is the contiguous previous bar
+    ret: npt.NDArray[np.float64]  # доходность бара при удержании позиции
+    last: npt.NDArray[np.bool_]  # нет смежного следующего бара: закрытие по этому close
+    prev_ok: npt.NDArray[np.bool_]  # предыдущая строка — смежный предыдущий бар
 
 
 @dataclass(frozen=True)
 class StrategyRun:
-    """Positions of one strategy at one entry delay, and what its costs depend on."""
+    """Позиции одной стратегии при одном лаге входа и данные для расчёта издержек."""
 
     pos: npt.NDArray[np.int8]
-    units: npt.NDArray[np.float64]  # |position change| incl. the close at a break, per bar
-    changes: npt.NDArray[np.bool_]  # a position change happens at this bar
+    units: npt.NDArray[np.float64]  # |смена позиции| с учётом закрытия на разрыве, на бар
+    changes: npt.NDArray[np.bool_]  # на этом баре происходит смена позиции
 
 
 def prepare_bars(bars: pd.DataFrame) -> BarContext:
-    """Contiguity and return of every bar. ``bars``: symbol, ts_ms, open, close, segment_id."""
+    """Смежность и доходность каждого бара. ``bars``: symbol, ts_ms, open, close, segment_id."""
     n = len(bars)
     cat = bars["symbol"].astype("category")
     codes = np.asarray(cat.cat.codes, dtype=np.int64)
@@ -113,14 +113,14 @@ def prepare_bars(bars: pd.DataFrame) -> BarContext:
 
 
 def bar_returns(bars: pd.DataFrame) -> npt.NDArray[np.float64]:
-    """Return of each bar when held (open to open; close to open at a break)."""
+    """Доходность каждого бара при удержании (open-to-open; на разрыве — open-to-close)."""
     return prepare_bars(bars).ret
 
 
 def positions_from_signals(
     ctx: BarContext, signal: npt.NDArray[np.int8], delay: int = 0
 ) -> npt.NDArray[np.int8]:
-    """``pos[b] = signal[b - 1 - delay]`` if bars ``b - 1 - delay .. b`` are one contiguous run."""
+    """``pos[b] = signal[b - 1 - delay]``, если бары ``b - 1 - delay .. b`` идут непрерывно."""
     if delay < 0:
         msg = "delay must be >= 0"
         raise ValueError(msg)
@@ -142,7 +142,7 @@ def positions_from_signals(
 
 
 def costs_of(ctx: BarContext, pos: npt.NDArray[np.int8]) -> StrategyRun:
-    """Cost units: |change| from the previous bar (flat after a break) plus the close at a break."""
+    """Объём издержек: |изменение| от прошлого бара (0 после разрыва) плюс закрытие на разрыве."""
     p = pos.astype(np.float64)
     prev = np.zeros_like(p)
     prev[1:] = np.where(ctx.prev_ok[1:], p[:-1], 0.0)
@@ -161,9 +161,9 @@ def align_signals(
     *,
     missing: int | None = None,
 ) -> npt.NDArray[np.int8]:
-    """Signal of each bar row from predictions (``symbol``, ``timestamp_ms``, ``column``).
+    """Сигнал для каждой строки баров из прогнозов (``symbol``, ``timestamp_ms``, ``column``).
 
-    No row, or the value ``missing``, is flat (0). Duplicated prediction keys are an error.
+    Отсутствующая строка или значение ``missing`` дают 0 (вне рынка). Дубли ключей — ошибка.
     """
     keys = predictions[["symbol", "timestamp_ms", column]]
     if keys.duplicated(["symbol", "timestamp_ms"]).any():
@@ -193,7 +193,7 @@ def simulate(
     signals: Mapping[str, npt.NDArray[np.int8]],
     delays: Sequence[int],
 ) -> dict[int, dict[str, StrategyRun]]:
-    """Positions and cost units per delay and strategy (``flat``, ``buy_and_hold`` are added)."""
+    """Позиции и издержки по задержкам и стратегиям (``flat`` и ``buy_and_hold`` добавляются)."""
     n = len(ctx.ts_ms)
     out: dict[int, dict[str, StrategyRun]] = {}
     for delay in delays:
@@ -207,7 +207,7 @@ def simulate(
     return out
 
 
-# ------------------------------------------------------------------ metrics
+# ------------------------------------------------------------------ метрики
 
 
 def _r(x: float, digits: int = 4) -> float:
@@ -215,7 +215,7 @@ def _r(x: float, digits: int = 4) -> float:
 
 
 class _Panel:
-    """Equal-weight aggregation over the symbols that have a bar at each minute."""
+    """Равновесное усреднение по символам, у которых есть бар в данную минуту."""
 
     def __init__(self, ctx: BarContext) -> None:
         self.minutes, self.inv = np.unique(ctx.ts_ms, return_inverse=True)
@@ -233,7 +233,7 @@ class _Panel:
 def _trade_gross(
     ctx: BarContext, run: StrategyRun
 ) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.int64]]:
-    """Gross return and length of each trade (a run of one non-zero position without a break)."""
+    """Валовая доходность и длина каждой сделки (непрерывная серия ненулевой позиции)."""
     pos = run.pos
     n = len(pos)
     start = np.zeros(n, dtype=bool)
@@ -263,7 +263,7 @@ def summarize(
     runs: Mapping[int, Mapping[str, StrategyRun]],
     cfg: PaperTradeConfig,
 ) -> dict[str, Any]:
-    """Metrics, per-day series, 5-min equity curves, per-symbol PnL and paired CIs (JSON-ready)."""
+    """Метрики, дневные ряды, 5-мин кривые equity, PnL по символам и парные ДИ (под JSON)."""
     panel = _Panel(ctx)
     n_bars = len(ctx.ts_ms)
     day_names = _day_names(panel.days)
@@ -362,11 +362,10 @@ def _paired(
     panel: _Panel,
     cfg: PaperTradeConfig,
 ) -> dict[str, Any]:
-    """Mean daily difference ``a - b`` (bps): 60-minute block CI (primary), UTC-day CI (secondary).
+    """Средняя дневная разность ``a - b`` (bps): 60-мин блочный ДИ (основной) и по дням UTC.
 
-    The primary CI resamples calendar blocks of ``minute_diff`` (``panel_bootstrap_ci``, the
-    blocks of ``reports/evaluation.md``); a replicate's sum is rescaled to the observed number of
-    minutes, then divided by the number of days.
+    Основной ДИ ресэмплит календарные блоки ``minute_diff`` через ``panel_bootstrap_ci``;
+    сумма реплики масштабируется к фактическому числу минут и делится на число дней.
     """
     diff = a - b
     n_days = len(diff)

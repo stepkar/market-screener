@@ -1,4 +1,4 @@
-"""Part 1 documents: README, model card and the submission draft agree with the repository."""
+"""Документы части 1: README, карточка модели и черновик сдачи согласованы с репозиторием."""
 
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ def _looks_like_path(token: str) -> bool:
 
 
 def _is_data(token: str) -> bool:
-    """Customer data and placeholders: outside git by design."""
+    """Данные заказчика и плейсхолдеры намеренно не хранятся в git."""
     return token.strip("/").startswith("data") or "*" in token or "YYYY" in token
 
 

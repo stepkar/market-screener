@@ -1,9 +1,9 @@
-"""Online/offline parity: envelope -> validator -> builder -> artifact == the offline matrix row.
+"""Паритет онлайн/оффлайн: конверт -> валидатор -> построитель -> артефакт == строка матрицы.
 
-The offline side is the stored feature matrix and the trained model; the online side is what the
-service does: a JSON envelope goes through ``WindowValidator``, the validated window through
-``build_window_features``, and the features through the model LOADED FROM THE WRITTEN ARTIFACT.
-Both must give the same float32 bits, for LightGBM and for the logistic regression.
+Оффлайн — это сохранённая матрица фичей и обученная модель; онлайн — путь сервиса:
+JSON-конверт проходит ``WindowValidator``, валидное окно идёт в ``build_window_features``,
+а фичи — в модель, ЗАГРУЖЕННУЮ ИЗ ЗАПИСАННОГО АРТЕФАКТА. Оба пути должны давать одинаковые
+биты float32 для LightGBM и логистической регрессии.
 """
 
 from __future__ import annotations
@@ -59,7 +59,7 @@ Array = np.ndarray[Any, Any]
 
 
 def online_window(frame: pd.DataFrame, end_row: int) -> tuple[Array, Array]:
-    """JSON envelope -> ``WindowValidator`` -> ``ValidatedWindow.as_batch()`` and its end ts."""
+    """JSON-конверт -> ``WindowValidator`` -> ``ValidatedWindow.as_batch()`` и end_ts."""
     symbol = str(frame["symbol"].iloc[0])
     first = end_row - (L - 1)
     end_ts = int(frame["timestamp"].iloc[end_row])
@@ -97,7 +97,7 @@ def online_window(frame: pd.DataFrame, end_row: int) -> tuple[Array, Array]:
 
 @dataclass(frozen=True, eq=False)
 class Written:
-    """A trained model, the artifact written for it and the model loaded back from it."""
+    """Обученная модель, записанный артефакт и модель, загруженная обратно из него."""
 
     trained: LgbmDirection | LogRegDirection
     loaded: Any
@@ -133,7 +133,7 @@ def written(
 
 
 def picked_rows(matrix: DirectionMatrix) -> np.ndarray[Any, Any]:
-    """Rows of the matrix: windows over 00:00 UTC, windows with zero volume, and random ones."""
+    """Строки матрицы: окна через 00:00 UTC, окна с нулевым объёмом и случайные."""
     rng = np.random.default_rng(4)
     crossing = np.flatnonzero(matrix.timestamps % DAY < (L - 1) * MINUTE)
     zero_share = matrix.X[:, matrix.feature_names.index("zero_volume_share")]
@@ -160,8 +160,8 @@ def test_the_online_path_through_the_artifact_equals_the_offline_row(
     matrix = direction_matrix
     rows = picked_rows(matrix)
     assert len(rows) >= 20
-    everything = trained.predict_proba(matrix.X)  # the offline batch of every row
-    assert np.array_equal(loaded.predict_proba(matrix.X), everything)  # loaded == trained
+    everything = trained.predict_proba(matrix.X)  # оффлайн-батч по всем строкам
+    assert np.array_equal(loaded.predict_proba(matrix.X), everything)  # загруженная == обученная
     symbols = matrix.keys["symbol"].astype(str).to_numpy()
     crossed = zero_volume = 0
     for row in rows:
@@ -180,5 +180,5 @@ def test_the_online_path_through_the_artifact_equals_the_offline_row(
         assert np.array_equal(online[0], everything[row])
         crossed += int(stamps[end_row - L + 1] // DAY != stamps[end_row] // DAY)
         zero_volume += int((frame["volume"].to_numpy()[end_row - L + 1 : end_row + 1] == 0).any())
-    assert crossed >= 5  # the rows really include windows over 00:00 UTC ...
-    assert zero_volume >= 5  # ... and windows with zero volume
+    assert crossed >= 5  # среди строк реально есть окна через 00:00 UTC...
+    assert zero_volume >= 5  # ...и окна с нулевым объёмом

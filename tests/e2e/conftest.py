@@ -1,4 +1,4 @@
-"""Shared pieces of the contour tests: mock receiver, golden payloads, stream expectations."""
+"""Общие хелперы тестов контура: mock-приёмник, эталонные ответы, ожидания по потоку."""
 
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ ARTIFACT_CREATED_AT = dt.datetime(2026, 12, 7, 12, 0, tzinfo=dt.UTC)
 KEY = "direction_state/1m"
 URL = "http://mock-receiver:9000/results"
 
-#: stream line -> items (symbol, status, reason) in file order (``EXPECTED.md``, "Streams").
+#: строка потока -> элементы (symbol, status, reason) в порядке файла.
 EXPECTED_ITEMS: tuple[tuple[int, str, str, str | None], ...] = (
     (0, "BTCUSDT", "OK", None),
     (1, "BTCUSDT", "NO_SIGNAL", "WARMUP"),
@@ -50,7 +50,7 @@ EXPECTED_ITEMS: tuple[tuple[int, str, str, str | None], ...] = (
 
 
 class ReceiverLike(Protocol):
-    """Surface of ``deployment/mock_receiver/receiver.py::Receiver`` used by the tests."""
+    """Интерфейс ``deployment/mock_receiver/receiver.py::Receiver``, используемый в тестах."""
 
     def handle_post(
         self, headers: Mapping[str, str], body: bytes
@@ -62,7 +62,7 @@ class ReceiverLike(Protocol):
 
 
 def load_receiver_module() -> Any:
-    """Import ``deployment/mock_receiver/receiver.py`` (it is not part of the package)."""
+    """Импортирует ``deployment/mock_receiver/receiver.py`` (он не входит в пакет)."""
     name = "mock_receiver_core"
     if name in sys.modules:
         return sys.modules[name]
@@ -76,7 +76,7 @@ def load_receiver_module() -> Any:
 
 
 def make_receiver(journal: Path | None = None, *, token: str | None = None) -> ReceiverLike:
-    """Receiver over the committed ``ms-result.v1`` and ``mifi-signal.v0`` JSON Schemas."""
+    """Приёмник со схемами ``ms-result.v1`` и ``mifi-signal.v0`` из репозитория."""
     module = load_receiver_module()
     receiver: ReceiverLike = module.Receiver.from_schema_file(
         [SCHEMA, MIFI_SCHEMA], journal, token=token
@@ -87,7 +87,7 @@ def make_receiver(journal: Path | None = None, *, token: str | None = None) -> R
 def transport_for(
     receiver: ReceiverLike, fault: Callable[[httpx.Request], httpx.Response | None] | None = None
 ) -> httpx.MockTransport:
-    """``httpx`` transport that hands each request to ``receiver`` (after an optional ``fault``)."""
+    """Транспорт ``httpx``, передающий запросы в ``receiver`` (после опционального ``fault``)."""
 
     def handler(request: httpx.Request) -> httpx.Response:
         if fault is not None:
@@ -101,19 +101,19 @@ def transport_for(
 
 
 def normalize(message: dict[str, Any]) -> dict[str, Any]:
-    """Golden form: ``latency_ms`` is wall-clock noise, everything else is deterministic."""
+    """Нормализация под эталон: ``latency_ms`` зависит от времени, остальное детерминировано."""
     out = dict(message)
     out["latency_ms"] = None
     return out
 
 
 def golden() -> list[dict[str, Any]]:
-    """Expected receiver payloads of ``contour.jsonl`` in delivery order."""
+    """Эталонные сообщения ``contour.jsonl`` в порядке доставки."""
     return [json.loads(line) for line in GOLDEN.read_text(encoding="utf-8").splitlines() if line]
 
 
 def stream_items() -> list[tuple[int, dict[str, Any]]]:
-    """``(line, item)`` for every item of ``contour.jsonl`` in file order."""
+    """Пары ``(line, item)`` для каждого элемента ``contour.jsonl`` в порядке файла."""
     out: list[tuple[int, dict[str, Any]]] = []
     for number, line in enumerate(STREAM.read_text(encoding="utf-8").splitlines()):
         out.extend((number, item) for item in json.loads(line)["items"])
@@ -121,13 +121,13 @@ def stream_items() -> list[tuple[int, dict[str, Any]]]:
 
 
 def window_end_iso(item: Mapping[str, Any]) -> str:
-    """``windowEndTimestamp`` of an envelope item as the result's ``window_end_ts`` string."""
+    """Преобразует ``windowEndTimestamp`` элемента конверта в строку ``window_end_ts``."""
     stamp = ms_to_datetime(int(item["windowEndTimestamp"]))
     return stamp.isoformat().replace("+00:00", "Z")
 
 
 def assert_matches_golden(messages: list[dict[str, Any]]) -> None:
-    """Receiver messages equal the golden file (after :func:`normalize`)."""
+    """Проверяет совпадение сообщений приёмника с эталоном (после :func:`normalize`)."""
     got = [normalize(m) for m in messages]
     if os.environ.get("UPDATE_GOLDEN") == "1":
         GOLDEN.parent.mkdir(parents=True, exist_ok=True)
@@ -137,10 +137,10 @@ def assert_matches_golden(messages: list[dict[str, Any]]) -> None:
 
 
 def check_contour(report: dict[str, Any]) -> list[dict[str, Any]]:
-    """Semantic checks of ``GET /received`` after one pass of ``contour.jsonl``; returns messages.
+    """Семантическая проверка ``GET /received`` после прохода ``contour.jsonl``.
 
-    Every non-DUPLICATE stream item must arrive with its status/reason and bound to its own
-    ``window_end_ts``; DUPLICATE items must not arrive; the receiver saw no duplicates.
+    Каждый не-DUPLICATE элемент приходит со своим status/reason и ``window_end_ts``,
+    элементы DUPLICATE не доставляются, а приёмник не видит дубликатов. Возвращает сообщения.
     """
     messages = [entry["payload"] for entry in report["items"]]
     assert report["duplicates"] == 0
@@ -168,14 +168,14 @@ def check_contour(report: dict[str, Any]) -> list[dict[str, Any]]:
 
 @dataclass(frozen=True)
 class Prepared:
-    """Artifacts and settings factory of one test."""
+    """Артефакты и фабрика настроек для одного теста."""
 
     artifacts: Path
     settings: Callable[..., ServiceSettings]
 
 
 def prepare_artifacts(root: Path) -> Path:
-    """Dummy artifact (fixed ``created_at`` => fixed ``model.version``), activated."""
+    """Активированный dummy-артефакт с фиксированным ``created_at`` (и ``model.version``)."""
     path = make_dummy_artifact(root, created_at=ARTIFACT_CREATED_AT)
     Registry(root).activate(KEY, path.name)
     return root
@@ -205,7 +205,7 @@ def prepared(tmp_path: Path) -> Prepared:
 
 
 class Contour:
-    """Helpers of the contour tests (conftest is not importable under ``importlib`` mode)."""
+    """Хелперы тестов контура (в режиме ``importlib`` conftest нельзя импортировать)."""
 
     make_receiver = staticmethod(make_receiver)
     transport_for = staticmethod(transport_for)

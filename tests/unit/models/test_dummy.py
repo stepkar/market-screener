@@ -1,4 +1,4 @@
-"""Tests for the dummy direction model and artifact builder."""
+"""Тесты dummy-модели направления и сборщика артефактов."""
 
 from __future__ import annotations
 

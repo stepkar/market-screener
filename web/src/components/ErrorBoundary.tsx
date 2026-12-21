@@ -2,7 +2,7 @@ import { Component, type ErrorInfo, type ReactNode } from "react";
 
 interface Props {
   children: ReactNode;
-  /** Changing the key resets the boundary (e.g. the active screen id). */
+  /** Изменение ключа сбрасывает границу ошибок (например, при смене активного экрана). */
   resetKey?: string;
 }
 

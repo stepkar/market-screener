@@ -1,4 +1,4 @@
-"""Moving-block bootstrap confidence intervals (Arch. §9.1 "significance")."""
+"""Доверительные интервалы методом скользящего блочного bootstrap."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class BootstrapCI(Result):
-    """Percentile CI; ``low``/``high`` are ``None`` if no valid replicate exists."""
+    """Перцентильный ДИ; ``low``/``high`` равны ``None``, если нет валидных реплик."""
 
     point: float | None
     low: float | None
@@ -30,7 +30,7 @@ class BootstrapCI(Result):
 
 
 def _blocks(gid: np.ndarray, block_len: int) -> tuple[np.ndarray, np.ndarray]:
-    """Block starts and lengths: every full window inside a group, or the short group."""
+    """Начала и длины блоков: все полные окна внутри группы либо целиком короткая группа."""
     gstart, gend = group_bounds(gid)
     starts: list[np.ndarray] = []
     lens: list[np.ndarray] = []
@@ -132,17 +132,16 @@ def block_bootstrap_ci(  # noqa: PLR0913
     seed: int,
     groups: np.ndarray | None = None,
 ) -> BootstrapCI:
-    """Moving-block bootstrap percentile CI of ``metric_fn(*arrays)``.
+    """Перцентильный ДИ для ``metric_fn(*arrays)`` через скользящий блочный bootstrap.
 
-    Blocks are all windows ``[s, s + block_len)`` inside one group (a group shorter
-    than ``block_len`` is a single block). ``ceil(n / block_len)`` blocks are drawn
-    uniformly with ``default_rng(seed)``, concatenated and truncated to ``n``; the
-    same index is applied to every array. If short groups make the concatenation
-    shorter than ``n``, further batches of ``ceil(n / block_len)`` blocks are drawn
-    until at least ``n`` indices exist. Non-finite replicates are dropped and
-    counted in ``n_invalid``. Use ``block_len >= horizon``. Sequence metrics
-    (switches, delay) must NOT be bootstrapped this way: resampling breaks the
-    adjacency they rely on.
+    Блоками служат все окна ``[s, s + block_len)`` внутри одной группы (группа короче
+    ``block_len`` идёт одним блоком). Равномерно с ``default_rng(seed)`` выбирается
+    ``ceil(n / block_len)`` блоков, склеивается и обрезается до ``n``; одни и те же
+    индексы применяются ко всем массивам. Если из-за коротких групп длина меньше ``n``,
+    добираются новые пачки по ``ceil(n / block_len)`` блоков, пока не наберётся ``n``.
+    Неконечные реплики отбрасываются и учитываются в ``n_invalid``. Берите
+    ``block_len >= horizon``. Метрики последовательностей (переключения, задержка) так
+    бутстрэпить НЕЛЬЗЯ: ресэмплинг ломает смежность баров.
     """
     arrs = _check_arrays(arrays)
 
@@ -172,9 +171,9 @@ def paired_difference_ci(  # noqa: PLR0913
     seed: int,
     groups: np.ndarray | None = None,
 ) -> BootstrapCI:
-    """CI of ``metric(y_true, pred_a) - metric(y_true, pred_b)`` on shared resamples.
+    """ДИ разности ``metric(y_true, pred_a) - metric(y_true, pred_b)`` на общих репликах.
 
-    Both models see the same resampled indices. Use ``block_len >= horizon``.
+    Обе модели оцениваются на одних и тех же ресэмплах. Берите ``block_len >= horizon``.
     """
     yt, pa, pb = _check_arrays([y_true, pred_a, pred_b])
 
@@ -192,14 +191,14 @@ def paired_difference_ci(  # noqa: PLR0913
     )
 
 
-# ------------------------------------------------------------------ panel (calendar blocks)
+# ------------------------------------------------------------------ панель (календарные блоки)
 
 PANEL_BLOCK_MINUTES = 60
 _MS_PER_MINUTE = 60_000
 
 
 def _panel_blocks(timestamps_ms: np.ndarray, block_minutes: int) -> tuple[np.ndarray, np.ndarray]:
-    """Row order grouped by calendar block, and each block's ``(start, length)`` in that order."""
+    """Порядок строк по календарным блокам и ``(start, length)`` каждого блока в этом порядке."""
     ts = np.asarray(timestamps_ms, dtype=np.int64)
     if ts.ndim != 1 or len(ts) == 0:
         raise ValueError("timestamps must be a non-empty 1-D array")
@@ -212,7 +211,7 @@ def _panel_blocks(timestamps_ms: np.ndarray, block_minutes: int) -> tuple[np.nda
 
 
 def _draw_panel(rng: np.random.Generator, order: np.ndarray, spans: np.ndarray) -> np.ndarray:
-    """Rows of ``n_blocks`` calendar blocks drawn with replacement; every symbol of a block."""
+    """Строки ``n_blocks`` календарных блоков с возвращением; все символы блока вместе."""
     n_blocks = spans.shape[1]
     pick = rng.integers(0, n_blocks, size=n_blocks)
     starts, lens = spans[0][pick], spans[1][pick]
@@ -267,13 +266,14 @@ def panel_bootstrap_ci(  # noqa: PLR0913
     alpha: float = 0.05,
     seed: int,
 ) -> BootstrapCI:
-    """Percentile CI of ``metric_fn(*arrays)`` resampling calendar blocks of all symbols together.
+    """Перцентильный ДИ для ``metric_fn(*arrays)`` с ресэмплингом календарных блоков по панели.
 
-    Instruments move together (common market), so rows of one calendar block (``timestamp //
-    block_minutes``) are never split: a block enters a replicate with every symbol it holds, and
-    ``n_blocks`` blocks are drawn with replacement. ``block_len`` of the result is in minutes.
-    For pointwise metrics (macro-F1, accuracy); switches and delays need adjacency that a
-    resample breaks. ``block_minutes`` must be at least the label horizon.
+    Инструменты движутся синхронно (общий рынок), поэтому строки одного календарного блока
+    (``timestamp // block_minutes``) не разрезаются: блок попадает в реплику сразу со всеми
+    символами, с возвращением тянется ``n_blocks`` блоков. Поле ``block_len`` в результате
+    указано в минутах. Только для поточечных метрик (macro-F1, accuracy): переключения и
+    задержки требуют смежности, которую ресэмплинг разрушает. ``block_minutes`` должно быть
+    не меньше горизонта метки.
     """
     arrs = _check_arrays([*arrays, timestamps_ms])[:-1]
 
@@ -302,7 +302,7 @@ def panel_paired_difference_ci(  # noqa: PLR0913
     alpha: float = 0.05,
     seed: int,
 ) -> BootstrapCI:
-    """CI of ``metric(y, a) - metric(y, b)`` on shared panel resamples (calendar blocks)."""
+    """ДИ разности ``metric(y, a) - metric(y, b)`` на общих панельных репликах (по блокам)."""
     yt, pa, pb, ts = _check_arrays([y_true, pred_a, pred_b, timestamps_ms])
 
     def stat(idx: np.ndarray) -> float:

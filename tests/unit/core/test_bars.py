@@ -1,4 +1,4 @@
-"""Tests for core.bars."""
+"""Тесты для core.bars."""
 
 from __future__ import annotations
 

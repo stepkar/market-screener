@@ -1,4 +1,4 @@
-"""label-definition.json: contents, merge by task, idempotence."""
+"""label-definition.json: содержимое, объединение по задачам, идемпотентность."""
 
 from __future__ import annotations
 
@@ -40,7 +40,7 @@ def test_definition_has_the_arch_5_5_fields() -> None:
     assert data["params_hash"] == config_hash(CFG)
     assert data["horizon_bars"] == 10
     assert data["availability_lag_bars"] == 12  # H + m - 1
-    assert data["label_available_offset_ms"] == 13 * 60_000  # (H + m) minutes
+    assert data["label_available_offset_ms"] == 13 * 60_000  # (H + m) минут
     assert data["purge_bars"] == CFG.purge_bars
     assert data["undefined_reasons"] == [
         "vol_warmup",

@@ -1,28 +1,29 @@
-"""Cleaned derived dataset ``clean-v1`` (architecture sections 4.2-4.4).
+"""Очищенный производный датасет ``clean-v1``.
 
-``MarketBars`` (``timestamp, symbol, rd_value, open, high, low, close, volume``) plus
-``segment_id`` and the flags ``stale_run`` / ``outlier``. The policies follow the audit:
+Содержит ``MarketBars`` (``timestamp, symbol, rd_value, open, high, low, close, volume``), а также
+``segment_id`` и флаги ``stale_run`` / ``outlier``. Политика повторяет аудит:
 
-* nothing is repaired, filled or invented: every output row is a raw row (clean timestamps
-  per symbol are a subset of raw timestamps); a gap is a segment boundary;
-* every dropped raw row gets exactly one reason (``ExclusionReason``, first match wins);
-* ``signal_barrier`` is never read: only the ``MARKET_BARS_COLUMNS`` are selected from the raw
-  frame, so the output cannot depend on it (the poisoning test checks byte equality);
-* the output is deterministic: same raw bytes and parameters -> same parquet bytes.
+* ничего не чинится, не заполняется и не достраивается: каждая выходная строка — это исходная
+  сырая строка (чистые таймстемпы по символу — подмножество сырых), а gap задаёт границу сегмента;
+* каждая отброшенная строка получает ровно одну причину (``ExclusionReason``, первое совпадение);
+* ``signal_barrier`` вообще не читается: из сырого фрейма выбираются только
+  ``MARKET_BARS_COLUMNS``, поэтому выход от него не зависит (poison-тест проверяет побайтовое
+  равенство);
+* выход детерминирован: те же сырые байты и параметры дают идентичные байты Parquet.
 
-Policy summary, in the order the rules are applied to a row:
+Порядок применения правил к строке:
 
-1. empty symbol (after ``strip``), missing (NaT) or misaligned (not whole minute) timestamp;
-2. duplicates on ``(symbol, timestamp)``: identical copies -> the first one stays, extras are
-   dropped; copies that differ in any value column -> all copies are dropped;
-3. non-finite values, OHLC violations (``audit.OHLC_SUBTYPES`` order), negative volume;
-4. kept rows are sorted by ``(symbol, timestamp)``; a new ``segment_id`` starts after every
-   step other than one minute; ``stale_run`` marks every row of a run of ``stale_min_run`` or
-   more identical consecutive minutes (all six value columns); ``outlier`` marks the row at the
-   end of a one-minute log-return farther than ``outlier_k * 1.4826 * MAD`` from the median
-   (statistics per symbol over the whole file: a descriptive flag, not a model feature).
+1. пустой символ (после ``strip``), отсутствующий (NaT) или невыровненный по минуте таймстемп;
+2. дубликаты по ``(symbol, timestamp)``: для полных копий остаётся первая, лишние удаляются;
+   при расхождении хотя бы в одной числовой колонке удаляются все копии;
+3. не-finite значения, нарушения OHLC (в порядке ``audit.OHLC_SUBTYPES``), отрицательный объём;
+4. оставшиеся строки сортируются по ``(symbol, timestamp)``; новый ``segment_id`` начинается после
+   каждого шага, отличного от одной минуты; ``stale_run`` помечает все строки серии из
+   ``stale_min_run`` и более подряд идущих идентичных минут (все шесть числовых колонок);
+   ``outlier`` помечает строку в конце минутного лог-дохода, отстоящего от медианы дальше чем на
+   ``outlier_k * 1.4826 * MAD`` (статистика по символу на весь файл: описательный флаг, не фича).
 
-Symbols are normalised with ``strip().upper()`` and the mapping is recorded in the manifest.
+Символы нормализуются через ``strip().upper()``, маппинг фиксируется в манифесте.
 """
 
 from __future__ import annotations
@@ -76,7 +77,7 @@ _VOLUME_IDX: Final = DS_COLUMNS.index("volume")
 
 
 class ExclusionReason(StrEnum):
-    """Why a raw row is not in the clean dataset (first matching rule wins)."""
+    """Причина исключения сырой строки из чистого датасета (срабатывает первое правило)."""
 
     EMPTY_SYMBOL = "empty_symbol"
     MISSING_TIMESTAMP = "missing_timestamp"
@@ -92,7 +93,7 @@ class ExclusionReason(StrEnum):
 
 
 class CriticalSchemaError(DataValidationError):
-    """The raw files have a critical schema diff; ``messages`` lists the reasons."""
+    """Критическое расхождение схемы сырых файлов; список причин в ``messages``."""
 
     def __init__(self, messages: Sequence[str]) -> None:
         super().__init__("critical schema diff in raw data:\n" + "\n".join(messages))
@@ -104,14 +105,14 @@ class _Frozen(BaseModel):
 
 
 class CleanConfig(_Frozen):
-    """Clean parameters; defaults equal the audit defaults so both report the same runs."""
+    """Параметры очистки; дефолты совпадают с аудитом для одинакового выделения серий."""
 
     stale_min_run: int = Field(default=AuditConfig().stale_min_run, ge=3)
     outlier_k: float = Field(default=AuditConfig().outlier_k, gt=0)
 
 
 class SymbolStats(_Frozen):
-    """Per-symbol accounting: ``raw_rows == kept_rows + sum(excluded.values())``."""
+    """Баланс строк по инструменту: ``raw_rows == kept_rows + sum(excluded.values())``."""
 
     raw_rows: int
     kept_rows: int
@@ -127,11 +128,11 @@ class SymbolStats(_Frozen):
 
 @dataclass(frozen=True, eq=False)
 class CleanedData:
-    """Result of :func:`clean_bars`.
+    """Результат :func:`clean_bars`.
 
-    ``bars`` maps the normalised symbol to its frame (sorted by timestamp, unique).
-    ``excluded`` has one row per dropped raw row: ``row`` (index in the input frame), raw
-    ``symbol``, ``timestamp`` (NaT allowed) and ``reason``.
+    ``bars`` отображает нормализованный символ в его фрейм (отсортирован по времени, уникален).
+    ``excluded`` содержит по строке на каждую отброшенную сырую строку: ``row`` (индекс во
+    входном фрейме), сырой ``symbol``, ``timestamp`` (допускает NaT) и ``reason``.
     """
 
     bars: dict[str, pd.DataFrame]
@@ -143,11 +144,11 @@ class CleanedData:
 
 
 def normalize_symbol(symbol: str) -> str:
-    """Canonical symbol: ``strip().upper()``."""
+    """Каноничный символ: ``strip().upper()``."""
     return symbol.strip().upper()
 
 
-# --------------------------------------------------------------------------- pure cleaning
+# --------------------------------------------------------------------------- чистая очистка
 
 
 def _timestamp_ms(frame: pd.DataFrame) -> tuple[np.ndarray[Any, Any], np.ndarray[Any, Any]]:
@@ -168,7 +169,7 @@ def _duplicate_masks(
     values: np.ndarray[Any, Any],
     candidate: np.ndarray[Any, Any],
 ) -> tuple[np.ndarray[Any, Any], np.ndarray[Any, Any]]:
-    """Masks (over all rows) of conflicting-duplicate rows and extra full-duplicate copies."""
+    """Маски (по всем строкам) конфликтующих дубликатов и лишних полных копий."""
     size = len(norm)
     conflicting = np.zeros(size, dtype=bool)
     extra = np.zeros(size, dtype=bool)
@@ -180,7 +181,7 @@ def _duplicate_masks(
     sub = pd.DataFrame(data)
     keys = [sub["symbol"], sub["ts"]]
     copies = sub["ts"].groupby(keys, sort=False).transform("size")
-    new_value = ~sub.duplicated(keep="first")  # NaN == NaN here
+    new_value = ~sub.duplicated(keep="first")  # здесь NaN == NaN
     distinct = new_value.groupby(keys, sort=False).transform("sum")
     conflicting[idx] = ((copies > 1) & (distinct > 1)).to_numpy(dtype=bool)
     later = sub.duplicated(["symbol", "ts"], keep="first")
@@ -194,7 +195,7 @@ def _row_reasons(
     nat: np.ndarray[Any, Any],
     values: np.ndarray[Any, Any],
 ) -> np.ndarray[Any, Any]:
-    """Reason per raw row ('' = kept), applying the rules in the documented order."""
+    """Причина исключения по строке ('' = оставлена) в зафиксированном порядке правил."""
     size = len(norm)
     reason = np.full(size, "", dtype=object)
     undecided = np.ones(size, dtype=bool)
@@ -222,7 +223,7 @@ def _row_reasons(
 
 
 def _segment_ids(new_symbol: np.ndarray[Any, Any], contiguous: np.ndarray[Any, Any]) -> Any:  # noqa: ANN401
-    """Per-symbol 0-based segment numbers; a segment starts where the minute chain breaks."""
+    """Номера сегментов с 0 для каждого символа; новый сегмент начинается при разрыве минут."""
     cumulative = np.cumsum(~contiguous)
     base = np.maximum.accumulate(np.where(new_symbol, cumulative, 0))
     return (cumulative - base).astype(np.int32)
@@ -231,7 +232,7 @@ def _segment_ids(new_symbol: np.ndarray[Any, Any], contiguous: np.ndarray[Any, A
 def _stale_flags(
     values: np.ndarray[Any, Any], contiguous: np.ndarray[Any, Any], min_run: int
 ) -> tuple[np.ndarray[Any, Any], np.ndarray[Any, Any]]:
-    """Rows inside runs of ``min_run``+ identical consecutive minutes, and the run-start mask."""
+    """Маска строк в сериях из ``min_run``+ одинаковых минут подряд и маска начал серий."""
     same = np.zeros(len(values), dtype=bool)
     same[1:] = (values[1:] == values[:-1]).all(axis=1) & contiguous[1:]
     starts = ~same
@@ -268,10 +269,10 @@ def _kept_frame(frame: pd.DataFrame, keep: np.ndarray[Any, Any], norm: np.ndarra
 
 
 def clean_bars(frame: pd.DataFrame, config: CleanConfig | None = None) -> CleanedData:
-    """Clean a raw frame (see the module docstring for the policy); the input is not modified.
+    """Очистить сырой фрейм (политика описана в докстринге модуля); вход не изменяется.
 
-    Only ``MARKET_BARS_COLUMNS`` are read; any other column (``signal_barrier``, ``rating``)
-    is ignored and cannot influence the result.
+    Читаются только ``MARKET_BARS_COLUMNS``; любые другие колонки (``signal_barrier``, ``rating``)
+    игнорируются и не могут повлиять на результат.
     """
     cfg = config if config is not None else CleanConfig()
     missing = [c for c in MARKET_BARS_COLUMNS if c not in frame.columns]
@@ -375,12 +376,12 @@ def _tally(reasons: np.ndarray[Any, Any]) -> dict[str, int]:
     return dict(sorted(tally.items()))
 
 
-# --------------------------------------------------------------------------- build and IO
+# --------------------------------------------------------------------------- сборка и ввод-вывод
 
 
 @dataclass(frozen=True, eq=False)
 class CleanBuild:
-    """Outcome of :func:`build_clean`."""
+    """Результат :func:`build_clean`."""
 
     manifest: DerivedManifest
     cleaned: CleanedData
@@ -390,7 +391,7 @@ class CleanBuild:
 
 
 def symbol_filename(symbol: str) -> str:
-    """File name of a symbol's parquet: percent-encoded, never ``.`` / ``..``, never a path."""
+    """Имя Parquet-файла для символа: percent-encoding, никогда не ``.`` / ``..`` и не путь."""
     encoded = quote(symbol, safe="")
     if encoded in {".", ".."}:
         encoded = encoded.replace(".", "%2E")
@@ -403,7 +404,7 @@ def _write_parquet(frame: pd.DataFrame, path: Path) -> None:
 
 
 def _publish_dir(staged: Path, final: Path) -> None:
-    """Replace ``final`` by ``staged``; only an earlier clean dataset directory may be replaced."""
+    """Заменить ``final`` на ``staged``; допускается замена только предыдущего clean-каталога."""
     backup = final.with_name(f"{final.name}.old")
     if final.exists():
         for entry in final.iterdir():
@@ -420,7 +421,7 @@ def _publish_dir(staged: Path, final: Path) -> None:
 def _file_origin(
     excluded: pd.DataFrame, files: Sequence[tuple[str, int]]
 ) -> tuple[pd.Series[str], np.ndarray[Any, Any]]:
-    """File name and 0-based data-row number inside that file for each excluded row."""
+    """Имя файла и 0-based номер строки данных внутри него для каждой отброшенной строки."""
     sizes = np.array([rows for _, rows in files], dtype=np.int64)
     ends = np.cumsum(sizes)
     rows = excluded["row"].to_numpy(dtype=np.int64)
@@ -448,11 +449,11 @@ def build_clean(  # noqa: PLR0913
     created_at: dt.datetime | None = None,
     code_version: str | None = None,
 ) -> CleanBuild:
-    """Build ``clean-v1`` from the raw CSV files; raw data is only read.
+    """Собрать ``clean-v1`` из сырых CSV-файлов; сырые данные только читаются.
 
-    Verifies the raw files against ``dataset_manifest`` when given, refuses a critical schema
-    diff (unless ``allow_schema_diff``), writes the parquet files into a staging directory and
-    swaps it in, then writes the derived manifest.
+    Если задан ``dataset_manifest``, сначала сверяет сырые файлы с ним; отказывается работать при
+    критическом diff схемы (если не задан ``allow_schema_diff``), пишет Parquet во временный
+    каталог, атомарно подменяет целевой каталог и записывает производный манифест.
     """
     cfg = config if config is not None else CleanConfig()
     ensure_not_in_raw(out_dir, raw_dir)
@@ -559,10 +560,10 @@ def _utc_iso(moment: dt.datetime) -> str:
 def read_clean(
     directory: Path, *, manifest: Path | None = None, symbols: Sequence[str] | None = None
 ) -> dict[str, pd.DataFrame]:
-    """Load ``clean-v1`` per symbol and validate the ``MarketBars`` contract.
+    """Загрузить ``clean-v1`` по символам и провалидировать контракт ``MarketBars``.
 
-    With ``manifest`` every output file is checked against its recorded SHA-256 first.
-    ``symbols`` restricts the result (normalised names).
+    Если передан ``manifest``, каждый выходной файл предварительно проверяется по SHA-256.
+    ``symbols`` ограничивает выборку (нормализованные имена).
     """
     if manifest is not None:
         recorded = read_derived_manifest(manifest)

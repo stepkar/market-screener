@@ -1,10 +1,10 @@
-"""Instrument universe selected from the training period only (architecture section 4.2, v3).
+"""Юниверс инструментов, отобранный строго по train-периоду.
 
-A symbol is in the universe when, inside ``[train_start, train_end)``, it has data on at least
-``min_days`` UTC days and its share of zero-volume minutes is at most ``max_zero_volume_share``.
-Rows at or after ``train_end`` never enter a criterion: choosing instruments by their future
-behaviour would leak the holdout. ``test_rows`` (rows at or after ``test_start``) is reported for
-information only, so the evaluation report can show how many instruments really have test data.
+Инструмент попадает в юниверс, если внутри ``[train_start, train_end)`` у него есть данные как
+минимум за ``min_days`` UTC-дней, а доля минут с нулевым объёмом не превышает
+``max_zero_volume_share``. Строки начиная с ``train_end`` в критерии не участвуют — отбор по
+будущему поведению привёл бы к утечке holdout. Поле ``test_rows`` (строки начиная с ``test_start``)
+выводится только для справки, чтобы в отчёте было видно, у скольких инструментов есть test-данные.
 """
 
 from __future__ import annotations
@@ -40,14 +40,14 @@ class _Frozen(BaseModel):
 
 
 class UniverseCriteria(_Frozen):
-    """Selection thresholds."""
+    """Пороги отбора."""
 
     min_days: int
     max_zero_volume_share: float
 
 
 class UniversePeriod(_Frozen):
-    """Period the criteria are computed on (half-open) and the informative test start."""
+    """Период расчёта критериев (полуинтервал) и справочное начало test."""
 
     train_start: str
     train_end: str
@@ -55,7 +55,7 @@ class UniversePeriod(_Frozen):
 
 
 class InstrumentMetrics(_Frozen):
-    """Train metrics, decision and reasons of one instrument."""
+    """Метрики инструмента на train, решение о включении и причины исключения."""
 
     included: bool
     reasons: list[str]
@@ -67,7 +67,7 @@ class InstrumentMetrics(_Frozen):
 
 
 class Universe(_Frozen):
-    """Result of :func:`select_universe`; serialised to ``manifests/universe-v1.json``."""
+    """Результат :func:`select_universe`; сериализуется в ``manifests/universe-v1.json``."""
 
     name: str
     version: str
@@ -124,7 +124,7 @@ def _metrics(
     )
 
 
-def select_universe(  # noqa: PLR0913  # criteria and period are separate inputs
+def select_universe(  # noqa: PLR0913  # критерии и период передаются раздельно
     clean: Mapping[str, pd.DataFrame],
     train_start: dt.datetime,
     train_end: dt.datetime,
@@ -134,7 +134,7 @@ def select_universe(  # noqa: PLR0913  # criteria and period are separate inputs
     test_start: dt.datetime | None = None,
     clean_manifest: Path | None = None,
 ) -> Universe:
-    """Select the instruments of ``clean`` (``{symbol: frame}``) by train-period rows only."""
+    """Отобрать инструменты из ``clean`` (``{symbol: frame}``) только по строкам train-периода."""
     start, end = _utc_ms(train_start, "train_start"), _utc_ms(train_end, "train_end")
     if start >= end:
         msg = "train_start must be earlier than train_end"
@@ -175,10 +175,10 @@ def select_universe(  # noqa: PLR0913  # criteria and period are separate inputs
 
 
 def universe_json(universe: Universe) -> str:
-    """Deterministic JSON text (sorted keys, indent 2, trailing newline)."""
+    """Детерминированный JSON (отступ 2 пробела, перевод строки в конце)."""
     return universe.model_dump_json(indent=2) + "\n"
 
 
 def write_universe(universe: Universe, path: Path) -> None:
-    """Atomically write ``manifests/universe-v1.json``."""
+    """Атомарно записать ``manifests/universe-v1.json``."""
     atomic_write_text(path, universe_json(universe))

@@ -1,4 +1,4 @@
-"""XGBoost, CatBoost and scikit-learn learners of the model zoo: contract, determinism, formats."""
+"""Модели XGBoost, CatBoost и scikit-learn: контракт, детерминизм, форматы."""
 
 from __future__ import annotations
 
@@ -88,7 +88,7 @@ def test_contract_and_learning(fitted: tuple[str, Any], xy: dict[str, Array]) ->
         np.asarray([-1, 0, 1])[model.predict_proba(xy["xv"]).argmax(axis=1)],
         average="macro",
     )
-    assert macro > 0.45, kind  # a majority guess scores about 0.25
+    assert macro > 0.45, kind  # majority-бейзлайн даёт около 0.25
     assert model.predict_proba(xy["xt"][:0]).shape == (0, 3)
 
 
@@ -171,7 +171,7 @@ def test_early_stopping_keeps_fewer_trees_than_the_budget(xy: dict[str, Array]) 
 
 
 def test_the_eval_set_is_the_only_thing_early_stopping_sees(xy: dict[str, Array]) -> None:
-    """Changing the eval labels changes the kept trees; the test rows cannot (never passed)."""
+    """Замена меток eval меняет число деревьев; строки test не влияют (не передаются)."""
     flipped = (-xy["yv"]).astype(np.int8)
     for kind in ("xgboost", "catboost", "hgb"):
         params = {**PARAMS[kind], "n_estimators": 300, "learning_rate": 0.3}
@@ -181,7 +181,7 @@ def test_the_eval_set_is_the_only_thing_early_stopping_sees(xy: dict[str, Array]
 
 
 def test_class_weights_move_the_prediction_mix(xy: dict[str, Array]) -> None:
-    """The balanced weights make the rare classes more likely than an unweighted fit would."""
+    """Сбалансированные веса повышают вероятности редких классов по сравнению с безвесовым fit."""
     y = xy["y"]
     heavy = np.where(np.arange(y.size) % 4 == 0, y, 0).astype(np.int8)
     for kind in ("xgboost", "catboost"):
@@ -239,7 +239,7 @@ def test_sklearn_learners_have_no_persistence(xy: dict[str, Array], tmp_path: Pa
     assert model.params_summary()["kind"] == "hgb"
 
 
-# ------------------------------------------------------------------ pipeline and artifacts
+# ------------------------------------------------------------------ пайплайн и артефакты
 
 
 def _spec(kind: str) -> ModelSpec:
@@ -257,7 +257,7 @@ def test_train_direction_fits_every_kind_without_the_test_part(
     assert isinstance(val, dict)
     assert val["macro_f1"] > 0.0  # type: ignore[operator]
     assert val["used_for_early_stopping"] is (kind != "extra_trees")
-    # the test rows never enter: poisoning them changes nothing
+    # строки test никуда не попадают: их порча ничего не меняет
     test = np.asarray(direction_split.parts["test"].mask, dtype=bool)
     poisoned = dataclasses.replace(direction_matrix, X=direction_matrix.X.copy())
     poisoned.X[test] = 1e6
@@ -293,7 +293,7 @@ def test_shippable_models_write_and_load_as_artifacts(  # noqa: PLR0913, PLR0917
     loaded = load_artifact(path)
     assert loaded.manifest.model_format == ("xgboost-json" if kind == "xgboost" else "catboost-cbm")
     assert (path / MODEL_FILES[loaded.manifest.model_format]).is_file()
-    assert loaded.manifest.training_env.model_dump()[kind]  # the library version is recorded
+    assert loaded.manifest.training_env.model_dump()[kind]  # версия библиотеки записана
     x = direction_matrix.X[:50]
     assert np.array_equal(loaded.model.predict_proba(x), result.model.predict_proba(x))
 

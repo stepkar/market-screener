@@ -1,11 +1,11 @@
-"""Markdown generators for ``reports/evaluation.md`` and ``reports/model-card.md``.
+"""Генераторы Markdown-отчётов ``reports/evaluation.md`` и ``reports/model-card.md``.
 
-Both are pure functions of the evaluation report dict built by ``evaluate.py`` (and of nothing
-else), so every number in them is the number in ``evaluation.json`` of the run they cite.
-Sections follow architecture §9.4: data and periods, label, split and exclusions, models against
-baselines, confusion matrices, durations / switches / delay, periods, confidence, ablation,
-limitations and the reading of the result. A model that does not beat a baseline is reported
-as a negative result, in the same words as a win.
+Обе функции чистые и зависят только от словаря отчёта, который собирает ``evaluate.py``, поэтому
+каждая цифра в тексте совпадает с ``evaluation.json`` соответствующего запуска. Разделы покрывают
+данные и периоды, разметку, сплит и исключения, сравнение моделей с бейзлайнами, матрицы ошибок,
+длительности / переключения / задержки, срезы по периодам, уверенность, абляцию, ограничения и
+выводы. Если модель не превосходит бейзлайн, отрицательный результат фиксируется так же прямо,
+как и положительный.
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ _ORDER: Final = ("majority", "stratified", "rule_based", "rule_rd", "model_raw",
 _REPRODUCE: Final = "make reproduce-part1"
 _REFERENCE: Final = "reference"
 RD_KEPT_MIN: Final = 0.5
-"""Below this share of the reference gain a lagged or rd-free variant counts as losing it."""
+"""Ниже этой доли эталонного прироста вариант при лаге rd либо без rd теряет засчитанный эффект."""
 
 
 def _f(value: float | None, digits: int = 4) -> str:
@@ -434,7 +434,7 @@ def _ablation_section(report: dict[str, Any]) -> str:
 
 
 def render_ablation(ablation: dict[str, Any]) -> str:
-    """Ablation table and its note; extra columns are shown when the rows carry them."""
+    """Таблица абляции и примечание к ней; доп. колонки выводятся, если есть в строках."""
     rows: list[dict[str, Any]] = list(ablation.get("rows", []))
     extended = any("minus_rule_based" in r for r in rows)
     if not extended:
@@ -488,7 +488,7 @@ def _holds(row: dict[str, Any]) -> bool:
 
 
 def rd_reading(rows: Sequence[dict[str, Any]]) -> str:
-    """One sentence: does the gain over rule-based survive a lagged or removed rd block?"""
+    """Вывод в одну фразу: сохраняется ли прирост над rule-based при лаге или удалении rd."""
     by_name = {r["name"]: r for r in rows}
     checks = [n for n in ("rd_lag_1", "rd_lag_2", "rd_lag_5", "no_rd") if n in by_name]
     if not checks:
@@ -564,7 +564,7 @@ def _reading_section(report: dict[str, Any]) -> str:
 
 
 def render_evaluation(report: dict[str, Any]) -> str:
-    """The full evaluation report (``reports/evaluation.md``)."""
+    """Собрать полный отчёт об оценке (``reports/evaluation.md``)."""
     return "\n".join(
         [
             _header(report),
@@ -639,7 +639,7 @@ def _card_compared(report: dict[str, Any]) -> str:
 
 
 def render_model_card(report: dict[str, Any]) -> str:
-    """The model card (``reports/model-card.md``): what the model is and how it was judged."""
+    """Собрать карточку модели (``reports/model-card.md``): описание модели и методика оценки."""
     model = report["model"]
     fit = model["head_fit"]
     post = fit.get("postprocess", {})
@@ -743,9 +743,9 @@ def render_model_card(report: dict[str, Any]) -> str:
 
 
 def regenerate_model_card(evaluation_json: Path, out: Path) -> str:
-    """Rebuild the card from a saved ``evaluation.json``: reads that file, writes only ``out``.
+    """Пересобрать карточку из сохранённого ``evaluation.json``: читает файл и пишет только ``out``.
 
-    Nothing is evaluated, so the test-access journal and ``runs/`` stay untouched.
+    Оценка заново не запускается, поэтому журнал доступа к test и ``runs/`` не затрагиваются.
     """
     report: dict[str, Any] = json.loads(evaluation_json.read_text(encoding="utf-8"))
     text = render_model_card(report)
@@ -762,7 +762,7 @@ def _latest_final(runs_dir: Path) -> Path:
 
 
 def main(argv: list[str] | None = None) -> None:
-    """``python -m ms_trend.reports``: regenerate the model card from a saved evaluation."""
+    """``python -m ms_trend.reports``: пересобрать карточку модели из сохранённой оценки."""
     parser = argparse.ArgumentParser(description=main.__doc__)
     parser.add_argument("--evaluation", type=Path, default=None)
     parser.add_argument("--runs-dir", type=Path, default=Path("runs"))

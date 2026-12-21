@@ -1,4 +1,4 @@
-"""Constant-probability direction model used for plumbing, tests and the demo artifact."""
+"""Константная модель направления для прогона пайплайна, тестов и демо-артефакта."""
 
 from __future__ import annotations
 
@@ -44,7 +44,7 @@ _DEFAULT_POSTPROCESS: Final[Mapping[str, object]] = {
 
 
 class DummyDirectionModel:
-    """Predicts the same class probabilities for every row; classes ``(-1, 0, 1)``."""
+    """Предсказывает одинаковые вероятности классов для каждой строки; классы ``(-1, 0, 1)``."""
 
     def __init__(self, probs: tuple[float, float, float] = DEFAULT_PROBS) -> None:
         values = tuple(float(p) for p in probs)
@@ -61,49 +61,49 @@ class DummyDirectionModel:
 
     @property
     def probs(self) -> tuple[float, float, float]:
-        """Constant probabilities in the order of ``classes_``."""
+        """Константные вероятности в порядке ``classes_``."""
         return self._probs
 
     @property
     def task(self) -> Task:
-        """Task this model serves."""
+        """Задача, которую решает модель."""
         return Task.DIRECTION_STATE
 
     @property
     def classes_(self) -> tuple[int, ...]:
-        """Class codes, in the column order of ``predict_proba``."""
+        """Коды классов в порядке столбцов ``predict_proba``."""
         return tuple(int(c) for c in sorted(DirectionState))
 
     def fit(
         self,
-        X: npt.NDArray[np.float32],  # noqa: N803  # sklearn convention
+        X: npt.NDArray[np.float32],  # noqa: N803  # соглашение sklearn
         y: npt.NDArray[np.int8],
         *,
         eval_set: tuple[npt.NDArray[np.float32], npt.NDArray[np.int8]] | None = None,
         sample_weight: npt.NDArray[np.float64] | None = None,
     ) -> Self:
-        """No-op; returns self."""
+        """Заглушка; возвращает ``self``."""
         return self
 
-    def predict_proba(self, X: npt.NDArray[np.float32]) -> npt.NDArray[np.float32]:  # noqa: N803  # sklearn convention
-        """Constant rows of shape ``(len(X), 3)``."""
+    def predict_proba(self, X: npt.NDArray[np.float32]) -> npt.NDArray[np.float32]:  # noqa: N803  # соглашение sklearn
+        """Константные строки формы ``(len(X), 3)``."""
         return np.tile(np.asarray(self._probs, dtype=np.float32), (len(X), 1))
 
     def to_bytes(self) -> bytes:
-        """Canonical JSON encoding of the model."""
+        """Каноническая JSON-сериализация модели."""
         text = json.dumps(
             {"format": DUMMY_FORMAT, "probs": list(self._probs)}, sort_keys=True, indent=2
         )
         return f"{text}\n".encode()
 
     def save(self, path: Path) -> None:
-        """Write ``model.dummy.json`` into the directory ``path`` (created if missing)."""
+        """Записать ``model.dummy.json`` в каталог ``path`` (создаётся при отсутствии)."""
         path.mkdir(parents=True, exist_ok=True)
         (path / DUMMY_MODEL_FILE).write_bytes(self.to_bytes())
 
     @classmethod
     def from_bytes(cls, data: bytes) -> Self:
-        """Parse the JSON encoding produced by ``to_bytes``; JSON only."""
+        """Разобрать JSON из ``to_bytes``; поддерживается только JSON."""
         try:
             raw: object = json.loads(data.decode("utf-8"))
         except ValueError as exc:
@@ -124,7 +124,7 @@ class DummyDirectionModel:
 
     @classmethod
     def load(cls, path: Path) -> Self:
-        """Read ``model.dummy.json`` from the directory ``path``; JSON only."""
+        """Прочитать ``model.dummy.json`` из каталога ``path``; только JSON."""
         try:
             data = (path / DUMMY_MODEL_FILE).read_bytes()
         except OSError as exc:
@@ -148,9 +148,9 @@ def make_dummy_artifact(
     created_at: dt.datetime | None = None,
     feature_schema: Mapping[str, object] | None = None,
 ) -> Path:
-    """Write a dummy ``direction_state/1m`` artifact and return its directory.
+    """Записать фиктивный артефакт ``direction_state/1m`` и вернуть его каталог.
 
-    Same inputs and ``created_at`` produce byte-identical files and the same version.
+    Одинаковые входные данные и ``created_at`` дают побайтово идентичные файлы и ту же версию.
     """
     model = DummyDirectionModel(probs)
     stamp = created_at or dt.datetime.now(dt.UTC).replace(microsecond=0)

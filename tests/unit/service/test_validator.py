@@ -1,4 +1,4 @@
-"""Synthetic-mutation tests for service.validator (precedence, boundaries, fuzz)."""
+"""Синтетические мутации для service.validator: приоритеты, границы, фаззинг."""
 
 from __future__ import annotations
 
@@ -71,7 +71,7 @@ def test_input_forms_equivalent() -> None:
         assert first(raw).ok
 
 
-# --- precedence matrix ----------------------------------------------------------------------
+# --- матрица приоритетов ------------------------------------------------------------------
 
 
 def _wrong_shape_and_nan(p: dict[str, Any]) -> None:
@@ -213,7 +213,7 @@ def test_now_read_once_per_envelope() -> None:
     ticking = Ticking()
     p = payload()
     p["items"] = [copy.deepcopy(p["items"][0]) for _ in range(3)]
-    # first read = END+160 s... would be STALE from the 2nd read on if read per item
+    # первое чтение END+160 с; при чтении на каждый элемент со 2-го было бы STALE
     ticking_validator = validator(clock=ticking, max_staleness_s=170)
     result = ticking_validator.validate_envelope(p)
     assert ticking.calls == 1
@@ -254,7 +254,7 @@ def test_gap_bounds(delta: int) -> None:
 def test_continuity_not_inferred_from_features() -> None:
     p = payload()
     p["items"][0]["features"] = [copy.copy(p["items"][0]["features"][0]) for _ in range(64)]
-    assert reason_of(p) is None  # identical rows: still OK, only the counts and bounds matter
+    assert reason_of(p) is None  # одинаковые строки: валидно, важны только счётчики и границы
 
 
 # --- STALE ----------------------------------------------------------------------------------
@@ -328,7 +328,7 @@ def test_naive_clock_fails_closed() -> None:
     assert result.verdicts == ()
 
 
-# --- symbol ---------------------------------------------------------------------------------
+# --- символ -------------------------------------------------------------------------------
 
 
 def test_empty_allowed_symbols() -> None:
@@ -342,7 +342,7 @@ def test_symbol_exact_match(symbol: str) -> None:
     assert reason_of(p) is ReasonCode.UNKNOWN_SYMBOL
 
 
-# --- shape / schema -------------------------------------------------------------------------
+# --- форма и схема ------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("steps", [0, 63, 65])
@@ -523,7 +523,7 @@ def test_non_finite_cells(cell: Any) -> None:
 
 @pytest.mark.parametrize("token", ["NaN", "Infinity", "-Infinity"])
 def test_raw_json_tokens(token: str) -> None:
-    cell = repr(READY["items"][0]["features"][7][3])  # a value only present in row 7
+    cell = repr(READY["items"][0]["features"][7][3])  # значение встречается только в строке 7
     text = json.dumps(payload()).replace(cell, token, 1)
     assert token in text
     assert reason_of(text) is ReasonCode.NON_FINITE
@@ -552,16 +552,16 @@ def test_invalid_values(col: int, value: float) -> None:
 def test_high_below_low_and_wicks() -> None:
     p = payload()
     row = p["items"][0]["features"][4]
-    row[2], row[3] = 10.0, 20.0  # high < low
+    row[2], row[3] = 10.0, 20.0  # high ниже low
     row[1], row[4] = 15.0, 15.0
     assert reason_of(p) is ReasonCode.INVALID_VALUES
     p = payload()
     row = p["items"][0]["features"][4]
-    row[1], row[2], row[3], row[4] = 10.0, 9.0, 8.0, 9.0  # high < open
+    row[1], row[2], row[3], row[4] = 10.0, 9.0, 8.0, 9.0  # high ниже open
     assert reason_of(p) is ReasonCode.INVALID_VALUES
     p = payload()
     row = p["items"][0]["features"][4]
-    row[1], row[2], row[3], row[4] = 10.0, 12.0, 11.0, 11.5  # low > open
+    row[1], row[2], row[3], row[4] = 10.0, 12.0, 11.0, 11.5  # low выше open
     assert reason_of(p) is ReasonCode.INVALID_VALUES
 
 
@@ -603,7 +603,7 @@ def test_detail_never_contains_feature_values() -> None:
     assert v.detail == "row 9, column 1: not a finite number"
 
 
-# --- envelope-level -------------------------------------------------------------------------
+# --- уровень конверта ---------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -663,7 +663,7 @@ def test_verdict_invariants() -> None:
         WindowVerdict(0, None, True, None, None, None, None)
 
 
-# --- fuzz -----------------------------------------------------------------------------------
+# --- фаззинг ------------------------------------------------------------------------------
 
 _json_leaf = st.none() | st.booleans() | st.integers() | st.floats() | st.text(max_size=8)
 _json = st.recursive(
@@ -714,14 +714,14 @@ def test_fuzz_mutated_ready_never_raises(
             mutated = json.loads(json.dumps(p, allow_nan=True))
             item = mutated["items"][0]
             assert np.array_equal(v.window.array, np.array(item["features"], dtype=np.float64))
-            # independent OHLCV invariants (columns: rd_value, open, high, low, close, volume)
+            # независимые инварианты OHLCV (колонки: rd_value, open, high, low, close, volume)
             for r in item["features"]:
                 _rd, o, h, lo, c, vol = r
                 assert min(o, h, lo, c) > 0
                 assert vol >= 0
                 assert h >= max(o, c)
                 assert lo <= min(o, c)
-            # a mutation may only touch features, reason and (to another allowed) symbol
+            # мутация могла затронуть лишь features, reason и (допустимый) symbol
             relevant = {
                 "state",
                 "pointsCollected",
@@ -774,7 +774,7 @@ def test_missing_contract_version_is_envelope_schema_error() -> None:
     assert result.envelope_reason is ReasonCode.SCHEMA_ERROR
 
 
-# --- WARMUP with the customer reasons --------------------------------------------------------
+# --- WARMUP с причинами от заказчика -------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -813,7 +813,7 @@ def test_warmup_without_reason_has_generic_detail() -> None:
     assert verdict.detail == "window is warming up"
 
 
-# --- wildcard symbols ------------------------------------------------------------------------
+# --- символы с wildcard --------------------------------------------------------------------
 
 
 def test_wildcard_allows_any_symbol() -> None:

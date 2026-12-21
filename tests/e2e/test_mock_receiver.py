@@ -1,4 +1,4 @@
-"""Mock receiver: JSON Schema validation, Idempotency-Key dedup, journal, HTTP front."""
+"""Mock-приёмник: валидация JSON Schema, дедупликация по Idempotency-Key, журнал, HTTP-слой."""
 
 from __future__ import annotations
 
@@ -57,7 +57,7 @@ def test_mifi_signal_is_validated_by_its_version(contour: type[Contour]) -> None
     headers = _headers(PID, **{"X-Schema-Version": "mifi-signal.v0"})
     assert receiver.handle_post(headers, _body(message))[0] == 200
     assert receiver.handle_post(headers, _body(message))[1]["result"] == "duplicate"
-    # the body of one contract under the header of the other is a schema violation
+    # тело одного контракта с заголовком другого — нарушение схемы
     assert receiver.handle_post(_headers("x"), _body(message))[0] == 422
     other = {**_ok(contour)}
     assert receiver.handle_post({**headers, "Idempotency-Key": "y"}, _body(other))[0] == 422
@@ -75,7 +75,7 @@ def test_health_reports_receiver_and_contract_versions(contour: type[Contour]) -
 
 
 def test_dedup_by_idempotency_key_not_processing_id(contour: type[Contour]) -> None:
-    """NO_SIGNAL and a later OK of one window share ``processing_id``; both must be kept."""
+    """NO_SIGNAL и последующий OK для одного окна делят ``processing_id``; сохраняются оба."""
     receiver = contour.make_receiver()
     ok = _ok(contour)
     failed = copy.deepcopy(ok)
@@ -115,8 +115,8 @@ def test_same_key_other_body_is_a_conflict_first_wins(contour: type[Contour]) ->
 @pytest.mark.parametrize(
     ("headers", "body", "status"),
     [
-        ({"X-Schema-Version": "ms-result.v1"}, None, 400),  # no key
-        ({"Idempotency-Key": "k"}, None, 400),  # no schema version
+        ({"X-Schema-Version": "ms-result.v1"}, None, 400),  # нет ключа
+        ({"Idempotency-Key": "k"}, None, 400),  # нет версии схемы
         ({"Idempotency-Key": "k", "X-Schema-Version": "ms-result.v2"}, None, 400),
         (_headers("k"), b"not json", 422),
         (_headers("k"), b"[]", 422),
@@ -180,7 +180,7 @@ def test_journal_survives_restart(contour: type[Contour], tmp_path: Path) -> Non
 
 
 def test_http_front(contour: type[Contour]) -> None:
-    """The stdlib server of the container image over a real socket."""
+    """Stdlib-сервер из образа контейнера на реальном сокете."""
     import importlib.util  # noqa: PLC0415
     import sys  # noqa: PLC0415
 

@@ -1,4 +1,4 @@
-"""``evaluate --compare``: another model on the same rows, rd boundary slices, predictions table."""
+"""``evaluate --compare``: модель на тех же строках, срезы границ rd, таблица предсказаний."""
 
 from __future__ import annotations
 
@@ -51,7 +51,7 @@ class NoRd:
 
 @pytest.fixture(scope="module")
 def no_rd(part1: Part1, tmp_path_factory: pytest.TempPathFactory) -> NoRd:
-    """The fixture run's artifacts and features plus a model trained without the rd group."""
+    """Артефакты и признаки прогона на фикстурах плюс модель, обученная без группы rd."""
     root = tmp_path_factory.mktemp("no_rd")
     shutil.copytree(part1.work / "artifacts", root / "artifacts")
     shutil.copytree(part1.work / "data/features", root / "features")
@@ -90,10 +90,10 @@ def _request(part1: Part1, no_rd: NoRd, tmp: Path, *compare: CompareModel) -> ob
 @pytest.mark.parametrize(
     ("end", "segment"),
     [
-        (D + 5 * MINUTE, "midnight"),  # last rd bar read is 00:00 itself
-        (D + 51 * MINUTE, "midnight"),  # first bar read 23:59, last 00:46
-        (D + 52 * MINUTE, "inside"),  # first bar read is 00:00: the step is outside
-        (D + 4 * MINUTE, "inside"),  # last bar read 23:59
+        (D + 5 * MINUTE, "midnight"),  # последний прочитанный бар rd — ровно 00:00
+        (D + 51 * MINUTE, "midnight"),  # первый бар 23:59, последний 00:46
+        (D + 52 * MINUTE, "inside"),  # первый бар 00:00: переход за пределами окна
+        (D + 4 * MINUTE, "inside"),  # последний прочитанный бар — 23:59
         (D + 4 * 60 * MINUTE + 5 * MINUTE, "other_4h"),
         (D + 20 * 60 * MINUTE + 30 * MINUTE, "other_4h"),
         (D + 2 * 60 * MINUTE, "inside"),

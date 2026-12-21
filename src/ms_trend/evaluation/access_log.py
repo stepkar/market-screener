@@ -1,9 +1,10 @@
-"""Guard and journal of test-set access (architecture section 7.2).
+"""Контроль и журнал обращений к test-выборке.
 
-The test period is read only by ``ms-trend evaluate --final``. It needs a frozen split manifest and
-appends one entry to ``reports/test-access-log.json`` — only after the evaluation succeeded.
-A failed or refused run leaves the journal untouched (and a missing manifest stops it before any
-evaluation starts), so the journal lists exactly the evaluations that produced test results.
+Период test читается только командой ``ms-trend evaluate --final``. Для запуска требуется
+замороженный split-манифест; одна запись добавляется в ``reports/test-access-log.json`` только
+после успешной оценки. Неуспешный или отклонённый запуск не трогает журнал (а отсутствие
+манифеста прерывает работу ещё до старта оценки), поэтому в журнале перечислены ровно те
+оценки, которые реально выдали результаты на test.
 """
 
 from __future__ import annotations
@@ -31,7 +32,7 @@ DEFAULT_LOG_PATH: Final = Path("reports/test-access-log.json")
 
 
 def read_access_log(path: Path) -> list[dict[str, Any]]:
-    """Entries of the journal (empty when it does not exist yet)."""
+    """Записи журнала (пустой список, если файл ещё не создан)."""
     if not path.is_file():
         return []
     try:
@@ -67,21 +68,22 @@ def final_evaluation[T](  # noqa: PLR0913
     now: dt.datetime | None = None,
     compared: tuple[str, ...] = (),
 ) -> T:
-    """Run ``evaluate(manifest)`` on the frozen split, then journal the access.
+    """Выполнить ``evaluate(manifest)`` на замороженном сплите и записать обращение в журнал.
 
-    ``compared``: other models scored in the same access (``name=version``); recorded in the one
-    entry as ``compared`` (absent when empty, so older entries keep their layout).
+    ``compared``: остальные модели, оценённые в том же обращении (``name=version``); пишутся
+    в ту же запись под ключом ``compared`` (если пусто — ключ не добавляется ради совместимости
+    со старым форматом).
 
-    Raises ``SplitNotFrozenError`` before anything runs when the manifest is missing or invalid,
-    ``SplitError`` when ``split_config`` no longer matches it, and ``DataValidationError`` when
-    the journal is unreadable. If ``evaluate`` raises, nothing
-    is written. The entry records who, when, which model, and the manifest it ran against.
-    Single-user tool: the journal is rewritten atomically but not locked.
+    Выбрасывает ``SplitNotFrozenError`` до старта, если манифест отсутствует или битый,
+    ``SplitError``, если ``split_config`` с ним расходится, и ``DataValidationError``, если
+    журнал нечитаем. При ошибке внутри ``evaluate`` ничего не записывается. В запись попадают
+    пользователь, время, модель и манифест. Инструмент однопользовательский: журнал
+    перезаписывается атомарно, без блокировки.
     """
     manifest: SplitManifest = read_split_manifest(manifest_path)
     if split_config is not None:
         verify_split_config(manifest, load_config(split_config, SplitConfig))
-    read_access_log(log_path)  # an unreadable journal stops the run before test is touched
+    read_access_log(log_path)  # нечитаемый журнал останавливает запуск до чтения test
     result = evaluate(manifest)
     moment = now if now is not None else dt.datetime.now(dt.UTC)
     entry: dict[str, Any] = {

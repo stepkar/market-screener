@@ -1,7 +1,7 @@
-"""Markdown text of the error analysis, generated from the analysis dict (no number is typed here).
+"""Markdown-отчёт анализа ошибок, генерируемый из словаря анализа (цифры не вбиваются руками).
 
-Tables are ``T1..T9``, figures ``F1..F8``. Every conclusion is built with :func:`_bullet`, which
-appends its table/figure references, so a conclusion without a reference cannot be written.
+Таблицы пронумерованы ``T1..T9``, графики — ``F1..F8``. Каждый вывод собирается через
+:func:`_bullet`, добавляющий ссылки на таблицы и графики, поэтому вывод без ссылки невозможен.
 """
 # ruff: noqa: RUF001
 
@@ -32,12 +32,12 @@ _FIGURES: Final = (
 )
 _REGIMES: Final = ("low", "mid", "high")
 _TEST_ACCESS_CEILING: Final = 2
-"""Journaled test accesses the plan allows."""
+"""Допустимое число журналируемых обращений к test."""
 _SAME_SPREAD: Final = 0.005
 _HOUR_ALARM_FACTOR: Final = 1.25
 
 
-# ------------------------------------------------------------------ formatting
+# ------------------------------------------------------------------ форматирование
 
 
 def _f(x: float | None, digits: int = 3) -> str:
@@ -96,7 +96,7 @@ def _by_key(rows: list[dict[str, Any]], field: str, keys: tuple[str, ...]) -> st
     return ", ".join(parts)
 
 
-# ------------------------------------------------------------------ sections
+# ------------------------------------------------------------------ разделы
 
 
 def _header(a: dict[str, Any]) -> list[str]:
@@ -764,7 +764,7 @@ def _baselines(a: dict[str, Any]) -> list[str]:
     ]
 
 
-# ------------------------------------------------------------------ explanation
+# ------------------------------------------------------------------ объяснение
 
 
 def _ablation_table(ab: dict[str, Any]) -> list[str]:
@@ -1015,7 +1015,7 @@ def _limitations(a: dict[str, Any]) -> list[str]:
 
 
 def render_error_analysis(analysis: dict[str, Any]) -> str:
-    """The full Markdown report."""
+    """Полный Markdown-отчёт."""
     parts = [
         *_header(analysis),
         *_sources(analysis),

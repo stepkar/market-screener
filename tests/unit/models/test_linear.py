@@ -1,4 +1,4 @@
-"""LogRegDirection: scaler, fit, numpy prediction and the strict JSON format (S3.3a)."""
+"""LogRegDirection: скейлер, обучение, numpy-инференс и строгий JSON-формат."""
 
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ Array = np.ndarray[Any, Any]
 @pytest.fixture(scope="module")
 def xy(make_xy: Callable[..., tuple[Array, Array]]) -> dict[str, Array]:
     x, y = make_xy(3000, 0)
-    x[:, 5] = 3.0  # a constant column: std == 0
+    x[:, 5] = 3.0  # константная колонка: std == 0
     return {"x": x[:2000], "y": y[:2000], "xv": x[2000:2500], "yv": y[2000:2500], "xt": x[2500:]}
 
 
@@ -41,7 +41,7 @@ def _fit(x: Array, y: Array, **kwargs: Any) -> LogRegDirection:
     return LogRegDirection(PARAMS, NAMES).fit(x, y, **kwargs)
 
 
-# ------------------------------------------------------------------ parameters
+# ------------------------------------------------------------------ параметры
 
 
 def test_protocol_and_unfitted_state() -> None:
@@ -96,7 +96,7 @@ def test_defaults() -> None:
     }
 
 
-# ------------------------------------------------------------------ training
+# ------------------------------------------------------------------ обучение
 
 
 def test_the_scaler_is_the_mean_and_population_std_of_the_given_rows(
@@ -106,10 +106,10 @@ def test_the_scaler_is_the_mean_and_population_std_of_the_given_rows(
     reference = xy["x"].astype(np.float64)
     assert np.allclose(mean, reference.mean(axis=0), rtol=1e-12, atol=0.0)
     assert np.allclose(scale[:5], reference.std(axis=0)[:5], rtol=1e-12, atol=0.0)
-    assert (mean[5], scale[5]) == (3.0, 1.0)  # std == 0 -> scale 1
+    assert (mean[5], scale[5]) == (3.0, 1.0)  # при std == 0 масштаб равен 1
     part = _fit(xy["x"][:1500], xy["y"][:1500]).scaler_
-    assert not np.array_equal(part[0], mean)  # the rows given decide, nothing else
-    mean[0] = 99.0  # scaler_ hands out copies
+    assert not np.array_equal(part[0], mean)  # всё определяют только переданные строки
+    mean[0] = 99.0  # scaler_ возвращает копии
     assert fitted.scaler_[0][0] != 99.0
 
 
@@ -130,7 +130,7 @@ def test_fit_learns_with_balanced_weights(fitted: LogRegDirection, xy: dict[str,
 def test_a_run_that_does_not_converge_is_recorded_not_raised(xy: dict[str, Array]) -> None:
     short = LogRegDirection({**PARAMS, "max_iter": 1, "tol": 1e-12}, NAMES)
     with warnings.catch_warnings():
-        warnings.simplefilter("error")  # a leaking ConvergenceWarning would fail the test
+        warnings.simplefilter("error")  # просочившийся ConvergenceWarning уронит тест
         short.fit(xy["x"], xy["y"])
     assert short.converged_ is False
     assert short.n_iter_ == 1
@@ -175,7 +175,7 @@ def test_non_finite_coefficients_are_refused(
         _fit(xy["x"], xy["y"])
 
 
-# ------------------------------------------------------------------ prediction
+# ------------------------------------------------------------------ инференс
 
 
 def test_predict_proba_contract(fitted: LogRegDirection, xy: dict[str, Array]) -> None:
@@ -218,7 +218,7 @@ def test_prediction_does_not_depend_on_batch_size_or_chunking(
     assert np.array_equal(fitted.predict_proba(xy["xt"]), batch)
 
 
-# ------------------------------------------------------------------ persistence
+# ------------------------------------------------------------------ сериализация
 
 
 def test_json_is_canonical_and_the_roundtrip_is_exact(

@@ -1,16 +1,15 @@
-"""Direction training matrix: S2.3 examples joined with the S2.2 feature matrix.
+"""Обучающая матрица направления: примеры, соединённые с матрицей фич.
 
-``DirectionMatrix`` holds the example rows (``symbol``, ``timestamp`` ms, ``label``,
-``label_available_ts``) and their float32 features in the same order. Features come from
-``<features_root>/1m/<version>/<SYMBOL>.parquet`` and are joined by ``(symbol, timestamp)``. The
-label is never an input of that join: ``X`` is a function of the feature files and of the keys
-only. Nothing is repaired silently: an example without a feature row, a duplicated key, a
-non-finite or non-float32 value, a missing column or a feature named like a forbidden input is a
-``DataValidationError``.
+``DirectionMatrix`` хранит строки примеров (``symbol``, ``timestamp`` в мс, ``label``,
+``label_available_ts``) и их float32-фичи в том же порядке. Фичи читаются из
+``<features_root>/1m/<version>/<SYMBOL>.parquet`` и джойнятся по ``(symbol, timestamp)``. Метка
+никогда не участвует в этом джойне: ``X`` зависит только от файлов фич и ключей. Молча ничего не
+чинится: пример без строки фич, дубль ключа, нечисловое или не-float32 значение, отсутствующий
+столбец или фича с запрещённым именем приводят к ``DataValidationError``.
 
-``stride_mask`` thins the TRAIN part on one absolute minute grid shared by all symbols (it is
-applied to train only, never to val or test); ``balanced_class_weights`` weighs the classes of the
-labels it is given (the train labels after the stride).
+``stride_mask`` прореживает TRAIN по единой для всех символов абсолютной минутной сетке
+(применяется только к train, никогда к val или test); ``balanced_class_weights`` вычисляет веса
+классов по переданным меткам (метки train после прореживания).
 """
 
 from __future__ import annotations
@@ -39,7 +38,7 @@ if TYPE_CHECKING:
     from ms_trend.core.config import FeatureSetConfig
 
 CLASSES: Final[tuple[int, ...]] = tuple(int(c) for c in sorted(DirectionState))
-"""Label codes of the direction task, ascending: the column order of every ``predict_proba``."""
+"""Коды классов задачи направления по возрастанию: порядок столбцов каждого ``predict_proba``."""
 
 _FILE_KEYS: Final = ("symbol", "timestamp")
 _MATRIX_NDIM: Final = 2
@@ -48,7 +47,7 @@ _NAME_RE: Final = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*$")
 
 @dataclass(frozen=True, eq=False)
 class DirectionMatrix:
-    """Example rows and their features, one order. ``X`` is ``(n, F)`` float32, C-contiguous."""
+    """Строки примеров и их фичи в одном порядке. ``X`` — ``(n, F)`` float32, C-contiguous."""
 
     keys: pd.DataFrame
     X: npt.NDArray[np.float32]
@@ -74,21 +73,21 @@ class DirectionMatrix:
 
     @property
     def timestamps(self) -> npt.NDArray[np.int64]:
-        """Window end timestamps, epoch ms."""
+        """Метки времени конца окна, epoch мс."""
         return np.asarray(self.keys["timestamp"].to_numpy(), dtype=np.int64)
 
     @property
     def available_ts(self) -> npt.NDArray[np.int64]:
-        """When each row's label becomes known (``label_available_ts``), epoch ms."""
+        """Момент, когда становится известна метка каждой строки (``label_available_ts``), мс."""
         return np.asarray(self.keys["label_available_ts"].to_numpy(), dtype=np.int64)
 
     @property
     def labels(self) -> npt.NDArray[np.int8]:
-        """Direction labels ``-1/0/1``."""
+        """Метки направления ``-1/0/1``."""
         return np.asarray(self.keys["label"].to_numpy(), dtype=np.int8)
 
     def take(self, rows: npt.NDArray[np.intp]) -> DirectionMatrix:
-        """Copy of the rows at the positions ``rows`` (in that order); the source is untouched."""
+        """Копия строк на позициях ``rows`` (в том же порядке); исходная матрица не меняется."""
         return DirectionMatrix(
             keys=self.keys.iloc[rows].reset_index(drop=True),
             X=np.ascontiguousarray(self.X[rows]),
@@ -133,7 +132,7 @@ def _example_keys(examples: pd.DataFrame) -> pd.DataFrame:
 def _symbol_rows(
     directory: Path, symbol: str, wanted: npt.NDArray[np.int64], names: tuple[str, ...]
 ) -> npt.NDArray[np.float32]:
-    """Feature rows of ``symbol`` at the timestamps ``wanted``, in that order."""
+    """Строки фич для ``symbol`` на метках времени ``wanted`` в том же порядке."""
     if np.unique(wanted).size != wanted.size:
         msg = f"{symbol}: duplicate example timestamps"
         raise DataValidationError(msg)
@@ -183,11 +182,11 @@ def _symbol_rows(
 def load_feature_matrix(
     features_root: Path, examples: pd.DataFrame, config: FeatureSetConfig
 ) -> DirectionMatrix:
-    """Join ``examples`` (``build_examples().frame``) with the stored features of ``config``.
+    """Соединить ``examples`` (``build_examples().frame``) с сохранёнными фичами ``config``.
 
-    The result has the rows of ``examples`` in their order; ``keys`` repeats the key and label
-    columns. Only the key and feature columns of each symbol file are read, and the matrix stays
-    float32.
+    Результат сохраняет порядок строк ``examples``; ``keys`` повторяет ключевые столбцы и метку.
+    Из Parquet-файла каждого символа читаются только ключи и нужные столбцы фич, матрица остаётся
+    в float32.
     """
     names = feature_names(config)
     forbidden = sorted(set(names) & FORBIDDEN_MODEL_INPUTS)
@@ -211,11 +210,11 @@ def load_feature_matrix(
 
 
 def stride_mask(timestamps: npt.NDArray[np.int64], stride: int) -> npt.NDArray[np.bool_]:
-    """``True`` where the minute of ``timestamps`` lies on the grid ``minute % stride == 0``.
+    """``True`` там, где минута ``timestamps`` попадает на сетку ``minute % stride == 0``.
 
-    The grid is absolute (minutes since the epoch), the same for every symbol and independent of
-    where a symbol's data starts. ``stride == 1`` keeps everything; ``stride < 1`` is an error.
-    Apply it to the train part only.
+    Сетка абсолютная (минуты от epoch), общая для всех символов и не зависит от начала истории
+    символа. ``stride == 1`` оставляет все строки; ``stride < 1`` — ошибка. Применять только к
+    train.
     """
     if isinstance(stride, bool) or stride < 1:
         msg = f"stride must be an integer >= 1, got {stride!r}"
@@ -228,7 +227,7 @@ def stride_mask(timestamps: npt.NDArray[np.int64], stride: int) -> npt.NDArray[n
 
 
 def class_counts(y: npt.NDArray[np.int8], classes: Sequence[int] = CLASSES) -> dict[int, int]:
-    """Rows per class code; a label outside ``classes`` is a ``DataValidationError``."""
+    """Число строк на код класса; метка вне ``classes`` — ``DataValidationError``."""
     labels = np.asarray(y)
     counts = {int(c): int((labels == c).sum()) for c in classes}
     if sum(counts.values()) != labels.size:
@@ -240,9 +239,9 @@ def class_counts(y: npt.NDArray[np.int8], classes: Sequence[int] = CLASSES) -> d
 def balanced_class_weights(
     y: npt.NDArray[np.int8], classes: Sequence[int] = CLASSES
 ) -> dict[int, float]:
-    """``w_c = n / (K * n_c)`` over the labels ``y`` given; a class with ``n_c == 0`` is an error.
+    """``w_c = n / (K * n_c)`` по переданным меткам ``y``; класс с ``n_c == 0`` — ошибка.
 
-    Pass the labels the model is fitted on (the train part after the stride).
+    Передавайте метки, на которых обучается модель (train после прореживания).
     """
     counts = class_counts(y, classes)
     absent = [c for c, count in counts.items() if count == 0]
@@ -254,7 +253,7 @@ def balanced_class_weights(
 
 
 def check_feature_names(names: Sequence[str]) -> tuple[str, ...]:
-    """``names`` as a tuple of unique, non-empty names without spaces or JSON/LightGBM specials."""
+    """Кортеж уникальных непустых имён без пробелов и спецсимволов JSON/LightGBM."""
     result = tuple(names)
     bad = [n for n in result if not isinstance(n, str) or not _NAME_RE.fullmatch(n)]
     if not result or bad or len(set(result)) != len(result):
@@ -266,7 +265,7 @@ def check_feature_names(names: Sequence[str]) -> tuple[str, ...]:
 def check_features(
     x: object, n_features: int, *, name: str, error: type[Exception]
 ) -> npt.NDArray[np.float32]:
-    """``x`` as a finite float32 ``(n, n_features)`` array; anything else raises ``error``."""
+    """Проверить ``x`` как конечный float32-массив ``(n, n_features)``; иначе бросить ``error``."""
     array = np.asarray(x)
     if array.dtype != np.float32:
         msg = f"{name} must be float32, got {array.dtype}"
@@ -281,7 +280,7 @@ def check_features(
 
 
 def check_labels(y: object, n_rows: int) -> npt.NDArray[np.int8]:
-    """``y`` as ``n_rows`` direction codes ``-1/0/1``; anything else: ``DataValidationError``."""
+    """Проверить ``y`` как ``n_rows`` кодов ``-1/0/1``; иначе бросить ``DataValidationError``."""
     labels = np.asarray(y)
     if labels.ndim != 1 or labels.shape[0] != n_rows or labels.dtype.kind not in "iu":
         msg = f"y must be {n_rows} integer labels, got shape {labels.shape} of {labels.dtype}"
@@ -293,7 +292,7 @@ def check_labels(y: object, n_rows: int) -> npt.NDArray[np.int8]:
 
 
 def check_sample_weight(weight: object, n_rows: int) -> npt.NDArray[np.float64] | None:
-    """``weight`` as ``n_rows`` finite non-negative float64 values (``None`` stays ``None``)."""
+    """Проверить ``weight`` как ``n_rows`` конечных float64 >= 0 (``None`` остаётся ``None``)."""
     if weight is None:
         return None
     array = np.asarray(weight, dtype=np.float64)
@@ -308,12 +307,12 @@ def row_weights(
     class_weights: Mapping[int, float],
     sample_weight: npt.NDArray[np.float64] | None = None,
 ) -> npt.NDArray[np.float64]:
-    """Per-row weight ``class_weight[y] * sample_weight`` (float64)."""
+    """Построчный вес ``class_weight[y] * sample_weight`` (float64)."""
     table = np.array([class_weights[c] for c in CLASSES], dtype=np.float64)
     weights = table[class_index(y)]
     return weights if sample_weight is None else weights * sample_weight
 
 
 def class_index(y: npt.NDArray[np.int8]) -> npt.NDArray[np.int32]:
-    """Position of each label in ``CLASSES`` (``-1/0/1`` -> ``0/1/2``): the model's class id."""
+    """Позиция каждой метки в ``CLASSES`` (``-1/0/1`` -> ``0/1/2``): индекс класса модели."""
     return np.asarray(y, dtype=np.int32) - CLASSES[0]

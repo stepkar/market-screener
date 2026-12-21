@@ -1,19 +1,19 @@
-"""Train the direction model: ``ms-trend train`` (architecture §8, §13).
+"""Обучение модели направления: ``ms-trend train``.
 
-The run reads only the train and val parts: the feature rows of the test part are never loaded
-(``workflow.restrict``), so nothing of test can reach the trees, the calibrator or the thresholds.
-Order of work:
+Запуск читает только части train и val: строки фич для test вообще не загружаются
+(``workflow.restrict``), так что данные test не могут попасть ни в деревья, ни в калибратор, ни в
+подбор порогов. Порядок шагов:
 
-1. examples, split (checked against the frozen manifest) and the train+val feature rows;
-2. the three baselines (majority and stratified from the TRAIN labels, rule-based from the
-   labeler config) written as artifacts first, so the model artifact can name them;
-3. ``train_direction`` (train, early stopping on val), ``fit_head`` (calibrator and thresholds on
-   disjoint pieces of val);
-4. the model artifact and one ``runs/<run_id>/`` record.
+1. примеры, сплит (с проверкой по замороженному манифесту) и строки фич train+val;
+2. три бейзлайна (majority и stratified по TRAIN-меткам, rule-based по конфигу разметчика)
+   записываются как артефакты первыми, чтобы модель могла на них сослаться;
+3. ``train_direction`` (обучение на train, ранняя остановка на val), ``fit_head`` (калибратор и
+   пороги на непересекающихся частях val);
+4. артефакт модели и запись в ``runs/<run_id>/``.
 
-The same inputs give the same ``model_sha256`` and the same metrics document. A repeated run on
-the same day with the same content finds the version it would write already on disk and reuses
-it (versions are immutable); ``created_at`` only enters the version string.
+На одинаковых входах получаются тот же ``model_sha256`` и тот же словарь метрик. Повторный запуск
+в тот же день с тем же содержимым находит готовую версию на диске и переиспользует её (версии
+неизменяемы); ``created_at`` влияет только на строку версии.
 """
 
 from __future__ import annotations
@@ -55,7 +55,7 @@ BASELINE_KEYS = ("majority", "stratified", "rule_based")
 
 @dataclass(frozen=True)
 class TrainRequest:
-    """Everything ``run_train`` needs; paths of the chain plus where outputs go."""
+    """Входные параметры для ``run_train``: пути цепочки данных и каталоги вывода."""
 
     config: Path
     paths: DataPaths
@@ -71,7 +71,7 @@ class TrainRequest:
 
 @dataclass(frozen=True, eq=False)
 class TrainOutcome:
-    """What a training run produced."""
+    """Результаты запуска обучения."""
 
     version: str
     path: Path
@@ -84,7 +84,7 @@ class TrainOutcome:
 
     @property
     def constraint_met(self) -> bool | None:
-        """Whether the post-processing met its false-switch cap on val (``None``: unknown)."""
+        """Уложилась ли постобработка в лимит ложных переключений на val (``None`` — нет данных)."""
         head = self.metrics.get("head_fit")
         post = head.get("postprocess") if isinstance(head, dict) else None
         met = post.get("constraint_met") if isinstance(post, dict) else None
@@ -129,7 +129,7 @@ def _digests(request: TrainRequest) -> dict[str, str | None]:
     }
 
 
-def _write_baselines(  # noqa: PLR0913  # explicit lineage inputs
+def _write_baselines(  # noqa: PLR0913  # явные входы происхождения данных
     prepared: Prepared,
     matrix: DirectionMatrix,
     train_mask: np.ndarray[Any, Any],
@@ -139,7 +139,7 @@ def _write_baselines(  # noqa: PLR0913  # explicit lineage inputs
     seed: int,
     definition: dict[str, Any],
 ) -> dict[str, str]:
-    """Baseline artifacts; majority and stratified see the train labels only."""
+    """Записать артефакты бейзлайнов; majority и stratified обучаются только на train-метках."""
     y = matrix.labels[train_mask]
     x = matrix.X[train_mask]
     models: dict[str, MajorityBaseline | StratifiedRandomBaseline | RuleBasedDirection] = {
@@ -160,7 +160,7 @@ def _write_baselines(  # noqa: PLR0913  # explicit lineage inputs
 
 
 def run_train(request: TrainRequest) -> TrainOutcome:
-    """Train the model of ``request.config`` and write its artifact, baselines and run record."""
+    """Обучить модель по ``request.config`` и сохранить артефакт, бейзлайны и журнал запуска."""
     task, split_cfg, labeler = load_task(
         request.config, split_config=request.split_config, labeler_config=request.labeler_config
     )

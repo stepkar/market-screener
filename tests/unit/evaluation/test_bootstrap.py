@@ -1,4 +1,4 @@
-"""Tests for moving-block bootstrap and paired difference CIs."""
+"""Тесты блочного бутстрэпа и доверительных интервалов для парных разностей."""
 
 from __future__ import annotations
 
@@ -46,15 +46,15 @@ def test_ci_contains_point_and_is_ordered() -> None:
 
 
 def test_constant_metric_gives_degenerate_ci() -> None:
-    # alternating 0,1 with even block_len: every block has mean .5 -> every replicate is .5
+    # чередование 0 и 1 при чётном block_len: среднее каждого блока 0.5 -> все бутстрэп-оценки 0.5
     x = np.tile([0.0, 1.0], 100)
     r = block_bootstrap_ci(_mean, [x], block_len=2, n_boot=50, seed=3)
     assert (r.point, r.low, r.high) == (0.5, 0.5, 0.5)
 
 
 def test_blocks_golden_with_short_group() -> None:
-    # groups: A = idx 0..1 (len 2 < block_len 4 -> one block of len 2), B = idx 2..11 (len 10)
-    # B windows: starts 2..8 (7 windows) of len 4
+    # группы: A — индексы 0..1 (длина 2 < block_len=4 -> один блок длины 2), B — 2..11 (длина 10)
+    # окна в B: начала 2..8 (7 окон) длины 4
     gid = group_ids(np.array(["A"] * 2 + ["B"] * 10), 12)
     starts, lens = _blocks(gid, 4)
     assert starts.tolist() == [0, 2, 3, 4, 5, 6, 7, 8]
@@ -75,14 +75,14 @@ def test_blocks_never_cross_groups() -> None:
     block_bootstrap_ci(
         record, [np.arange(n)], block_len=block_len, n_boot=60, seed=5, groups=groups
     )
-    assert len(seen) == 61  # point estimate + 60 replicates
+    assert len(seen) == 61  # точечная оценка + 60 бутстрэп-выборок
     assert (seen[0] == np.arange(n)).all()
     for idx in seen[1:]:
         assert len(idx) == n
-        for k in range(0, n, block_len):  # ceil(20/3)=7 blocks of 3, last truncated to 2
+        for k in range(0, n, block_len):  # ceil(20/3)=7 блоков по 3, последний усечён до 2
             chunk = idx[k : k + block_len]
-            assert (np.diff(chunk) == 1).all()  # contiguous
-            assert len(set(groups[chunk])) == 1  # inside one group
+            assert (np.diff(chunk) == 1).all()  # подряд идущие индексы
+            assert len(set(groups[chunk])) == 1  # внутри одной группы
 
 
 def test_short_groups_are_whole_blocks_and_length_is_n() -> None:
@@ -119,7 +119,7 @@ def test_non_finite_replicates_are_dropped_and_counted() -> None:
         calls["n"] += 1
         return float("nan") if calls["n"] % 2 == 0 else 1.0
 
-    # call 1 = point (finite); replicate k is call k+1 -> even calls NaN = replicates 1,3,5,...
+    # вызов 1 — точечная оценка (конечная); реплика k — вызов k+1 -> чётные вызовы NaN (1, 3, 5...)
     r = block_bootstrap_ci(flaky, [np.arange(10)], block_len=2, n_boot=10, seed=0)
     assert r.n_invalid == 5
     assert (r.low, r.high) == (1.0, 1.0)
@@ -165,15 +165,15 @@ def test_paired_difference_uses_shared_indices() -> None:
     seen: list[np.ndarray] = []
 
     def record(yt: np.ndarray, p: np.ndarray) -> float:
-        seen.append(p - yt)  # offset identifies the model; yt holds the resampled indices
+        seen.append(p - yt)  # сдвиг задаёт модель; в yt лежат индексы бутстрэп-выборки
         seen.append(yt.copy())
         return float(yt.mean()) * (1.0 if p[0] - yt[0] == 1000 else 0.5)
 
     paired_difference_ci(record, y, pa, pb, block_len=4, n_boot=10, seed=1)
     calls = seen[0::2], seen[1::2]
-    assert len(calls[1]) == 2 * 11  # (point + 10 replicates) x 2 models
+    assert len(calls[1]) == 2 * 11  # (точечная оценка + 10 выборок) x 2 модели
     for k in range(0, len(calls[1]), 2):
-        assert (calls[1][k] == calls[1][k + 1]).all()  # model a and b saw identical indices
+        assert (calls[1][k] == calls[1][k + 1]).all()  # обе модели получили одни и те же индексы
         assert (calls[0][k] == 1000).all()
         assert (calls[0][k + 1] == 2000).all()
 
@@ -216,7 +216,7 @@ def test_validation_errors() -> None:
 
 
 def test_mixed_short_and_long_groups_truncate_to_n() -> None:
-    # groups of 1, 2 and 20 bars with block_len 5: short blocks of 1/2 bars plus 16 long windows
+    # группы по 1, 2 и 20 баров при block_len=5: короткие блоки по 1/2 бара и 16 длинных окон
     groups = np.repeat(["A", "B", "C"], [1, 2, 20])
     lengths: list[int] = []
     ids: list[np.ndarray] = []

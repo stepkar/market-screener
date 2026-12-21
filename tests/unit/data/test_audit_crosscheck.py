@@ -1,4 +1,4 @@
-"""S1.3: independent cross-check script and the analyst text of reports/data-audit.md."""
+"""Независимый скрипт перепроверки и аналитический текст reports/data-audit.md."""
 
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ SOURCES = (
     "manifests/universe-v1.json",
     "manifests/split-manifest.json",
 )
-# Figures of the BRIEF §2 table that the text quotes and the script does not carry.
+# Числа из сводной таблицы брифа, цитируемые в тексте отчёта, но не в скрипте.
 BRIEF_EXTRA = (559, 9525, 1253, 17.5, 11.7, 39.7, 3940, 2090, 110, 26, 15, 11)
 BLOCK_RE = re.compile(
     r"<!-- ANALYST:begin (?P<id>[a-z0-9_]+) -->\n(?P<body>.*?)\n<!-- ANALYST:end (?P=id) -->", re.S
@@ -115,7 +115,7 @@ def _supported(token: str, pool: np.ndarray) -> bool:
     return False
 
 
-# ---------------------------------------------------------------- the script
+# ---------------------------------------------------------------- скрипт
 
 
 def test_script_does_not_import_audit_code() -> None:
@@ -174,7 +174,7 @@ def test_detects_a_tampered_audit_json(
     assert "mismatching rows (audit.json vs independent): 0" not in capsys.readouterr().out
 
 
-# ---------------------------------------------------------------- the report
+# ---------------------------------------------------------------- отчёт
 
 
 def test_regeneration_keeps_filled_analyst_blocks_bit_for_bit(tmp_path: Path) -> None:

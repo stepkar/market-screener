@@ -1,4 +1,4 @@
-"""Worker, api branch: polling on the wall clock, recording, idempotency, stop, replay."""
+"""Воркер (ветка api): опрос по системным часам, запись, идемпотентность, стоп, реплей."""
 
 from __future__ import annotations
 
@@ -38,7 +38,7 @@ def now_ms() -> int:
 
 
 def fresh_end(minutes_ago: int = 5) -> int:
-    """Open time of a bar that closed ``minutes_ago`` - 1 minutes ago (fresh and closed)."""
+    """Время открытия бара, закрывшегося ``minutes_ago`` - 1 мин назад (свежий и закрытый)."""
     return now_ms() // BAR_MS * BAR_MS - minutes_ago * BAR_MS
 
 
@@ -54,7 +54,7 @@ def api_settings(make_settings: Callable[..., ServiceSettings], tmp_path: Path) 
 
 
 class Loop:
-    """``should_stop`` after ``passes`` polls; ``sleep`` records the idle times."""
+    """``should_stop`` срабатывает через ``passes`` опросов; ``sleep`` копит паузы."""
 
     def __init__(self, passes: int) -> None:
         self.passes = passes
@@ -97,11 +97,11 @@ def test_one_poll_processes_records_and_publishes(
     assert request.headers["Authorization"] == f"Bearer {TOKEN}"
     (record,) = list(iter_records(api_settings.source_record_dir or Path()))
     assert record["body"] == fake_api.default
-    assert abs(int(str(record["receive_ts_ms"])) - now_ms()) < 60_000  # wall clock, not replay
+    assert abs(int(str(record["receive_ts_ms"])) - now_ms()) < 60_000  # системные часы
 
 
 class _Spy(SystemClock):
-    """Wall clock one hour ahead that counts its reads."""
+    """Системные часы со сдвигом на час вперёд и подсчётом обращений."""
 
     instances: ClassVar[list[_Spy]] = []
 
@@ -125,8 +125,8 @@ def test_system_clock_drives_the_pipeline(
     fake_api.default = make_envelope(fresh_end())
     counters = worker.run_source(api_settings, Path("unused"), client=fake_api.client())
     assert len(_Spy.instances) == 1
-    assert _Spy.instances[0].calls >= 3  # source (twice per poll) and pipeline read the same clock
-    # the shifted clock makes a 5 min old window 65 min old: only the pipeline's clock decides
+    assert _Spy.instances[0].calls >= 3  # источник (дважды за опрос) и пайплайн на одних часах
+    # сдвинутые часы превращают 5-минутное окно в 65-минутное: решает только clock пайплайна
     assert counters.published == 1
     assert [line["reason"] for line in dry_run_lines(api_settings)] == ["STALE"]
     (poll,) = list(iter_records(api_settings.source_record_dir or Path()))
@@ -150,7 +150,7 @@ def test_repeated_poll_is_a_duplicate_and_does_not_grow_the_outbox(
     )
     assert len(fake_api.requests) == 3
     assert (counters.published, counters.duplicates) == (1, 2)
-    assert loop.sleeps == [5.0, 5.0]  # idle_s = MS_SOURCE_POLL_S
+    assert loop.sleeps == [5.0, 5.0]  # idle_s берётся из MS_SOURCE_POLL_S
     assert outbox_rows(api_settings) == 1
     assert len(dry_run_lines(api_settings)) == 1
 
@@ -171,8 +171,8 @@ def test_failed_polls_are_skipped_and_the_loop_goes_on(
         sleep=loop.sleep,
         client=fake_api.client(),
     )
-    assert counters.lines == 2  # the 404 poll yields nothing
-    assert counters.no_signal == 1  # non-JSON body: NO_SIGNAL (SCHEMA_ERROR), nothing published
+    assert counters.lines == 2  # опрос с 404 ничего не возвращает
+    assert counters.no_signal == 1  # не-JSON тело: NO_SIGNAL (SCHEMA_ERROR), без публикации
     assert counters.published == 1
 
 
@@ -264,9 +264,9 @@ def test_sigterm_stops_the_loop_after_the_current_pass(
         client=fake_api.client(),
     )
     assert slept == [5.0]
-    assert len(fake_api.requests) == 1  # no poll after the stop request
+    assert len(fake_api.requests) == 1  # после запроса остановки опросов нет
     assert counters.published == 1
-    assert {sig: signal.getsignal(sig) for sig in before} == before  # handlers restored
+    assert {sig: signal.getsignal(sig) for sig in before} == before  # обработчики восстановлены
 
 
 def test_default_sleep_waits_poll_interval(
@@ -344,7 +344,7 @@ def test_sigterm_during_retries_exits_without_more_requests(
         sleep=sleep_and_term,
         client=fake_api.client(),
     )
-    assert len(fake_api.requests) == 1  # the retry sleep saw the stop and gave up
+    assert len(fake_api.requests) == 1  # пауза ретрая увидела стоп и прервалась
     assert len(slept) == 1
     assert counters.lines == 0
 

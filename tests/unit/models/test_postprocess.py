@@ -1,4 +1,4 @@
-"""Post-processing: hand-computed golden cases, statelessness, strictness, position lookup."""
+"""Постобработка: ручные эталоны, отсутствие состояния, строгость, поиск позиций."""
 
 from __future__ import annotations
 
@@ -21,13 +21,13 @@ Array = np.ndarray[Any, Any]
 MINUTE = 60_000
 SELL, NEUTRAL, BUY = -1, 0, 1
 
-# three positions, classes (SELL, NEUTRAL, BUY): the last is a clear BUY, the first two lean to it
+# три позиции, классы (SELL, NEUTRAL, BUY): последняя — явный BUY, первые две к нему тяготеют
 P3 = np.array([[[0.2, 0.2, 0.6], [0.1, 0.3, 0.6], [0.1, 0.1, 0.8]]])
 
 
 def test_mean_golden() -> None:
     out = Postprocessor("mean", 3, 0.0, 2).apply(P3)
-    # running means: s1 = (0.1+0.2)/2 ... ; s2 = (0.2+0.1+0.1)/3, (0.2+0.3+0.1)/3, (0.6+0.6+0.8)/3
+    # бегущие средние: s1 = (0.1+0.2)/2 ...; s2 = (0.2+0.1+0.1)/3, (0.2+0.3+0.1)/3, (0.6+0.6+0.8)/3
     assert out.proba[0] == pytest.approx([0.4 / 3, 0.2, 2.0 / 3])
     assert out.labels.tolist() == [BUY]
     assert out.confidence[0] == pytest.approx(2.0 / 3)
@@ -56,9 +56,9 @@ def test_low_confidence_abstains_to_neutral_and_keeps_the_raw_class() -> None:
     assert out.raw_labels.tolist() == [BUY]
     assert out.abstained.tolist() == [True]
     assert out.unconfirmed.tolist() == [False]
-    assert out.confidence[0] == pytest.approx(0.175)  # probability of the OUTPUT class
+    assert out.confidence[0] == pytest.approx(0.175)  # вероятность ВЫХОДНОГО класса
     assert out.reasons() == [REASON_LOW_CONFIDENCE]
-    assert Postprocessor("ema", 3, 0.7, 1).apply(P3).labels.tolist() == [BUY]  # not strict below
+    assert Postprocessor("ema", 3, 0.7, 1).apply(P3).labels.tolist() == [BUY]  # на пороге — BUY
     assert Postprocessor("ema", 3, 0.7000001, 1).apply(P3).labels.tolist() == [NEUTRAL]
 
 
@@ -66,7 +66,7 @@ def test_hysteresis_needs_the_class_at_each_of_the_last_n_positions() -> None:
     held_back = np.array([[[0.1, 0.8, 0.1], [0.1, 0.8, 0.1], [0.1, 0.2, 0.7]]])
     one = Postprocessor("none", 3, 0.0, 1).apply(held_back)
     assert one.labels.tolist() == [BUY]
-    two = Postprocessor("none", 3, 0.0, 2).apply(held_back)  # positions 1, 2: NEUTRAL, BUY
+    two = Postprocessor("none", 3, 0.0, 2).apply(held_back)  # позиции 1, 2: NEUTRAL, BUY
     assert two.labels.tolist() == [NEUTRAL]
     assert two.raw_labels.tolist() == [BUY]
     assert two.unconfirmed.tolist() == [True]
@@ -109,8 +109,8 @@ def test_the_output_does_not_depend_on_the_batch_or_the_history(smoothing: str) 
     processor = Postprocessor(smoothing, 5, 0.5, 3)
     original = proba.copy()
     batch = processor.apply(proba)
-    assert np.array_equal(proba, original)  # the input is not touched
-    # earlier calls with other inputs must not matter
+    assert np.array_equal(proba, original)  # вход не меняется
+    # прошлые вызовы с другими входами не должны влиять
     processor.apply(rng.dirichlet([1, 1, 1], size=(7, 5)))
     for row in rng.permutation(300)[:60]:
         alone = processor.apply(proba[row : row + 1])
@@ -210,7 +210,7 @@ def test_json_round_trip_and_the_strict_loader() -> None:
             Postprocessor.from_json(bad)  # type: ignore[arg-type]
 
 
-# --------------------------------------------------------------------------- positions
+# --------------------------------------------------------------------------- позиции
 
 
 def _table(spec: dict[str, list[int]]) -> tuple[Array, Array]:
@@ -222,7 +222,7 @@ def _table(spec: dict[str, list[int]]) -> tuple[Array, Array]:
 
 
 def test_position_index_by_hand() -> None:
-    # A has a gap before minute 6; B starts at minute 1 (A's minute 0 must not be B's neighbour)
+    # у A пропуск перед 6-й минутой; B стартует с 1-й (минута 0 у A — не сосед для B)
     symbols, stamps = _table({"A": [0, 1, 2, 3, 5, 6], "B": [1, 2, 3]})
     index, complete = position_index(symbols, stamps, 3)
     assert index.tolist() == [
@@ -230,7 +230,7 @@ def test_position_index_by_hand() -> None:
         [-1, 0, 1],  # A@1
         [0, 1, 2],  # A@2
         [1, 2, 3],  # A@3
-        [3, -1, 4],  # A@5: minutes 3, 4, 5; minute 4 is the gap
+        [3, -1, 4],  # A@5: минуты 3, 4, 5; 4-я пропущена
         [-1, 4, 5],  # A@6
         [-1, -1, 6],  # B@1
         [-1, 6, 7],  # B@2
@@ -242,7 +242,7 @@ def test_position_index_by_hand() -> None:
 def test_position_index_places_each_position_by_minute() -> None:
     symbols, stamps = _table({"A": [10, 11, 12, 13, 14], "B": [10, 11, 12, 13, 14]})
     index, complete = position_index(symbols, stamps, 4)
-    # columns: 3, 2, 1, 0 minutes back
+    # колонки: 3, 2, 1, 0 минут назад
     assert index[3].tolist() == [0, 1, 2, 3]
     assert index[9].tolist() == [6, 7, 8, 9]
     assert complete.tolist() == [False, False, False, True, True] * 2
@@ -298,7 +298,7 @@ def test_warmup_rows_of_the_fixture_matrix_are_exactly_the_incomplete_ones(
         ]
     )
     assert np.array_equal(complete, brute)
-    assert 0 < (~complete).sum() < len(matrix) * 0.05  # a few rows per segment start, not many
+    assert 0 < (~complete).sum() < len(matrix) * 0.05  # лишь по паре строк в начале сегментов
     rows = np.flatnonzero(complete)
     for j in range(k):
         assert (stamps[index[rows, j]] == stamps[rows] - (k - 1 - j) * MINUTE).all()
@@ -307,6 +307,6 @@ def test_warmup_rows_of_the_fixture_matrix_are_exactly_the_incomplete_ones(
 
 def test_the_raw_end_of_window_distribution_is_kept() -> None:
     out = Postprocessor("ema", 3, 0.0, 1).apply(P3)
-    assert out.last_proba[0] == pytest.approx([0.1, 0.1, 0.8])  # unsmoothed end position
+    assert out.last_proba[0] == pytest.approx([0.1, 0.1, 0.8])  # несглаженная крайняя позиция
     assert out.proba[0] != pytest.approx(out.last_proba[0])
-    assert out.model_proba is None  # filled by DirectionHead
+    assert out.model_proba is None  # заполняется в DirectionHead

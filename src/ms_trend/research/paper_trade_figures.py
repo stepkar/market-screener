@@ -1,9 +1,9 @@
-"""PNG figures of the paper trading, drawn from the report JSON only (matplotlib, Agg).
+"""PNG-графики paper trading, строятся только по JSON-отчёту (matplotlib, Agg).
 
-Fixed style, no timestamp or software tag in the PNG: the same report gives the same bytes with
-the same matplotlib version.
+Фиксированный стиль, без метки времени и тега Software в PNG: одинаковый отчёт даёт побайтово
+одинаковые файлы при той же версии matplotlib.
 """
-# ruff: noqa: ANN401  # pyplot and figures are untyped (matplotlib has no stubs here)
+# ruff: noqa: ANN401  # pyplot и figures без типов (у matplotlib нет стабов)
 
 from __future__ import annotations
 
@@ -117,9 +117,9 @@ def _days(plt: Any, part: dict[str, Any], default: str, delays: list[str]) -> An
 
 
 def write_figures(report: dict[str, Any], out_dir: Path) -> dict[str, Path]:
-    """Draw ``{equity,costs,days}_<part>.png`` for every part of the report."""
+    """Отрисовать ``{equity,costs,days}_<part>.png`` для каждой части отчёта."""
     try:
-        import matplotlib  # noqa: PLC0415  # optional extra `train`, lazy on purpose
+        import matplotlib  # noqa: PLC0415  # опциональная группа `train`, ленивый импорт
 
         matplotlib.use("Agg")
         import matplotlib.pyplot as plt  # noqa: PLC0415

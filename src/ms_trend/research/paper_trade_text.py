@@ -1,4 +1,4 @@
-"""Markdown of the paper trading report, rendered from the report JSON (no number typed here)."""
+"""Markdown-отчёт paper trading, рендерится из JSON-отчёта (цифры не вбиваются руками)."""
 
 from __future__ import annotations
 
@@ -188,7 +188,7 @@ def _part(name: str, part: dict[str, Any], report: dict[str, Any]) -> list[str]:
 
 
 def render_paper_trading(report: dict[str, Any]) -> str:
-    """The whole markdown of ``reports/paper-trading.md``."""
+    """Полный Markdown-текст для ``reports/paper-trading.md``."""
     cfg = report["config"]
     lines = [
         "# Paper trading (offline replay of saved predictions)",

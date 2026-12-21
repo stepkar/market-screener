@@ -1,4 +1,4 @@
-"""`ms-trend labels build` command."""
+"""Команда `ms-trend labels build`."""
 
 from __future__ import annotations
 
@@ -156,7 +156,7 @@ def test_custom_clean_dir_does_not_pick_up_the_default_manifest(
     clean_dir: Path, tmp_path: Path
 ) -> None:
     Path("manifests/derived").mkdir(parents=True)
-    Path("manifests/derived/clean-v1.json").write_text("{}", encoding="utf-8")  # would not verify
+    Path("manifests/derived/clean-v1.json").write_text("{}", encoding="utf-8")  # невалидный
     result = runner.invoke(
         app,
         [

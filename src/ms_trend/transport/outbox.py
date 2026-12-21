@@ -1,27 +1,29 @@
-"""Durable outbox of results waiting for delivery (architecture 11.7).
+"""Надёжный outbox для результатов, ожидающих доставки.
 
-SQLite (stdlib), one connection guarded by a lock, same style as ``service.state.StateStore``:
-WAL + ``synchronous=FULL`` for file databases, so an enqueued result survives a crash. The outbox
-has its OWN database file and never contends with the state store.
+SQLite (stdlib), одно соединение под блокировкой, как в ``service.state.StateStore``:
+WAL + ``synchronous=FULL`` для файловых БД, чтобы поставленный в очередь результат пережил
+падение процесса. У outbox собственный файл БД, поэтому он не конкурирует с хранилищем
+состояния.
 
-Rows are keyed by ``delivery_key``: the ``processing_id`` for an ``OK`` result, else
-``<processing_id>:<status>:<reason>``. Rejections and model errors of one window share a
-``processing_id`` with the later ``OK`` result (the pipeline derives it from the window key), so
-the key must also tell the outcomes apart, or an ``OK`` would be dropped behind an earlier
-``MODEL_ERROR``. A ``delivery_key`` is enqueued at most once for the life of the database, even
-after it was sent: ``enqueue`` is ``INSERT OR IGNORE`` and sent rows are kept (``sent_at``), so a
-re-enqueue of an already delivered result never sends it again. The same key is the
-``Idempotency-Key`` header.
+Ключом строки служит ``delivery_key``: для ``OK``-результата это ``processing_id``, иначе
+``<processing_id>:<status>:<reason>``. Отказы валидации и ошибки модели одного окна разделяют
+``processing_id`` с последующим ``OK``-результатом (пайплайн выводит его из ключа окна), поэтому
+ключ должен различать исходы — иначе ``OK`` потерялся бы за более ранней ``MODEL_ERROR``.
+Один ``delivery_key`` попадает в очередь не более одного раза за время жизни БД, даже после
+отправки: ``enqueue`` делает ``INSERT OR IGNORE``, а отправленные строки сохраняются
+(``sent_at``), поэтому повторная постановка уже доставленного результата не отправит его вновь.
+Этот же ключ передаётся в заголовке ``Idempotency-Key``.
 
-Delivery is at-least-once: a crash between a successful send and ``mark_sent`` re-sends that one
-row after restart; the receiver dedups by the key. The step before the outbox is at-most-once:
-the pipeline stores an ``OK`` result in the state database before the hook enqueues it, so a
-crash in between loses that result (it is a duplicate on replay and is never published).
+Доставка выполняется с гарантией at-least-once: падение между успешной отправкой и ``mark_sent``
+приведёт к повторной отправке этой строки после рестарта; получатель дедуплицирует по ключу.
+Шаг до outbox — at-most-once: пайплайн записывает ``OK``-результат в БД состояния раньше, чем
+хук ставит его в очередь, поэтому падение между этими шагами теряет результат (при повторе он
+будет дубликатом и не уйдёт в публикацию).
 
-A row that the receiver rejects for good (non-retryable 4xx) is marked ``dead`` by the dispatcher
-after a few attempts: it leaves ``pending`` and is counted by ``dead_count``.
+Строку, которую получатель окончательно отклонил (неповторяемый 4xx), диспетчер после нескольких
+попыток помечает как ``dead``: она уходит из ``pending`` и учитывается в ``dead_count``.
 
-Every storage failure is an :class:`OutboxError`.
+Любой сбой хранилища оборачивается в :class:`OutboxError`.
 """
 
 from __future__ import annotations
@@ -73,11 +75,11 @@ CREATE TABLE IF NOT EXISTS outbox (
 
 
 class OutboxError(MarketScreenerError):
-    """The outbox is unusable (I/O, corruption, lock timeout, schema mismatch, closed)."""
+    """Outbox недоступен (I/O, повреждение, таймаут блокировки, несовпадение схемы, закрыт)."""
 
 
 def delivery_key(result: MsResult) -> str:
-    """Outbox key and ``Idempotency-Key`` of a result; equals ``processing_id`` for ``OK``."""
+    """Ключ outbox и ``Idempotency-Key`` результата; для ``OK`` совпадает с ``processing_id``."""
     if result.status is ResultStatus.OK:
         return result.processing_id
     reason = "" if result.reason is None else result.reason.value
@@ -85,13 +87,13 @@ def delivery_key(result: MsResult) -> str:
 
 
 def outbox_path(state_db: Path) -> Path:
-    """Default outbox file: the state database path with the ``.outbox.sqlite`` suffix."""
+    """Файл outbox по умолчанию: путь БД состояния с суффиксом ``.outbox.sqlite``."""
     return state_db.with_suffix(OUTBOX_SUFFIX)
 
 
 @dataclass(frozen=True, slots=True)
 class OutboxItem:
-    """One undelivered result."""
+    """Один недоставленный результат."""
 
     delivery_key: str
     processing_id: str
@@ -110,7 +112,7 @@ def _clean_error(text: str) -> str:
 
 
 class Outbox:
-    """Thread-safe SQLite outbox."""
+    """Потокобезопасный outbox на SQLite."""
 
     def __init__(self, path: Path | Literal[":memory:"]) -> None:
         self._lock = threading.RLock()
@@ -166,7 +168,7 @@ class Outbox:
         return self._conn
 
     def enqueue(self, result: MsResult) -> bool:
-        """Store ``result`` by its ``delivery_key``; ``True`` iff the row is new."""
+        """Сохранить ``result`` по его ``delivery_key``; ``True``, если строка новая."""
         payload = result.model_dump_json()
         with self._lock:
             conn = self._connection()
@@ -182,7 +184,7 @@ class Outbox:
             return cursor.rowcount == 1
 
     def pending(self, limit: int = 100) -> list[OutboxItem]:
-        """Unsent, not dead rows, oldest first (``created_at``, then insertion order)."""
+        """Неотправленные живые строки, старые первыми (``created_at``, затем порядок вставки)."""
         with self._lock:
             conn = self._connection()
             try:
@@ -198,25 +200,25 @@ class Outbox:
         return [OutboxItem(*row) for row in rows]
 
     def pending_count(self) -> int:
-        """Number of unsent, not dead rows."""
+        """Число неотправленных живых строк."""
         return self._count("sent_at IS NULL AND dead_at IS NULL")
 
     def dead_count(self) -> int:
-        """Number of rows given up on (unsent and dead)."""
+        """Число строк, по которым прекращены попытки (неотправленные и dead)."""
         return self._count("sent_at IS NULL AND dead_at IS NOT NULL")
 
     def _count(self, where: str) -> int:
         with self._lock:
             conn = self._connection()
             try:
-                row = conn.execute(f"SELECT COUNT(*) FROM outbox WHERE {where}").fetchone()  # noqa: S608 # constant clause
+                row = conn.execute(f"SELECT COUNT(*) FROM outbox WHERE {where}").fetchone()  # noqa: S608 # константное условие
             except sqlite3.Error as exc:
                 msg = f"outbox read failed: {exc}"
                 raise OutboxError(msg) from exc
         return int(row[0])
 
     def is_pending(self, key: str) -> bool:
-        """Whether ``key`` exists and is neither sent nor dead (fresh read, not a snapshot)."""
+        """Существует ли ``key`` в статусе ожидания (свежее чтение, не снимок)."""
         with self._lock:
             conn = self._connection()
             try:
@@ -231,17 +233,17 @@ class Outbox:
         return row is not None
 
     def mark_sent(self, key: str) -> None:
-        """Record a successful delivery; unknown keys are ignored."""
+        """Зафиксировать успешную доставку; неизвестные ключи игнорируются."""
         self._update(
             "UPDATE outbox SET sent_at = ?, last_error = NULL WHERE delivery_key = ?",
             (_now_iso(), key),
         )
 
     def mark_failed(self, key: str, error: str, *, fatal: bool = False) -> int:
-        """Count one failed delivery, keep a truncated single-line error text.
+        """Учесть неуспешную попытку доставки и сохранить усечённый однострочный текст ошибки.
 
-        ``fatal`` (the receiver rejected the result for good) also counts toward
-        ``fatal_attempts``, which is returned (0 for an unknown key).
+        При ``fatal=True`` (получатель отклонил результат навсегда) также увеличивается
+        ``fatal_attempts``; обновлённое значение возвращается (0 для неизвестного ключа).
         """
         step = 1 if fatal else 0
         with self._lock:
@@ -261,7 +263,7 @@ class Outbox:
         return 0 if row is None else int(row[0])
 
     def mark_dead(self, key: str) -> None:
-        """Stop retrying ``key``; the row stays for inspection."""
+        """Прекратить повторы для ``key``; строка остаётся в таблице для разбора."""
         self._update(
             "UPDATE outbox SET dead_at = ? WHERE delivery_key = ? AND sent_at IS NULL",
             (_now_iso(), key),
@@ -277,7 +279,7 @@ class Outbox:
                 raise OutboxError(msg) from exc
 
     def close(self) -> None:
-        """Close the database; later calls raise :class:`OutboxError`. Idempotent."""
+        """Закрыть БД; последующие вызовы бросают :class:`OutboxError`. Идемпотентно."""
         with self._lock:
             conn, self._conn = self._conn, None
             if conn is not None:

@@ -1,10 +1,10 @@
-"""Inputs shared by ``train`` and ``evaluate``: examples, the split, the feature matrix.
+"""Общие входы для ``train`` и ``evaluate``: примеры, сплит и матрица фич.
 
-Both commands rebuild the split from the same inputs (``build_split`` is deterministic) and, when
-a frozen ``split-manifest.json`` exists, hold the rebuilt split against it: the split config hash
-and the example counts of every part must be the ones frozen. Feature rows are loaded only for the
-parts a command may read (``train`` + ``val`` for training; ``val`` or ``test`` for evaluation),
-so the other parts never reach memory.
+Обе команды пересобирают сплит из одних и тех же данных (``build_split`` детерминирован) и при
+наличии замороженного ``split-manifest.json`` сверяются с ним: хеш конфига сплита и число примеров
+в каждой части должны совпасть с зафиксированными. Строки фич загружаются только для разрешённых
+команде частей (``train`` + ``val`` при обучении; ``val`` или ``test`` при оценке), поэтому
+остальные части даже не попадают в память.
 """
 
 from __future__ import annotations
@@ -50,7 +50,7 @@ PARTS: Final = ("train", "val", "test")
 
 @dataclass(frozen=True)
 class DataPaths:
-    """Where the derived datasets of the chain live."""
+    """Расположение производных датасетов и манифестов цепочки."""
 
     clean_dir: Path
     clean_manifest: Path | None
@@ -64,7 +64,7 @@ class DataPaths:
 
 @dataclass(frozen=True, eq=False)
 class Prepared:
-    """Task config, labeler, examples and the split rebuilt from them."""
+    """Конфиг задачи, разметчик, набор примеров и пересобранный по ним сплит."""
 
     task: TaskConfig
     labeler: DirectionStateLabelerConfig
@@ -78,7 +78,7 @@ class Prepared:
 def load_task(
     config: Path, *, split_config: Path | None, labeler_config: Path | None
 ) -> tuple[TaskConfig, SplitConfig, DirectionStateLabelerConfig]:
-    """The task config with its split and labeler replaced by separate files when given."""
+    """Загрузить task-конфиг, при необходимости подменив сплит и разметчик отдельными файлами."""
     task = load_config(config, TaskConfig)
     split = task.split if split_config is None else load_config(split_config, SplitConfig)
     labeler = (
@@ -92,7 +92,7 @@ def load_task(
     return task, split, labeler
 
 
-def prepare(  # explicit inputs
+def prepare(  # явные входы
     task: TaskConfig,
     split_config: SplitConfig,
     labeler: DirectionStateLabelerConfig,
@@ -100,7 +100,7 @@ def prepare(  # explicit inputs
     *,
     require_frozen: bool,
 ) -> Prepared:
-    """Examples (universe only, when given) and the split; checked against the frozen manifest."""
+    """Собрать примеры (с фильтром юниверса, если задан) и сплит; сверить с замороженным."""
     symbols = None if paths.universe is None else load_symbols_file(paths.universe)
     if paths.labels_manifest is not None:
         recorded = read_derived_manifest(paths.labels_manifest)
@@ -150,10 +150,10 @@ def _check_frozen(
 def restrict(
     prepared: Prepared, parts: tuple[str, ...]
 ) -> tuple[npt.NDArray[np.intp], SplitResult]:
-    """Row positions of the examples in ``parts`` and the split cut down to those rows.
+    """Индексы строк примеров из ``parts`` и сплит, урезанный до этих строк.
 
-    The cut split has the original three part masks over the kept rows only (other parts are all
-    ``False``) and no folds. Rows keep their (symbol, timestamp) order.
+    Урезанный сплит сохраняет три исходные маски только на оставленных строках (для остальных
+    частей все значения ``False``) и не содержит фолдов. Порядок ``(symbol, timestamp)`` сохранён.
     """
     unknown = sorted(set(parts) - set(PARTS))
     if unknown:
@@ -176,7 +176,7 @@ def restrict(
 
 
 def load_matrix(prepared: Prepared, rows: npt.NDArray[np.intp]) -> DirectionMatrix:
-    """Features of the example ``rows``; the stored feature set is checked against its manifest."""
+    """Загрузить фичи для строк ``rows`` с проверкой набора фич по его манифесту."""
     cfg = prepared.task.features
     manifest_path = prepared.paths.features_manifest
     if manifest_path is not None:

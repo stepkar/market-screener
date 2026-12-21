@@ -1,4 +1,4 @@
-"""Repository layout invariants."""
+"""Инварианты структуры репозитория."""
 
 from __future__ import annotations
 
