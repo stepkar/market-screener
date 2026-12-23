@@ -9,7 +9,6 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { AlertTriangle } from "lucide-react";
 import { CandleChart } from "../components/CandleChart";
 import { bps, fixed, loc } from "../utils/format";
 import type { PaperData, TestCandlesData } from "../types/data";
@@ -120,13 +119,6 @@ function PaperView({ data, testCandles }: { data: PaperData; testCandles: TestCa
           </p>
         </div>
         <span className="badge badge-warn">config {data.config_sha256.slice(0, 8)}</span>
-      </div>
-
-      <div className="banner banner-warn" role="alert">
-        <AlertTriangle size={16} />
-        <span>
-          <strong>{data.disclaimer}</strong>
-        </span>
       </div>
 
       <div className="card">

@@ -3,6 +3,7 @@ import {
   BarChart,
   CartesianGrid,
   Cell,
+  Legend,
   Line,
   LineChart,
   ReferenceLine,
@@ -29,6 +30,7 @@ function heatColor(ratio: number): string {
 export function DataScreen({ data }: Props) {
   const { cards } = data;
   const midnightLabel = data.rd_profile.find((p) => p.is_midnight)?.label;
+  const rdFutureLead = data.rd_lead.filter((pt) => pt.lag > 0);
 
   return (
     <div className="stack">
@@ -224,29 +226,31 @@ export function DataScreen({ data }: Props) {
             <span className="badge badge-warn">выбран лаг k = 5 баров</span>
           </div>
           <p className="card-desc">
-            Корреляция приращения <span className="mono">Δrd_value[t]</span> с будущей доходностью{" "}
-            <span className="mono">r[t+k]</span> (пул по 8.17M пар) против автокорреляции цены. При{" "}
-            <span className="mono">k=0</span> (0.404) и <span className="mono">k=-1</span> (0.330) — в архиве видна информация будущих минут.
+            Корреляция шага <span className="mono">Δrd_value[t]</span> с будущей доходностью{" "}
+            <span className="mono">r[t+k]</span> на 1–5 мин вперёд (8.17M пар) против автокорреляции цены.
+            У цены связь с будущим ≈ 0, а у <span className="mono">rd_value</span> —{" "}
+            <span className="mono">+0.042 .. +0.072</span> (типично для сглаживания с пересчётом).
           </p>
           <div style={{ width: "100%", height: 220 }}>
             <ResponsiveContainer>
-              <BarChart data={data.rd_lead} margin={{ top: 8, right: 12, left: -12, bottom: 4 }}>
+              <BarChart data={rdFutureLead} margin={{ top: 8, right: 12, left: -12, bottom: 4 }}>
                 <CartesianGrid stroke="#263242" strokeDasharray="3 3" />
                 <XAxis dataKey="lag_label" stroke="#8b949e" fontSize={11} />
-                <YAxis stroke="#8b949e" fontSize={11} />
+                <YAxis stroke="#8b949e" fontSize={11} domain={[-0.05, 0.08]} />
                 <Tooltip
                   contentStyle={{ background: "#121821", border: "1px solid #37475d", fontSize: 12 }}
                 />
+                <Legend wrapperStyle={{ fontSize: 11 }} />
                 <ReferenceLine y={0} stroke="#37475d" />
-                <Bar dataKey="rd_corr" name="corr(Δrd, r[t+k])" radius={[4, 4, 0, 0]}>
-                  {data.rd_lead.map((pt) => (
+                <Bar dataKey="rd_corr" name="corr(Δrd[t], r[t+k])" fill="#f85149" radius={[4, 4, 0, 0]}>
+                  {rdFutureLead.map((pt) => (
                     <Cell
                       key={pt.lag_label}
-                      fill={pt.lag <= 0 ? "#f85149" : pt.lag === 5 ? "#3fb950" : "#d29922"}
+                      fill={pt.lag === 5 ? "#3fb950" : "#f85149"}
                     />
                   ))}
                 </Bar>
-                <Bar dataKey="ret_autocorr" name="autocorr(r)" fill="#58a6ff" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="ret_autocorr" name="autocorr цены r[t+k]" fill="#58a6ff" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>

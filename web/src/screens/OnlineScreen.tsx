@@ -256,11 +256,9 @@ export function OnlineScreen({ live }: Props) {
             <span>Онлайн-эмуляция торгов {isMock || paper.source === "mock" ? "(MOCK)" : ""}</span>
             <span className="badge badge-accent">{paper.cost_bps_per_side ?? "n/a"} bps/сторона</span>
           </div>
-          <div className="banner banner-warn" role="alert">
-            <AlertTriangle size={16} />
-            <span>{paper.disclaimer}</span>
-          </div>
-          <p className="muted mono mt-sm" style={{ fontSize: 11 }}>{paper.entry_rule}</p>
+          <p className="muted mono mt-sm" style={{ fontSize: 11 }}>
+            Вход: первая свеча после получения сигнала (OPEN &gt;= receive_ts)
+          </p>
           <div className="grid grid-3 mt-sm">
             <Stat label="PnL портфеля, bps" value={bps(paper.portfolio.total_bps)} />
             <Stat label="gross / издержки, bps" value={`${bps(paper.portfolio.gross_bps)} / ${fixed(paper.portfolio.cost_bps)}`} />

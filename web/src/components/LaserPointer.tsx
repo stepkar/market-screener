@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-export type LaserMode = "fade" | "hold" | "pin";
 export type LaserColorId = "red" | "cyan" | "amber";
 
 interface LaserColor {
@@ -16,14 +15,7 @@ const COLORS: LaserColor[] = [
   { id: "amber", label: "Янтарный", hex: "#fbbf24", rgb: [251, 191, 36] },
 ];
 
-const MODES: { id: LaserMode; label: string; title: string }[] = [
-  { id: "fade", label: "Авто 2.5с", title: "Обводка держится ~1.2с и плавно исчезает к 2.5с" },
-  { id: "hold", label: "Зажим Alt", title: "Держится на 100%, пока зажат Alt/Option; отпустил — исчезла" },
-  { id: "pin", label: "До Esc", title: "Остаётся на экране после отпускания Alt; очистка по Esc" },
-];
-
-const FADE_LIFETIME_MS = 2500;
-const RELEASE_FADE_MS = 350;
+const RELEASE_FADE_MS = 280;
 const RIPPLE_DURATION_MS = 380;
 const MIN_POINT_DIST_SQ = 9; // 3px
 const STORAGE_KEY = "ms-laser-prefs-v1";
@@ -31,14 +23,12 @@ const STORAGE_KEY = "ms-laser-prefs-v1";
 interface StrokePoint {
   x: number;
   y: number;
-  time: number;
 }
 
 interface Stroke {
   points: StrokePoint[];
-  mode: LaserMode;
   rgb: [number, number, number];
-  fadeStart: number | null; // задаётся при отпускании Alt (hold) или по Esc (pin)
+  fadeStart: number | null; // задаётся при отпускании Option/Alt
 }
 
 interface Ripple {
@@ -49,7 +39,6 @@ interface Ripple {
 }
 
 interface SavedPrefs {
-  mode: LaserMode;
   color: LaserColorId;
   hideCursor: boolean;
 }
@@ -57,19 +46,15 @@ interface SavedPrefs {
 function loadPrefs(): SavedPrefs {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { mode: "fade", color: "red", hideCursor: false };
+    if (!raw) return { color: "red", hideCursor: false };
     const parsed = JSON.parse(raw) as Partial<SavedPrefs>;
-    const mode: LaserMode =
-      parsed.mode === "fade" || parsed.mode === "hold" || parsed.mode === "pin"
-        ? parsed.mode
-        : "fade";
     const color: LaserColorId =
       parsed.color === "red" || parsed.color === "cyan" || parsed.color === "amber"
         ? parsed.color
         : "red";
-    return { mode, color, hideCursor: Boolean(parsed.hideCursor) };
+    return { color, hideCursor: Boolean(parsed.hideCursor) };
   } catch {
-    return { mode: "fade", color: "red", hideCursor: false };
+    return { color: "red", hideCursor: false };
   }
 }
 
@@ -88,7 +73,9 @@ function isInsideHud(target: EventTarget | null): boolean {
 function findSpotlightTarget(x: number, y: number): HTMLElement | null {
   const el = document.elementFromPoint(x, y) as HTMLElement | null;
   if (!el || isInsideHud(el)) return null;
-  const match = el.closest(".card, .table-wrap, .banner, .pill") as HTMLElement | null;
+  const match = el.closest(
+    ".stat-mini, .pipeline-step, .code-block, .card, .table-wrap, .banner, .pill"
+  ) as HTMLElement | null;
   return match;
 }
 
@@ -146,14 +133,6 @@ function strokeLayered(
   ctx.stroke();
 }
 
-function fadeAlpha(ageMs: number): number {
-  if (ageMs >= FADE_LIFETIME_MS) return 0;
-  const holdPhase = FADE_LIFETIME_MS * 0.48;
-  if (ageMs <= holdPhase) return 1;
-  const t = (ageMs - holdPhase) / (FADE_LIFETIME_MS - holdPhase);
-  return (1 - t) * (1 - t);
-}
-
 interface Props {
   active: boolean;
   onToggle: () => void;
@@ -162,7 +141,6 @@ interface Props {
 
 export function LaserPointer({ active, onToggle, resetKey }: Props) {
   const [prefs, setPrefs] = useState<SavedPrefs>(loadPrefs);
-  const [hasPinned, setHasPinned] = useState(false);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const dotRef = useRef<HTMLDivElement | null>(null);
@@ -179,8 +157,6 @@ export function LaserPointer({ active, onToggle, resetKey }: Props) {
   });
   const altHeldRef = useRef(false);
   const shiftHeldRef = useRef(false);
-  const prefsRef = useRef(prefs);
-  prefsRef.current = prefs;
 
   const colorObj = COLORS.find((c) => c.id === prefs.color) ?? COLORS[0];
   const colorRef = useRef(colorObj);
@@ -212,6 +188,8 @@ export function LaserPointer({ active, onToggle, resetKey }: Props) {
       return;
     }
     const rect = target.getBoundingClientRect();
+    const baseRadius = parseFloat(getComputedStyle(target).borderRadius);
+    box.style.borderRadius = `${Number.isFinite(baseRadius) ? Math.min(999, baseRadius + 3) : 12}px`;
     box.style.transform = `translate3d(${rect.left - 3}px, ${rect.top - 3}px, 0)`;
     box.style.width = `${rect.width + 6}px`;
     box.style.height = `${rect.height + 6}px`;
@@ -235,59 +213,20 @@ export function LaserPointer({ active, onToggle, resetKey }: Props) {
     const h = window.innerHeight;
     ctx.clearRect(0, 0, w, h);
 
-    // Фильтруем и рисуем штрихи
+    // Фильтруем и рисуем штрихи (держатся пока зажат Option/Alt, после отпускания быстро гаснут)
     const nextStrokes: Stroke[] = [];
+    let hasFadingStroke = false;
     for (const s of strokesRef.current) {
-      if (s.mode === "fade") {
-        // Удаляем устаревшие начальные точки
-        while (s.points.length > 0 && now - s.points[0].time >= FADE_LIFETIME_MS) {
-          s.points.shift();
-        }
-        if (s.points.length === 0) continue;
-        nextStrokes.push(s);
-
-        // Рисуем плавные квадратичные кривые по сегментам с отдельной прозрачностью затухания
-        const pts = s.points;
-        if (pts.length === 1) {
-          const a = fadeAlpha(now - pts[0].time);
-          strokeLayered(ctx, s.rgb, a, () => drawSmoothPath(ctx, pts));
-        } else {
-          for (let i = 1; i < pts.length; i++) {
-            const p0 = i > 1 ? pts[i - 2] : pts[i - 1];
-            const p1 = pts[i - 1];
-            const p2 = pts[i];
-            const mx1 = (p0.x + p1.x) * 0.5;
-            const my1 = (p0.y + p1.y) * 0.5;
-            const mx2 = (p1.x + p2.x) * 0.5;
-            const my2 = (p1.y + p2.y) * 0.5;
-            const a = fadeAlpha(now - p2.time);
-            strokeLayered(ctx, s.rgb, a, () => {
-              ctx.beginPath();
-              if (i === 1) {
-                ctx.moveTo(p1.x, p1.y);
-                ctx.lineTo(mx2, my2);
-              } else if (i === pts.length - 1) {
-                ctx.moveTo(mx1, my1);
-                ctx.quadraticCurveTo(p1.x, p1.y, p2.x, p2.y);
-              } else {
-                ctx.moveTo(mx1, my1);
-                ctx.quadraticCurveTo(p1.x, p1.y, mx2, my2);
-              }
-            });
-          }
-        }
-      } else {
-        // режимы "hold" и "pin"
-        let alpha = 1;
-        if (s.fadeStart !== null) {
-          const elapsed = now - s.fadeStart;
-          if (elapsed >= RELEASE_FADE_MS) continue;
-          const t = elapsed / RELEASE_FADE_MS;
-          alpha = (1 - t) * (1 - t);
-        }
-        nextStrokes.push(s);
-        strokeLayered(ctx, s.rgb, alpha, () => drawSmoothPath(ctx, s.points));
+      let alpha = 1;
+      if (s.fadeStart !== null) {
+        const elapsed = now - s.fadeStart;
+        if (elapsed >= RELEASE_FADE_MS) continue;
+        const t = elapsed / RELEASE_FADE_MS;
+        alpha = (1 - t) * (1 - t);
+        hasFadingStroke = true;
       }
+      nextStrokes.push(s);
+      strokeLayered(ctx, s.rgb, alpha, () => drawSmoothPath(ctx, s.points));
     }
     strokesRef.current = nextStrokes;
 
@@ -310,12 +249,7 @@ export function LaserPointer({ active, onToggle, resetKey }: Props) {
     }
     ripplesRef.current = nextRipples;
 
-    const hasStaticOnly =
-      nextRipples.length === 0 &&
-      nextStrokes.length > 0 &&
-      nextStrokes.every((s) => s.mode !== "fade" && s.fadeStart === null);
-
-    if ((nextStrokes.length > 0 && !hasStaticOnly) || nextRipples.length > 0) {
+    if (hasFadingStroke || nextRipples.length > 0) {
       rafRef.current = requestAnimationFrame(renderFrame);
     } else {
       rafRef.current = null;
@@ -341,7 +275,6 @@ export function LaserPointer({ active, onToggle, resetKey }: Props) {
         strokesRef.current = [];
         renderFrame();
       }
-      setHasPinned(false);
     },
     [ensureLoop, renderFrame]
   );
@@ -354,7 +287,7 @@ export function LaserPointer({ active, onToggle, resetKey }: Props) {
     }
   }, [resetKey, active, clearAllStrokes, clearSpotlight]);
 
-  // Классы body для скрытия курсора и блокировки выделения при рисовании
+  // Классы body для скрытия курсора
   useEffect(() => {
     if (active && prefs.hideCursor) {
       document.body.classList.add("laser-hide-cursor");
@@ -393,7 +326,6 @@ export function LaserPointer({ active, onToggle, resetKey }: Props) {
         cancelAnimationFrame(rafRef.current);
         rafRef.current = null;
       }
-      setHasPinned(false);
       return;
     }
 
@@ -421,16 +353,13 @@ export function LaserPointer({ active, onToggle, resetKey }: Props) {
     };
 
     const startStroke = (x: number, y: number) => {
-      const now = performance.now();
       const stroke: Stroke = {
-        points: [{ x, y, time: now }],
-        mode: prefsRef.current.mode,
+        points: [{ x, y }],
         rgb: colorRef.current.rgb,
         fadeStart: null,
       };
       strokesRef.current.push(stroke);
       activeStrokeRef.current = stroke;
-      if (stroke.mode === "pin") setHasPinned(true);
       ensureLoop();
     };
 
@@ -442,7 +371,7 @@ export function LaserPointer({ active, onToggle, resetKey }: Props) {
       const now = performance.now();
       let needFade = false;
       for (const s of strokesRef.current) {
-        if (s.mode === "hold" && s.fadeStart === null) {
+        if (s.fadeStart === null) {
           s.fadeStart = now;
           needFade = true;
         }
@@ -473,7 +402,6 @@ export function LaserPointer({ active, onToggle, resetKey }: Props) {
 
       if (altHeldRef.current && !isInsideHud(e.target)) {
         const cur = activeStrokeRef.current;
-        const now = performance.now();
         if (!cur) {
           startStroke(x, y);
         } else {
@@ -481,7 +409,7 @@ export function LaserPointer({ active, onToggle, resetKey }: Props) {
           const dx = x - last.x;
           const dy = y - last.y;
           if (dx * dx + dy * dy >= MIN_POINT_DIST_SQ) {
-            cur.points.push({ x, y, time: now });
+            cur.points.push({ x, y });
             ensureLoop();
           }
         }
@@ -535,13 +463,7 @@ export function LaserPointer({ active, onToggle, resetKey }: Props) {
 
       if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
 
-      if (e.code === "KeyM") {
-        e.preventDefault();
-        setPrefs((p) => {
-          const idx = MODES.findIndex((m) => m.id === p.mode);
-          return { ...p, mode: MODES[(idx + 1) % MODES.length].id };
-        });
-      } else if (e.code === "KeyC") {
+      if (e.code === "KeyC") {
         e.preventDefault();
         setPrefs((p) => {
           const idx = COLORS.findIndex((c) => c.id === p.color);
@@ -630,22 +552,6 @@ export function LaserPointer({ active, onToggle, resetKey }: Props) {
       />
 
       <div className="laser-hud" data-laser-hud="true">
-        <div className="laser-hud-group" role="group" aria-label="Режим обводки">
-          {MODES.map((m) => (
-            <button
-              key={m.id}
-              type="button"
-              className={`laser-hud-btn ${prefs.mode === m.id ? "active" : ""}`}
-              title={m.title}
-              onClick={() => setPrefs((p) => ({ ...p, mode: m.id }))}
-            >
-              {m.label}
-            </button>
-          ))}
-        </div>
-
-        <span className="laser-hud-sep" />
-
         <div className="laser-hud-group" role="group" aria-label="Цвет лазера">
           {COLORS.map((c) => (
             <button
@@ -671,18 +577,7 @@ export function LaserPointer({ active, onToggle, resetKey }: Props) {
           {prefs.hideCursor ? "Без стрелки" : "Со стрелкой"}
         </button>
 
-        {hasPinned && (
-          <button
-            type="button"
-            className="laser-hud-btn"
-            title="Очистить обводки (Esc)"
-            onClick={() => clearAllStrokes(true)}
-          >
-            Очистить
-          </button>
-        )}
-
-        <span className="laser-hud-hint">Alt: обводка · Shift: блок · L: выкл</span>
+        <span className="laser-hud-hint">Option: обводка · Shift: блок · L: выкл</span>
       </div>
     </>
   );
